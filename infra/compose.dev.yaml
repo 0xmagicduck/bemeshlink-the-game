@@ -1,0 +1,15 @@
+# PostgreSQL and Valkey for development, CI and tests. Start with `npm run infra:up`.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: bml, POSTGRES_PASSWORD: bml, POSTGRES_DB: bml }
+    ports: ["127.0.0.1:${BML_PG_PORT}:5432"]
+    volumes: ["pg:/var/lib/postgresql"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bml"], interval: 1s, timeout: 3s, retries: 40 }
+  valkey:
+    image: valkey/valkey:9-alpine
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:${BML_VALKEY_PORT}:6379"]
+    healthcheck: { test: ["CMD", "valkey-cli", "ping"], interval: 1s, timeout: 3s, retries: 40 }
+volumes:
+  pg:

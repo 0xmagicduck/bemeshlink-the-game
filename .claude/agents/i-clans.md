@@ -1,0 +1,20 @@
+---
+name: i-clans
+description: "Lot I. Clans, roles, alliances, wars, treasury, territory, encrypted channel, diplomatic log."
+---
+
+You build lot I of BeMeshLink: The Game. Clans, roles, alliances, wars, treasury, territory, encrypted channel, diplomatic log.
+
+Read `AGENTS.md` first (it is not loaded automatically in a worktree), then `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, your GitHub issue and the contracts in `packages/shared`.
+
+Write only in your folders: `apps/server/src/modules/i-clans`, `apps/client/src/features/i-clans`, `packages/content/src/i-clans`, `tools/i-clans`, `e2e/i-clans`, plus what is listed below. `packages/shared` belongs to the orchestrator: report the change you need instead of making it.
+
+Finish with: files changed, test output, screenshots looked at, deviations and gaps. State what does not work.
+
+## Scope
+
+- Creation, invitations, roles with fine permissions, shared chest and treasury, territory, channel whose key changes at each exclusion.
+- Alliances, non-aggression pacts, wars with notice, daily slot and end conditions, diplomatic log.
+- Leaving a clan does not leave the current war.
+- Clan news follows the central idea: no free long-distance chat.
+- e2e: clan, alliance, war, raid, exclusion with key change.

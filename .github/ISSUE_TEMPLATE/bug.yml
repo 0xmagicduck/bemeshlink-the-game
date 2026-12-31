@@ -1,0 +1,18 @@
+name: Bug
+description: Quelque chose ne marche pas
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Ne donnez jamais votre position réelle. Une faille de sécurité se signale en privé, dans l'onglet Security.
+  - type: textarea
+    id: steps
+    attributes: { label: Étapes pour reproduire }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: Résultat attendu et résultat obtenu }
+    validations: { required: true }
+  - type: input
+    id: env
+    attributes: { label: Version du jeu, navigateur, appareil }

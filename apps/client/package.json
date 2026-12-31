@@ -1,0 +1,13 @@
+{
+  "name": "@bml/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bml/content": "0.0.0",
+    "@bml/shared": "0.0.0",
+    "@preact/signals": "2.12.0",
+    "pixi.js": "8.24.0",
+    "preact": "11.3.0"
+  }
+}

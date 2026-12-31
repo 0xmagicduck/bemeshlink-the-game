@@ -1,0 +1,16 @@
+{
+  "name": "@bml/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bml/content": "0.0.0",
+    "@bml/shared": "0.0.0",
+    "@mapbox/vector-tile": "3.0.0",
+    "ioredis": "6.2.0",
+    "pbf": "5.2.1",
+    "pg": "8.23.1",
+    "pmtiles": "4.5.0",
+    "ws": "8.23.4"
+  }
+}

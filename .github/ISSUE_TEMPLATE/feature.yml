@@ -1,0 +1,14 @@
+name: Proposition
+description: Une idée ou une amélioration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: Problème à résoudre }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposition
+      description: La communication à distance se mérite. Comment l'idée respecte-t-elle ce principe ?
+    validations: { required: true }
