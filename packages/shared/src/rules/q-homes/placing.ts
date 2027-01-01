@@ -32,7 +32,8 @@ export function placing(def: StructureDef, x: number, y: number, rot: number, le
   const layer = layerOf(def);
   for (const t of tiles) {
     const at = s.tile(t.x, t.y, level);
-    if (!at?.ground) return level > 0 ? 'home.no.floor' : 'home.no.unknown';
+    // Above the houses there is nothing, which has a name: ground 0.
+    if (!at?.ground || (level > 0 && !at.ground.id)) return level > 0 ? 'home.no.floor' : 'home.no.unknown';
     const { ground, object } = at;
     const here = s.structures(t.x, t.y, level);
     if (here.some((d) => layerOf(d) === layer)) return 'home.no.taken';
