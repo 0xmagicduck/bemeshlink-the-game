@@ -11,7 +11,7 @@ import { chain } from '../d-radio/air.fixture.ts';
 let game: Game;
 let ctx: ServerContext;
 let both: ServerContext[] = [];
-let [ford, hill]: Vec[] = [];
+let ford: Vec | undefined;
 const who = {} as Record<'ada' | 'bob' | 'cara' | 'dan' | 'eve', TestClient>;
 const item = (key: string): number => content.items.need(key).id;
 /** Where it is simulated: the players may be in one process or the other. */
@@ -67,7 +67,7 @@ async function restart(): Promise<void> {
 let [watch, guild] = [0, 0];
 
 beforeAll(async () => {
-  [ford, , hill] = chain(1, 1);
+  [ford] = chain(1, 1);
   game = await startGame('clans', 2, { BML_LINGER_MS: '0' });
   both = game.cores.map((core) => createContext(core, 'l-accounts'));
   ctx = both[1]!;

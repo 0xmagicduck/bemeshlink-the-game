@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type ClanPermission, can, distance, reaches, zoneIdAt } from '@bml/shared';
-import { type Tie, opposed, personVeto, wallVeto } from '@bml/shared/rules/i-clans/index';
+import { type Tie, VOICE_TILES, opposed, personVeto, wallVeto } from '@bml/shared/rules/i-clans/index';
 import type { Entity, Player, ServerModule, Veto } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { type Act, FORWARDED, type Stand, clansService } from './service.ts';
@@ -12,7 +12,6 @@ declare module '@bml/shared/registry' {
   }
 }
 
-const VOICE = 20;
 /** Real time. */
 const LOOK_MS = 1000;
 const REPEAT_LOOKS = 5;
@@ -38,7 +37,7 @@ export const module: ServerModule = {
     // ---- Who stands where ---------------------------------------------------------------------------------------------
     const treasuryAt = (p: Player): Entity | undefined => ctx.entities.near(p.pos, REACH, 'structure').filter((e) => category(e) === 'treasury' && !e.ghost && ctx.canPerceive(p, e)).toSorted((a, b) => distance(p.pos, a.pos) - distance(p.pos, b.pos))[0];
     const standOf = (p: Player): Stand => {
-      const around = ctx.entities.near(p.pos, VOICE, 'player').flatMap((o) => (o.id !== p.id && ctx.canPerceive(p, o) && !ctx.allowed('hear', o.id, p.id) ? (clanOf(o.id) ?? []) : []));
+      const around = ctx.entities.near(p.pos, VOICE_TILES, 'player').flatMap((o) => (o.id !== p.id && ctx.canPerceive(p, o) && !ctx.allowed('hear', o.id, p.id) ? (clanOf(o.id) ?? []) : []));
       const cell = zoneIdAt(p.pos.x, p.pos.y);
       const at = treasuryAt(p)?.id;
       return { player: p.id, name: p.name, ...(at !== undefined && { at }), near: [...new Set([...around, ...[...clan.values()].filter((c) => c.cells.includes(cell)).map((c) => c.id)])] };
@@ -92,7 +91,7 @@ export const module: ServerModule = {
       if (!may(p, 'invite')) return;
       if (who.t === 'radio') return clans.cast('invite', { player: p.id, name: p.name, callsign: who.callsign });
       const other = ctx.entities.get(who.player);
-      if (other?.kind !== 'player' || other.id === p.id || !reaches(p.pos, other.pos, VOICE) || !ctx.canPerceive(p, other) || ctx.allowed('hear', other.id, p.id)) return no(p, 'clan.no.voice');
+      if (other?.kind !== 'player' || other.id === p.id || !reaches(p.pos, other.pos, VOICE_TILES) || !ctx.canPerceive(p, other) || ctx.allowed('hear', other.id, p.id)) return no(p, 'clan.no.voice');
       clans.cast('invite', { player: p.id, name: p.name, who: other.id });
     });
     ctx.onEffect('radio.payload', ({ id }, { payload }) => {

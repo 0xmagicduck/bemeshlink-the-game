@@ -1,0 +1,196 @@
+import { type Browser, type BrowserContextOptions, type TestInfo, expect, test } from '@playwright/test';
+import { content } from '../../packages/content/src/index.ts';
+import { BRUSSELS, openNear } from '../a-world/ground.ts';
+import { Player } from '../game.ts';
+
+test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
+test.setTimeout(240_000);
+// A wrong name fails at once, not with the whole test.
+test.use({ actionTimeout: 15_000 });
+
+const item = (key: string): number => content.items.need(key).id;
+const phone: BrowserContextOptions = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const computer: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
+/** Where to keep the pictures: with the results, unless somebody wants to look at them. */
+const shots = process.env.BML_SHOTS;
+declare const bml: { world: { entities: Map<number, { kind: string; def: number; comps: { name?: string; clan?: { tag: string } } }> } };
+
+async function person(browser: Browser, size: BrowserContextOptions, problems: string[]): Promise<Player> {
+  const p = new Player(await (await browser.newContext({ ...size, locale: 'fr-BE', timezoneId: 'Europe/Brussels' })).newPage());
+  p.page.on('pageerror', (e) => problems.push(e.message));
+  await p.enter();
+  return p;
+}
+const button = (p: Player, name: string | RegExp) => p.page.getByRole('button', { name, exact: typeof name === 'string' });
+const tab = (p: Player, name: string): Promise<void> => p.page.getByRole('tab', { name }).click();
+const sheet = (p: Player) => p.page.getByRole('dialog', { name: 'Clan' });
+const open = async (p: Player): Promise<void> => void ((await sheet(p).count()) || (await button(p, /^Clan/).click()));
+const structure = (p: Player, key: string): Promise<number> =>
+  p.page.waitForFunction((def) => [...bml.world.entities].find(([, e]) => e.kind === 'structure' && e.def === def)?.[0], content.structures.need(key).id).then((h) => h.jsonValue() as Promise<number>);
+async function picture(p: Player, info: TestInfo, name: string): Promise<void> {
+  await p.page.waitForTimeout(350);
+  await p.page.screenshot({ path: shots ? `${shots}/${p.page.viewportSize()!.width}-${name}.png` : info.outputPath(`${p.page.viewportSize()!.width}-${name}.png`) });
+}
+
+test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({ browser }, info) => {
+  const problems: string[] = [];
+  const [ada, bob, cara] = (await Promise.all([phone, computer, computer].map((s) => person(browser, s, problems)))) as [Player, Player, Player];
+  const [adaName, bobName, caraName] = (await Promise.all([ada, bob, cara].map(async (p) => p.page.evaluate((id) => bml.world.entities.get(id)?.comps.name, await p.id())))) as [string, string, string];
+  const at = await openNear(BRUSSELS, 6);
+  await ada.command('weather', 'clear', 0);
+  await ada.teleport(at);
+  await bob.teleport({ x: at.x + 2, y: at.y });
+  await cara.teleport({ x: at.x + 1, y: at.y + 4 });
+  for (const [key, qty] of [['plank', 40], ['bread', 12], ['mesh-companion', 1]] as const) await ada.command('give', item(key), qty);
+  await bob.command('give', item('mesh-companion'), 1);
+  await cara.command('give', item('candle'), 30);
+
+  // ---- A clan
+  await open(ada);
+  await picture(ada, info, '01-sans-clan');
+  await button(ada, 'Fonder un clan').click();
+  await ada.page.getByLabel('Nom').fill('Veilleurs du Ru');
+  await ada.page.getByLabel('Sigle').fill('vdr');
+  await ada.page.getByRole('radio', { name: 'Mousse' }).check();
+  await picture(ada, info, '02-fonder');
+  await button(ada, 'Hisser le drapeau').click();
+  await expect(sheet(ada).getByRole('heading', { name: 'Veilleurs du Ru' })).toBeVisible();
+
+  await button(ada, 'Inviter').click();
+  await picture(ada, info, '03-inviter');
+  await sheet(ada).getByRole('button', { name: new RegExp(bobName) }).click();
+  await open(bob);
+  await expect(sheet(bob).getByText(`${adaName} vous invite`)).toBeVisible();
+  await picture(bob, info, '04-invitation');
+  await button(bob, 'Rejoindre').click();
+  await expect(sheet(bob).getByText('2 sur 64')).toBeVisible();
+  await button(ada, 'Retour').click();
+  await picture(ada, info, '05-gens');
+  await sheet(ada).getByRole('button', { name: new RegExp(bobName) }).click();
+  await ada.page.getByLabel('Rôle').selectOption({ label: 'Officier' });
+  await picture(ada, info, '06-membre');
+  await button(ada, 'Retour').click();
+  await button(ada, 'Rôles').click();
+  await sheet(ada).getByRole('button', { name: /Officier/ }).click();
+  await picture(ada, info, '07-role');
+  await button(ada, 'Retour').click();
+  await button(ada, 'Retour').click();
+
+  // ---- What is put together is somewhere
+  await tab(ada, 'Trésor');
+  await expect(sheet(ada).getByText('Le trésor est là où est le coffre')).toBeVisible();
+  await picture(ada, info, '08-tresor-absent');
+  await ada.command('radio.test', 'place', 'clan-treasury', 1, -1);
+  await expect(sheet(ada).getByText('Le coffre est vide.')).toBeVisible();
+  const store = async (name: RegExp): Promise<void> => {
+    await sheet(ada).getByRole('group', { name: 'Dans votre sac' }).getByRole('button', { name }).first().click();
+    await button(ada, 'Déposer').click();
+  };
+  await store(/^Planche/);
+  await expect(sheet(ada).getByRole('group', { name: 'Dans la trésorerie' }).getByRole('button', { name: 'Planche, 40' })).toBeVisible();
+  await store(/^Pain/);
+  await sheet(ada).getByRole('group', { name: 'Dans la trésorerie' }).getByRole('button', { name: /^Planche/ }).click();
+  await picture(ada, info, '09-tresor');
+  await button(ada, 'Partager').click();
+  await expect(sheet(ada).getByText('Votre part vous attend')).toBeVisible();
+  await button(ada, 'Prendre ma part').click();
+  await expect(sheet(ada).getByText('Votre part vous attend')).toBeHidden();
+
+  // ---- Land
+  await ada.command('radio.test', 'place', 'claim-post', -1, 1);
+  const claim = await structure(ada, 'claim-post');
+  await ada.send('clan.territory', { claim, on: true });
+  await tab(ada, 'Voisins');
+  await expect(sheet(ada).getByText('1 terres sur 4')).toBeVisible();
+  await picture(ada, info, '10-voisins');
+
+  // ---- An alliance, by voice
+  await open(cara);
+  await button(cara, 'Fonder un clan').click();
+  await cara.page.getByLabel('Nom').fill('La Compagnie');
+  await cara.page.getByLabel('Sigle').fill('CIE');
+  await cara.page.getByRole('radio', { name: 'Rouille' }).check();
+  await picture(cara, info, '02-fonder');
+  await button(cara, 'Hisser le drapeau').click();
+  await sheet(ada).getByRole('button', { name: 'CIE' }).click();
+  await picture(ada, info, '11-parler');
+  await button(ada, 'Proposer une alliance').click();
+  await tab(cara, 'Voisins');
+  await expect(sheet(cara).getByText('propose une alliance')).toBeVisible();
+  await picture(cara, info, '12-proposition');
+  await button(cara, 'Accepter').click();
+  await expect(sheet(ada).getByText('Alliance, un canal commun')).toBeVisible();
+  await expect(sheet(cara).getByText('Alliance, un canal commun')).toBeVisible();
+  await sheet(ada).getByRole('button', { name: /La Compagnie/ }).click();
+  await button(ada, 'Reprendre sa parole').click();
+  await picture(ada, info, '13-rompre');
+  await ada.page.getByRole('dialog', { name: /Reprendre la parole/ }).getByRole('button', { name: 'Reprendre sa parole' }).click();
+  await expect(sheet(cara).getByText(/^Pacte jusqu’au/)).toBeVisible();
+  await ada.command('clock', 1, 1445);
+  await expect(sheet(cara).getByText(/^Pacte jusqu’au/)).toBeHidden();
+
+  // ---- A war, with its notice and its hours
+  await sheet(ada).getByRole('button', { name: /CIE|La Compagnie/ }).click();
+  await button(ada, 'Préparer une guerre').click();
+  await ada.page.getByRole('radio', { name: 'Un tribut' }).check();
+  await ada.page.getByLabel('Ce que vous réclamez').selectOption({ label: 'Bougie' });
+  await button(ada, 'Ajouter').click();
+  await ada.page.getByRole('radio', { name: 'Un tribut' }).scrollIntoViewIfNeeded();
+  await picture(ada, info, '14-preparer');
+  // The window has to be open when the test comes back to it, whatever the hour it runs at.
+  const now = await ada.page.evaluate(() => new Date((globalThis as unknown as { bml: { world: { now(): number } } }).bml.world.now()).getHours());
+  const set = (label: RegExp, value: number): Promise<void> => ada.page.getByLabel(label).fill(String(value));
+  await set(/^Les raids ouvrent/, ((now + 23) % 24) * 60);
+  await set(/^Ils durent/, 240);
+  await button(ada, 'Déclarer la guerre').click();
+  await ada.page.getByRole('dialog', { name: /Déclarer la guerre à/ }).getByRole('button', { name: 'Déclarer la guerre' }).click();
+  await expect(sheet(cara).getByText(/^Les raids commencent/)).toBeVisible();
+  await picture(cara, info, '15-guerre-preavis');
+  await cara.command('radio.test', 'place', 'plank-chest', 1, 0);
+  const chest = await structure(ada, 'plank-chest');
+  await ada.command('clan.raid', chest);
+  await expect(ada.page.getByText('On n’abat pas ces murs sans une guerre déclarée.')).toBeVisible();
+  expect(await ada.sees(chest)).toBe(true);
+  await ada.command('clock', 1, 1445);
+  await expect(sheet(ada).getByText(/^Raids ouverts jusqu/)).toBeVisible();
+  await ada.command('clan.raid', chest);
+  await expect.poll(() => ada.sees(chest)).toBe(false);
+  await expect(sheet(ada).getByText('3 à 0, le premier à 30 gagne')).toBeVisible();
+  await expect(sheet(cara).getByText('0 à 3, le premier à 30 gagne')).toBeVisible();
+  await picture(ada, info, '16-guerre');
+  await picture(cara, info, '16-guerre');
+
+  // ---- Shown the door: the channel goes with its key, and the war stays
+  await open(bob);
+  await button(bob, 'Fermer').click();
+  const channel = bob.page.getByRole('button', { name: /^Veilleurs du Ru/ });
+  await button(bob, /^Radio|MHz/).first().click();
+  await expect(channel).toBeVisible();
+  await tab(ada, 'Gens');
+  await sheet(ada).getByRole('button', { name: new RegExp(bobName) }).click();
+  await button(ada, 'Exclure').click();
+  await ada.page.getByRole('dialog', { name: new RegExp(`Exclure ${bobName}`) }).getByRole('button', { name: 'Exclure' }).click();
+  await expect(bob.page.getByText('Veilleurs du Ru vous a mis à la porte. Son canal a changé de clé.')).toBeVisible();
+  await expect(channel).toBeHidden();
+  await bob.page.keyboard.press('Escape');
+  await open(bob);
+  await expect(sheet(bob).getByText('Guerre contre La Compagnie')).toBeVisible();
+  await expect(sheet(bob).getByText('Vous marchez sans drapeau')).toBeVisible();
+  await picture(bob, info, '17-dehors');
+
+  // ---- And all of it is written down
+  await button(cara, 'Se rendre').click();
+  await cara.page.getByRole('dialog', { name: /^Se rendre/ }).getByRole('button', { name: 'Se rendre' }).click();
+  await expect(sheet(cara).getByText('Guerre contre')).toBeHidden();
+  await tab(ada, 'Registre');
+  await expect(sheet(ada).getByRole('listitem').filter({ hasText: 'La Compagnie' }).first()).toBeVisible();
+  await picture(ada, info, '18-registre');
+  await sheet(ada).getByRole('button', { name: 'Du clan' }).click();
+  await expect(sheet(ada).getByText(`${adaName} a planté un drapeau et lui a donné un nom : Veilleurs du Ru.`)).toBeVisible();
+  await picture(ada, info, '19-registre-clan');
+  await tab(cara, 'Registre');
+  await expect(sheet(cara).getByText('Le registre est resté au coffre')).toBeVisible();
+  await picture(cara, info, '20-registre-absent');
+  expect(caraName).toBeTruthy();
+  expect(problems).toEqual([]);
+});

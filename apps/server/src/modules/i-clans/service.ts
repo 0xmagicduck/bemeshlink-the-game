@@ -108,7 +108,7 @@ export function clansService(ctx: ServerContext): void {
   /** Channels the radio does not know in their present state. */
   const channels = new Set<number>();
   const lastKill = new Map<string, number>();
-  const asked = new Map<number, number>();
+  const asked = new Map<string, number>();
   let handle: ServiceHandle;
   let tuning = false;
   let [next, retune] = [0, 0];
@@ -695,7 +695,7 @@ export function clansService(ctx: ServerContext): void {
           }
         }
         if (!shared.some((s) => s.qty)) return no(player, 'clan.no.share');
-        write(c, 'clan.log.payout', { who: name, n: people.filter((m) => m.share).length, ...things(shared) });
+        write(c, many('clan.log.payout', shared), { who: name, n: people.filter((m) => m.share).length, ...things(shared) });
         touch(c);
         return say(player, 'clan.paid', {}, 'success');
       }
@@ -717,7 +717,7 @@ export function clansService(ctx: ServerContext): void {
           stale.add(own.c.id);
         } else {
           delete own.c.kept.owed[player];
-          write(own.c, 'clan.log.collect', { who: name, ...things(stacks) });
+          write(own.c, many('clan.log.collect', stacks), { who: name, ...things(stacks) });
         }
         return touch(host);
       }
@@ -816,7 +816,7 @@ export function clansService(ctx: ServerContext): void {
         handle.publish('war', w.id, front(w));
         for (const c of both(w)) for (const p of c.members.keys()) side(w, p, c.id);
         for (const p of proposals.values()) if (p.kind !== 'peace' && pairKey(p.from, p.to) === pairKey(w.a, w.b)) withdrawProposal(p);
-        chronicle(w.a, w.b, `diplo.war.${w.goal}`, { a: w.names[0], b: w.names[1], who: name, ...(tribute.length && things(tribute)) });
+        chronicle(w.a, w.b, many(`diplo.war.${w.goal}`, tribute), { a: w.names[0], b: w.names[1], who: name, ...(tribute.length && things(tribute)) });
         // A matter of safety: who may strike you is never hidden behind a radio.
         for (const p of w.people.keys()) say(p, 'war.declared', { a: w.names[0], b: w.names[1] }, 'warning');
         return void stale.add(w.a).add(w.b);
@@ -861,6 +861,7 @@ export function clansService(ctx: ServerContext): void {
       if (d.missing.length || full(d.slots).length) chronicle(c.id, d.to, d.missing.length ? 'diplo.tribute.unpaid' : 'diplo.tribute.left', { loser: c.name, winner: d.name });
       touch(c);
     }
+    for (const [key, when] of asked) if (t - when > TICK_MS) asked.delete(key);
     for (const [key, when] of lastKill) if (at - when > SAME_VICTIM_MS) lastKill.delete(key);
   }
   function greet(player: number): boolean {
@@ -910,8 +911,8 @@ export function clansService(ctx: ServerContext): void {
         // Reading a ledger saves everything first: that costs more than it does to ask.
         if (a.act.name === 'clan.log' || a.act.name === 'diplomacy.log') {
           const t = performance.now();
-          if (t - (asked.get(a.player) ?? -Infinity) < 100) return;
-          asked.set(a.player, t);
+          if (t - (asked.get(`${a.player}:${a.act.name}`) ?? -Infinity) < 100) return;
+          asked.set(`${a.player}:${a.act.name}`, t);
         }
         await act(a);
       },
@@ -1018,7 +1019,7 @@ export function clansService(ctx: ServerContext): void {
           publishSides(player);
         }
         for (const [clan] of invites.get(player) ?? []) uninvite(player, clan);
-        for (const m of [stands, waiting, asked]) m.delete(player);
+        for (const m of [stands, waiting]) m.delete(player);
         await ctx.flush();
         await ctx.db.query('DELETE FROM war_participants WHERE player_id = $1', [player]);
         // The ledgers keep the fact and lose the name. Names are unique: nobody else is erased.

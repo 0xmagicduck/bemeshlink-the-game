@@ -25,6 +25,9 @@ export const SAME_VICTIM_MS = 30 * 60_000;
 /** Slots of a treasury: what fits in `clan.state`. */
 export const TREASURY_SLOTS = 120;
 
+/** As far as the core carries a voice: words between clans and invitations go no further without a radio. */
+export const VOICE_TILES = 20;
+
 /** Cells a clan may call its own. */
 export const territoryLimit = (members: number): number => 2 + members;
 
