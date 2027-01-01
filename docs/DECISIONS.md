@@ -74,6 +74,19 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Un invité suspendu garde son jeton** et lit qu'il est suspendu : sans mot de passe, ce jeton est sa seule clé. Tant qu'un jeton est gardé, « Jouer » reprend la partie et n'en crée jamais une autre. Une déconnexion révoque le jeton de l'appareil.
 - **Les plafonds par adresse reviennent au lot L**, par la question `connect` : le cœur ne limite que ce que fait une connexion.
 
+## Rendu et interface (lot C)
+- **Une courbe de niveau tous les 0,5 m, la cinquième plus forte** : le relief proche est doux, un pas plus grand laisserait la feuille vide.
+- **Une route est un sol où l'on marche plus vite, un plancher un sol couvert en bois** : le rendu lit le contenu, pas les noms. Une nouvelle définition est dessinée sans toucher au client.
+- **On ne voit pas son propre nom**, et deux noms ne se chevauchent jamais : le second monte, au-delà de quatre rangs il disparaît.
+- **Une fenêtre ne s'éclaire que si une pièce est ouverte à la vue** : une lumière dans une maison dont on ne sait rien trahirait une présence.
+- **Chaque joueur porte une lampe**, sans objet à posséder. Sa lumière traverse les murs : elle éclaire l'écran, elle n'apprend rien de plus que ce que le serveur envoie.
+- **Un seul bouton d'action, pour la cible la plus proche dans le sens de la marche** ; il dit le verbe et la chose. Il agit dès l'appui au doigt : avec le pouce sur le manche, un téléphone n'envoie pas de clic pour l'autre main.
+- **On ne se déplace pas à la souris** : elle vise et agit, le clavier marche.
+- **Une coupure se dit après 1,5 s, un bouton pour réessayer après 12 s** : la plupart des coupures d'un téléphone passent sans qu'on ait à les lire.
+- **La page vient d'abord du réseau**, du cache seulement sans réseau : on perd quelques millisecondes, personne ne reste sur une vieille version. Si le protocole a changé, la page se recharge seule, une fois.
+- **Sans réseau, le jeu ne se joue pas** : l'écran d'attente le dit et la partie reprend d'elle-même.
+- **Les dessins du lot sont provisoires** : le lot F fournit l'atlas par `ctx.sprites.provide`, aux mêmes clés.
+
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
 - **B612 et Alegreya** : une police dessinée pour les cockpits pour les instruments, une police de labeur avec une vraie italique pour les noms de lieux, comme sur une carte imprimée.

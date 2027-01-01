@@ -109,9 +109,9 @@ export class LightMap {
       .slice(0, MAX_LIGHTS)
       .map((l) => ({ ...l, strength: l.strength * dark }));
     const offset = [((origin[0] % 4096) + 4096) % 4096, ((origin[1] % 4096) + 4096) % 4096] as const;
-    this.#multiply.draw(renderer, width, height, { lights: near, offset, dark: multiply, lit: [1, 0.93, 0.74], fog: [fog.drift, 0.72, 0, fog.amount * 0.6] });
-    const glow = dark * 0.2;
+    this.#multiply.draw(renderer, width, height, { lights: near, offset, dark: multiply, lit: [1, 0.88, 0.66], fog: [fog.drift, 0.72, 0, fog.amount * 0.6] });
+    const glow = dark * 0.3;
     const lift = (i: 0 | 1 | 2): number => add[i] + flash * 0.4;
-    this.#add.draw(renderer, width, height, { lights: near, offset, dark: [lift(0), lift(1), lift(2)], lit: [glow, glow * 0.48, glow * 0.04], fog: [fog.drift, 0.3, 0, fog.amount * 0.75] });
+    this.#add.draw(renderer, width, height, { lights: near, offset, dark: [lift(0), lift(1), lift(2)], lit: [glow, glow * 0.46, glow * 0.06], fog: [fog.drift, 0.3, 0, fog.amount * 0.75] });
   }
 }

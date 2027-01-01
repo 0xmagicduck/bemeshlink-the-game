@@ -24,7 +24,8 @@ export function placeLabels(wanted: Wanted[]): Map<number, number> {
   return out;
 }
 
-export const nameStyle = { fontFamily: 'B612, sans-serif', fontSize: 13, fill: '#e0eee6', stroke: { color: '#08212a', width: 4, join: 'round' } } as const;
+/** Follows the text size chosen in the browser, as the rest of the interface. */
+export const nameStyle = { fontFamily: 'B612, sans-serif', fontSize: 13 * (typeof document === 'undefined' ? 1 : parseFloat(getComputedStyle(document.documentElement).fontSize) / 16), fill: '#e0eee6', stroke: { color: '#08212a', width: 4, join: 'round' } } as const;
 
 /** The names of those who are near, above the night. */
 export class Labels {

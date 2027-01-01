@@ -55,7 +55,7 @@ const Kit = () => (
                 <h3>À portée de main</h3>
                 <Slots container={2} label="À portée de main" slots={bags.value[2]!} />
                 <Crease>
-                  <p>{held.value ? `${content.items.byId(held.value.stack.item)!.name.fr} : touchez la case où le poser.` : 'Touchez un objet, puis sa destination. Au clavier : flèches, Entrée, Échap.'}</p>
+                  <p>{held.value ? `${content.items.byId(held.value.stack.item)!.name.fr} : touchez la case où le poser.` : 'Touchez un objet, puis sa destination. Au clavier : flèches, Entrée, Échap.'}</p>
                 </Crease>
               </>
             ),
