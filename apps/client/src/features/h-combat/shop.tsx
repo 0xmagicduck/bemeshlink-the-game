@@ -89,11 +89,12 @@ export function shop(ctx: ClientContext): void {
       </>
     );
   };
-  /** The first pile of this: the server counts the whole. */
-  const pile = (item: number): { container: number; slot: number; qty: number } | undefined => {
-    for (const c of state.containers.peek().values()) if (c.entity === undefined && (c.kind === 'bag' || c.kind === 'hotbar')) for (const [slot, s] of c.slots.entries()) if (s?.item === item) return { container: c.id, slot, qty: s.qty };
+  /** The first pile of this, belt before bag like the server that gave the price: it counts the whole. */
+  const pile = (item: number): { container: number; slot: number } | undefined => {
+    for (const kind of ['hotbar', 'bag']) for (const c of state.containers.peek().values()) if (c.entity === undefined && c.kind === kind) for (const [slot, s] of c.slots.entries()) if (s?.item === item) return { container: c.id, slot };
     return undefined;
   };
+  const lot = (item: number): number => ((content.items.byId(item)?.stack ?? 1) > 1 ? has(item) : 1);
   const Sell = () => {
     const s = sheet.value!;
     const b = s.buys[chosen.value];
@@ -101,7 +102,7 @@ export function shop(ctx: ClientContext): void {
       <>
         <List
           label={t('shop.sell')}
-          rows={s.buys.map((x, i) => ({ id: x.item, title: titled(x.item, has(x.item)), picture: <Picture item={x.item} />, end: <Cells qty={x.price.qty} />, selected: i === chosen.value, onSelect: () => choose(i) }))}
+          rows={s.buys.map((x, i) => ({ id: x.item, title: titled(x.item, lot(x.item)), picture: <Picture item={x.item} />, end: <Cells qty={x.price.qty} />, selected: i === chosen.value, onSelect: () => choose(i) }))}
           empty={<Empty title={t('shop.nothing')} text={t(`shop.wants.${content.merchants.byId(s.merchant)?.key}`)} />}
         />
         {b && (
@@ -111,7 +112,7 @@ export function shop(ctx: ClientContext): void {
               disabled={b.price.qty < 1}
               onClick={() => {
                 const from = pile(b.item);
-                if (from) ctx.send('shop.sell', { npc: s.npc, container: from.container, slot: from.slot, qty: (content.items.byId(b.item)?.stack ?? 1) > 1 ? has(b.item) : 1, revision: s.revision });
+                if (from) ctx.send('shop.sell', { npc: s.npc, container: from.container, slot: from.slot, qty: lot(b.item), revision: s.revision });
               }}
             >
               {b.price.qty < 1 ? t('shop.noPrice') : <>{t('shop.soldFor', { price: b.price.qty })} <Picture item={CELL.id} /></>}

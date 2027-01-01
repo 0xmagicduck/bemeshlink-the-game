@@ -58,12 +58,14 @@ export function merchants(ctx: ServerContext, beasts: Creatures) {
     const t = ctx.clock.now();
     const offers = def.offers.map((o, i) => ({ offer: i, give: { item: content.items.need(o.give.item).id, qty: o.give.qty }, price: { item: content.items.need(o.price.item).id, qty: asks(npc, p.id, o) }, stock: stockOf(npc, i, t).left }));
     // What he carries and what this one takes: the smallest lot that is worth a cell.
-    const carried = new Set(['hotbar', 'bag'].flatMap((k) => ctx.inventory.of(p, k as 'bag')?.slots.flatMap((s) => (s ? [s.item] : [])) ?? []));
-    const buys = [...carried].flatMap((id) => {
+    const carried = new Map<number, ItemStack>();
+    for (const kind of ['hotbar', 'bag'] as const) for (const stack of ctx.inventory.of(p, kind)?.slots ?? []) if (stack && !carried.has(stack.item)) carried.set(stack.item, stack);
+    const buys = [...carried].flatMap(([id, first]) => {
       const item = content.items.byId(id);
       if (!item || id === MONEY || !item.value || !item.tags?.some((g) => def.buys.tags.includes(g))) return [];
-      const most = ctx.inventory.count(p, id);
-      return [{ item: id, price: { item: MONEY, qty: pays(npc, p.id, def, item.key, most) } }];
+      // What does not pile up is sold one at a time, the first of the belt before the bag, for what is left of it.
+      const qty = item.stack > 1 ? pays(npc, p.id, def, item.key, ctx.inventory.count(p, id)) : Math.floor(pays(npc, p.id, def, item.key, 1) * state(item, first));
+      return [{ item: id, price: { item: MONEY, qty } }];
     }).slice(0, 64);
     const revision = hash(...offers.flatMap((o) => [o.price.qty, o.stock]), ...buys.flatMap((b) => [b.item, Math.round(factor(npc, p.id, content.items.byId(b.item)!.key, 1, 'sell') * 1000)])) & 0xffff;
     return { npc, merchant: def.id, revision, offers, buys };

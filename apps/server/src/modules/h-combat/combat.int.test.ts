@@ -83,6 +83,8 @@ test('a hunt: the blow lands, the body holds its loot, and gives it once without
   const c = await join(fresh());
   await wield(c, 'sabre');
   const [sheep] = await spawn(c, 'feral-sheep', 1, 1.2);
+  let learnt = 0;
+  createContext(core(), 'g-survival').onEffect('xp', (e, { skill, amount }) => void (learnt += e.id === c.id && skill === 'melee' ? amount : 0));
   const hp = content.mobs.need('feral-sheep').hp;
   for (let n = 0; n < 6 && core().world.entities.has(sheep!.id); n++) {
     c.send('attack.melee', { dir: face(c, sheep!) });
@@ -93,6 +95,8 @@ test('a hunt: the blow lands, the body holds its loot, and gives it once without
   const hits = all(c, 'combat.hit').filter((h) => h.target === sheep!.id);
   expect(hits.reduce((n, h) => n + h.amount, 0)).toBeGreaterThanOrEqual(hp);
   expect(hits.at(-1)!.lethal).toBe(true);
+  // The last blow teaches as well.
+  expect(learnt).toBeGreaterThanOrEqual(content.mobs.need('feral-sheep').xp - 1);
   expect(heard.filter((h) => h.name === 'mob.killed')).toMatchObject([{ data: { mob: 'feral-sheep', boss: false, killer: c.id } }]);
 
   const body = await c.until('a body', () => [...c.entities].find(([, e]) => e.kind === 'corpse')?.[0]);
@@ -214,6 +218,22 @@ test('a beginner cannot be hurt by a player, and loses it with his first blow; n
   expect(real(b).comps.hp!.now).toBeLessThan(100);
 });
 
+test('whoever has just come back is touchable again once he strikes, even a beast; a beginner keeps his first day', async () => {
+  const c = await join(fresh());
+  const ctx = createContext(core(), 'h-combat');
+  const first = last(c, 'protection')!.beginnerUntil;
+  createContext(core(), 'g-survival').events.emit('player.respawned', { player: c.id });
+  expect(real(c).comps.flags! & FLAG.invulnerable).toBeTruthy();
+  const [boar] = await spawn(c, 'old-tusker', 1, 2);
+  c.send('attack.melee', { dir: face(c, boar!) });
+  await c.next('toast', (t) => t.text.key === 'combat.untouchableLost');
+  expect(real(c).comps.flags! & (FLAG.invulnerable | FLAG.protected)).toBe(FLAG.protected);
+  expect(last(c, 'protection')!.beginnerUntil).toBe(first);
+  ctx.effect(c.id, 'damage', { amount: 5, kind: 'blade', source: boar!.id });
+  expect(real(c).comps.hp!.now).toBeLessThan(100);
+  await c.command('combat.test', 'clear');
+});
+
 test('friends are safe: same clan, allied clan; not a pact that is over', async () => {
   const at = fresh();
   const [a, b] = [await join(at), await join({ x: at.x + 1, y: at.y })];
@@ -241,7 +261,6 @@ test('friends are safe: same clan, allied clan; not a pact that is over', async 
 test('a base is only damaged by a clan at war, during the slot, even when its owner is away', async () => {
   const at = fresh();
   const c = await join(at);
-  await free(c);
   const owner = 987_654;
   const wall = core().spawn({ kind: 'structure', def: content.structures.list.find((s) => s.category === 'wall')!.id, pos: { x: Math.floor(at.x) + 1.5, y: at.y, level: -1 }, comps: { hp: { now: 30, max: 30 }, build: { rot: 0, tier: 1, decay: 0, owner, access: 'owner' } } }, 'g-survival')!;
   answers('claim', () => ({ entity: 1, owner, clan: 22 }));
@@ -263,9 +282,13 @@ test('a base is only damaged by a clan at war, during the slot, even when its ow
   publish('war', 1, { ...war, slot: { startMinute: (minute + 300) % 1440, minutes: 60 } });
   expect(await tried()).toBe('protection.outsideSlot');
   expect(wall.comps.hp!.now).toBe(30);
+  // Until now he has done no harm.
+  expect(real(c).comps.flags! & FLAG.protected).toBeTruthy();
   publish('war', 1, { ...war, slot: { startMinute: (minute + 1430) % 1440, minutes: 60 } });
   expect(await tried()).toBeUndefined();
   expect(wall.comps.hp!.now).toBeLessThan(30);
+  // Nobody raids from behind the protection of his first day, nor leaves in the middle.
+  expect(real(c).comps.flags! & (FLAG.protected | FLAG.inCombat)).toBe(FLAG.inCombat);
   // Leaving the clan does not leave the war.
   publish('member', c.id, undefined);
   publish('warSide', c.id, [{ war: 1, clan: 21 }]);
@@ -442,10 +465,11 @@ test('a pack surrounds: nobody stands on anybody', async () => {
   // The gallery is five tiles high: room for one on each side.
   await c.until('all round him', () => {
     const on = pack.filter((w) => distance(w.pos, c.pos) < 2.2);
-    return on.length === 4 && pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
-  }).finally(() => clearInterval(body));
-  const sides = new Set(pack.map((w) => Math.floor(dirOf(c.pos, w.pos) / 64)));
-  expect(sides.size).toBeGreaterThan(2);
+    // Wherever he turns, one of them is behind him.
+    const turns = pack.map((w) => dirOf(c.pos, w.pos)).toSorted((a, b) => a - b);
+    const gaps = turns.map((d, i) => ((turns[(i + 1) % 4]! - d + 256) % 256));
+    return on.length === 4 && Math.max(...gaps) < 110 && pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
+  }, 20_000).finally(() => clearInterval(body));
 });
 
 test('a boar that misses runs into the rock, and pays for it', async () => {
@@ -605,6 +629,23 @@ test('a merchant sells what he has at the price he shows, and no intent does bet
   await c.until('paid', () => c.count(cell) === cells + offer.price.qty);
   const mine = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === cell ? [[id, i] as const] : [])))[0]!;
   await refused('shop.notMine', () => c.send('shop.sell', { npc, container: mine[0], slot: mine[1], qty: 1, revision: sheet.revision }));
+
+  // A worn blade is sold for what is left of it, and that is the price shown. The one of the belt goes first.
+  await c.command('combat.test', 'merchant', 'gunsmith', -1);
+  const smith = await c.until('the gunsmith', () => [...c.entities].find(([, e]) => e.kind === 'npc' && e.comps.pos && e.comps.pos.x < c.pos.x)?.[0]);
+  await wield(c, 'sabre');
+  await give(c, 'sabre', 1);
+  const belt = real(c).containers.find((b) => b.kind === 'hotbar')!;
+  const worn = belt.slots.findIndex((s) => s?.item === item('sabre'));
+  createContext(core(), 'h-combat').inventory.patch(belt, worn, { wear: Math.round(content.items.need('sabre').weapon!.durability / 3) });
+  const [had, whole] = [c.count(cell), Math.floor(content.items.need('sabre').value! * content.merchants.need('gunsmith').buys.rate)];
+  c.log.length = 0;
+  c.send('shop.open', { npc: smith });
+  const his = await c.next('shop.open');
+  const shown = his.buys.find((b) => b.item === item('sabre'))!.price.qty;
+  expect(shown).toBeLessThan(whole / 2);
+  c.send('shop.sell', { npc: smith, container: belt.id, slot: worn, qty: 1, revision: his.revision });
+  await c.until('paid', () => c.count(cell) === had + shown);
   await c.command('tp', at.x - 12, at.y, -1);
   await c.until('far', () => distance(c.pos, at) > 10);
   await refused('error.tooFar', () => c.send('shop.buy', { npc, offer: 0, times: 1, revision: sheet.revision }));

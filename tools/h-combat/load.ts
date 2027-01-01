@@ -80,7 +80,7 @@ await Promise.all(Array.from({ length: 10 }, async () => {
 console.log(`${bots.length} players within ${RADIUS} tiles`);
 
 const refill = async (): Promise<void> => {
-  for (const b of bots) b.send('admin.command', { name: 'combat.test', args: ['revive'] });
+  for (const b of bots) for (const what of ['revive', 'free']) b.send('admin.command', { name: 'combat.test', args: [what] });
   const missing = MOBS - (await metrics(10)).mobs!;
   // By handfuls, each around somebody else.
   for (let left = missing; left > 0; left -= 10) bots[r.int(0, bots.length - 1)]!.send('admin.command', { name: 'combat.test', args: ['crowd', String(Math.min(left, 10)), '15'] });

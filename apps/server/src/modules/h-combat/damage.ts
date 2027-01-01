@@ -233,17 +233,17 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     ctx.send(p.id, 'combat.hit', { target: r.target, amount: Math.min(r.amount, 65_535), kind: r.kind, critical: r.critical, lethal: r.lethal });
     const target = ctx.entities.get(r.target);
     if (!target) return;
-    if (target.kind === 'player') {
-      // The first blow given to a player ends one's own protections.
-      const f = fighter(p);
-      const had = now() < Math.max(f.beginnerUntil, f.invulnerableUntil);
-      Object.assign(f, afterAttack(f, now()));
-      if (had) {
-        ctx.toast(p.id, 'warning', 'combat.protectionLost');
-        tell(p);
-      }
+    // A wall, a car or a kept animal is somebody's: nobody raids from behind his own protections.
+    const theirs = target.kind !== 'mob' && (target.kind !== 'animal' || target.comps.animal?.keeper !== undefined);
+    const f = fighter(p);
+    const lost = theirs && now() < f.beginnerUntil ? 'combat.protectionLost' : now() < f.invulnerableUntil ? 'combat.untouchableLost' : undefined;
+    if (lost) {
+      // Whoever has just come back and strikes, even a beast, is in the fight again.
+      Object.assign(f, afterAttack(f, now()), !theirs && { beginnerUntil: f.beginnerUntil });
+      ctx.toast(p.id, 'warning', lost);
+      tell(p);
     }
-    if (target.kind === 'player' || target.kind === 'mob') inCombat(p);
+    if (theirs || target.kind === 'mob') inCombat(p);
     const def = target.kind === 'mob' ? (content.mobs.byId(target.def) ?? content.bosses.byId(target.def)) : undefined;
     const s = stance(p);
     if (!def || !s.last) return;
