@@ -223,7 +223,9 @@ test('kills, freezes, handoffs and reconnections: nobody stays frozen, and not o
     }
   })();
   await Promise.all([watch, disturb(until), ...players.map((_, n) => play(n, until))]);
-  say(`calm ${JSON.stringify(done)}`);
+  const { rows: [corpses] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM entities WHERE kind = 'corpse'");
+  say(`calm ${JSON.stringify({ ...done, deaths: corpses!.n })}`);
+  expect(corpses!.n).toBeGreaterThan(0);
 
   // Sockets left open must come back by themselves.
   await Promise.all(players.map(async (c, n) => {

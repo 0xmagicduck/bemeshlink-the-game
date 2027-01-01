@@ -231,7 +231,8 @@ export class Gateway {
       });
       return;
     }
-    if (s.player === undefined) return s.refuse('error.notInWorld');
+    // Someone who keeps walking while his session resumes did nothing wrong.
+    if (s.player === undefined) return m.name === 'move' ? undefined : s.refuse('error.notInWorld');
     if (s.host) this.#core.bus.send(s.host, 'player.intent', [s.player, m, 0]);
     else if (s.waiting.length < MAX_WAITING && m.name !== 'move') s.waiting.push(m);
   }

@@ -22,7 +22,6 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Un objet change de processus uniquement par courrier durable** (`mail`), écrit et effacé dans les transactions des deux côtés : ni perte ni copie. La trésorerie d'un clan utilisera le même chemin.
 - **Les créatures ne traversent pas une frontière entre processus** : elles font demi-tour. Leur passage coûterait autant que celui d'un joueur pour un gain invisible.
 - **Un véhicule monté fait partie du joueur** : il traverse la frontière avec lui.
-- **Une zone ne change pas de processus tant qu'elle est occupée**, sauf à la mort de celui-ci.
 - **Sans géolocalisation, on choisit une ville dans une liste courte** : aucune recherche d'adresse n'est envoyée à un service externe.
 - **Voix : 20 tuiles**, environ 60 mètres.
 - **La radio provisoire fait un seul saut, sans énergie** : elle prouve le trajet du message par le service mondial. Les autres méthodes du service échouent clairement jusqu'au lot D.
@@ -58,7 +57,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Plusieurs structures par tuile** : un tapis, un rideau ou un rail ne remplace plus le mur. `structureAt` rend d'abord celle qui bloque.
 - **On ne voit dans une pièce que par ses ouvertures** : elles sont calculées une fois, ce qui évite presque tous les lancers de rayon vers le contenu d'une base.
 - **Ce qui est accroché à un mur ou à une fenêtre est vu de toute la pièce**, même de biais : un rideau qu'on ferme ne disparaît pas sous la main. Dehors, on le voit aussi, comme le mur.
-- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base. Si un autre processus meurt à cet instant précis, les cavaliers reviennent à pied.
+- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base.
 - **Un service qui s'arrête ne répond plus dès sa dernière copie** : l'appel attend le processus suivant, plutôt que de réussir sans être enregistré.
 
 ## Réseau, vie privée et abus
@@ -73,6 +72,17 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Caddy n'écarte plus un serveur après une requête ratée** : une seule requête suffisait à fermer la porte à tous. Le contrôle actif toutes les 2 secondes suffit pour un serveur mort.
 - **Un invité suspendu garde son jeton** et lit qu'il est suspendu : sans mot de passe, ce jeton est sa seule clé. Tant qu'un jeton est gardé, « Jouer » reprend la partie et n'en crée jamais une autre. Une déconnexion révoque le jeton de l'appareil.
 - **Les plafonds par adresse reviennent au lot L**, par la question `connect` : le cœur ne limite que ce que fait une connexion.
+
+## Lot B : zones, frontières, intégrité
+- **Une zone occupée rejoint son processus quand la liste des processus est stable depuis 15 secondes**, une à la fois. Sinon, après un redémarrage tour à tour, un seul processus porterait tout le monde jusqu'au départ des joueurs. Ils voient une courte pause, leur connexion reste ouverte. Cela remplace la règle « une zone occupée ne bouge pas ».
+- **Un processus qui a perdu Valkey enregistre, puis recommence**, au lieu de tout oublier. PostgreSQL refuse de toute façon l'écriture si un autre a repris la zone. Il attend ensuite une seconde, pour que les autres enregistrent aussi avant qu'on prenne leurs zones.
+- **Après une coupure pendant un enregistrement, on demande à PostgreSQL si la transaction est passée** (`pg_xact_status`) : réécrire à l'aveugle aurait envoyé une seconde fois un courrier déjà reçu et effacé, donc copié des objets.
+- **Un appel à un processus que personne n'écoute échoue tout de suite** : Valkey dit combien de destinataires ont reçu le message. Avant, chaque appel à un processus tué attendait 3 à 10 secondes.
+- **On retrouve sa selle après la mort d'un processus** si la monture est encore là : à moins de 64 tuiles quand l'état date de moins d'une minute, à portée de main sinon.
+- **Ce qu'on voit d'une pièce n'est recalculé qu'autour de ce qui change.** Une porte qui bouge dans une base de verre coûtait 68 ms par tick devant 100 joueurs, et 15 ms maintenant.
+- **`ctx.tiles.restore` rend une tuile au générateur** et efface sa ligne dans PostgreSQL : un arbre repoussé ne laisse pas de trace. Il faut que l'étage soit chargé.
+- **Les mesures sont des totaux** : ni identifiant, ni nom, ni lieu, même avec le jeton.
+- **La charge se mesure avec la foule au même endroit** : 100 joueurs qui se voient tous, le pire cas, plutôt que 100 joueurs dispersés dans la zone.
 
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.

@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type Effects, type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { createContext } from './context.ts';
@@ -272,8 +272,9 @@ test('PostgreSQL then Valkey restart under players who exchange items: none is l
   const root = join(import.meta.dirname, '../../../..');
   for (const service of ['postgres', 'valkey']) {
     await pause(1500);
-    const child = spawnSync(process.execPath, [join(root, 'tools/infra.ts'), 'restart', '-t', '1', service], { cwd: root, env: process.env });
-    expect(child.status).toBe(0);
+    // Not `spawnSync`: the game must run meanwhile.
+    const child = spawn(process.execPath, [join(root, 'tools/infra.ts'), 'restart', '-t', '1', service], { cwd: root, stdio: 'ignore' });
+    expect(await new Promise((done) => child.once('exit', done))).toBe(0);
     await pause(2500);
     for (const c of players) await c.alive(40_000);
   }
