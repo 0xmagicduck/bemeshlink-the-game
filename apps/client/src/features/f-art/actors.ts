@@ -29,7 +29,13 @@ function follow(m: Motion, e: ClientEntity, ms: number): Motion {
   const far = Math.hypot(dx, dy);
   m.at = { ...e.shown };
   m.age += ms;
+  const { seq } = m;
   strike(m, e, ms);
+  // One looks where one strikes, even after a step back.
+  if (m.seq !== seq) {
+    const { way, left } = begin(e);
+    [m.way, m.left] = [way, left];
+  }
   // Farther than that in one image, it was carried.
   if (far > 0.0005 && far < 1) {
     m.idle = 0;

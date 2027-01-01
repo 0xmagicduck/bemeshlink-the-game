@@ -259,7 +259,11 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
     const aim = { x: x + 0.5, y: y + 0.5, level: p.pos.level };
     if (!reaches(p.pos, aim, def.weapon!.range + 0.8)) return say(p, 'error.tooFar'), true;
     if (!ready(p, def.weapon!)) return true;
-    ctx.inventory.takeSlot(container, slot, 1);
+    // From the bag first: the hand stays full until the last one.
+    const bag = ctx.inventory.of(p, 'bag');
+    const spare = bag?.slots.findIndex((s) => s?.item === def.id) ?? -1;
+    if (bag && spare >= 0) ctx.inventory.takeSlot(bag, spare, 1);
+    else ctx.inventory.takeSlot(container, slot, 1);
     const dir = dirOf(p.pos, aim);
     play(p, 'cast', dir);
     // It stops at the first wall: nothing is thrown through one.

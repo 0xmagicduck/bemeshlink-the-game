@@ -230,7 +230,11 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   function chase(b: Brain, p: Entity, t: number, pace = 1): void {
     b.pace = pace;
     b.lastPrey = p.pos;
-    if (distance(b.e.pos, p.pos) <= reach(b, p) - 0.25 && clear(b.e.pos, p.pos)) return windup(b, p.pos, t);
+    if (distance(b.e.pos, p.pos) <= reach(b, p) - 0.25 && clear(b.e.pos, p.pos)) {
+      // Here is close enough: it does not climb on him.
+      b.go = undefined;
+      return windup(b, p.pos, t);
+    }
     mood(b, 'chasing');
     b.go = p.pos;
   }
@@ -688,9 +692,10 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     if (t > b.calmAt && b.target === undefined && b.e.comps.hp!.now < b.def.hp && behavior !== 'mow') ctx.entities.set(b.e, { hp: { now: Math.min(b.e.comps.hp!.now + Math.ceil(b.def.hp / 20), b.def.hp), max: b.def.hp } });
     (DO[behavior as Behavior] ?? (attack ? DO.territorial : DO.flee))(b, seen, t);
     // Nobody stands on anybody.
-    if (b.go && !b.strike) {
+    if (!b.strike && b.mode !== 'run' && (b.go || b.target !== undefined)) {
       const crowd = ctx.entities.near(b.e.pos, 0.7, 'mob').find((o) => o.id !== b.e.id);
-      if (crowd && b.mode !== 'run') b.go = ahead(b.go, dirOf(crowd.pos, b.e.pos), 1.2);
+      // Exactly on the same spot, each has his own side.
+      if (crowd) b.go = ahead(b.go ?? b.e.pos, distance(crowd.pos, b.e.pos) > 0.05 ? dirOf(crowd.pos, b.e.pos) : (b.e.id * 37) & 255, 1.2);
     }
   }
   /** Straight on, until something stops it. */
