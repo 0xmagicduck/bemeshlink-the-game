@@ -44,9 +44,13 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
       // In the saddle, one looks where the mount looks.
       if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
-      const texture = sprites.get(`player.${w.way}.${w.frame}`);
+      const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
+      const dressed = sprites.dressed?.(e, way, w.frame, ms);
+      const texture = dressed ?? sprites.get(`player.${w.way}.${w.frame}`);
       if (body.texture !== texture) body.texture = texture;
-      body.scale.x = w.way === 'side' && w.flip ? -1 : 1;
+      // Two drawings for the two sides: the light stays where it is.
+      body.scale.x = !dressed && way === 'left' ? -1 : 1;
+      body.anchor.set(0.5, dressed ? 1 - 6 / texture.height : 0.9);
       body.y = riding ? -10 : 0;
       const flags = e.comps.flags ?? 0;
       view.alpha = flags & FLAG.offline ? 0.5 : 1;
@@ -61,8 +65,8 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
     const foot = w.way === 'side' ? { x: at.x, y: at.y + side * 0.6 } : { x: at.x + side, y: at.y };
     const print = PRINTS[material];
     if (print !== undefined) scene.print(foot, w.way !== 'side', print);
-    if (def?.water) scene.burst(foot, { color: 0x8fc4cc, count: 5, speed: 30 });
-    else if (['rain', 'storm'].includes(world.weather.peek()?.kind ?? '') && world.predicted.level >= 0 && !def?.cover) scene.burst(foot, { color: 0x8fc4cc, count: 2, speed: 22, ms: 260, size: 1 });
+    if (def?.water) scene.burst(foot, { color: 0x8fc4cc, count: 5, speed: 30, look: 'fx.splash' });
+    else if (['rain', 'storm'].includes(world.weather.peek()?.kind ?? '') && world.predicted.level >= 0 && !def?.cover) scene.burst(foot, { color: 0x8fc4cc, count: 2, speed: 22, ms: 260, size: 1, look: 'fx.splash' });
     else if (material === 'sand' || material === 'dirt') scene.burst(foot, { color: def!.color, count: 2, speed: 14, ms: 320 });
     scene.onStep(at, material);
   }

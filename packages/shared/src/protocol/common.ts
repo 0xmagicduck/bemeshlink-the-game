@@ -2,7 +2,7 @@ import { CHUNK_TILES } from '../coords.ts';
 import { type Infer, type Codec, array, bool, f32, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 /** Bump on any change of a message, a component or the order of a table: old clients are asked to reload. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Entities, players, containers, radio nodes, clans, channels: every id comes from one sequence and is never reused. */
 export const id = varint;

@@ -41,7 +41,7 @@ export const COMPONENTS = {
   held: u16,
   /** An animation to play once: `seq` changes each time. */
   act: struct({ kind: oneOf(['swing', 'shoot', 'reload', 'hurt', 'gather', 'craft', 'use', 'eat', 'build', 'cast', 'roar', 'charge', 'emote', 'transmit']), seq: u8, dir: u8 }),
-  stack: struct({ item: u16, qty: u16 }),
+  stack: struct({ item: u16, qty: u16, /** Absent when undyed */ tint: optional(u8) }),
   /** Structures: footprint rotation, tier, wear in percent, owner. */
   build: struct({ rot: u8, tier: u8, decay: u8, owner: optional(c.id), access: c.structureAccess }),
   /** Doors, gates, traps, switches: open or armed. */

@@ -77,17 +77,34 @@ test('same map, same seed: same bytes, those of yesterday', async () => {
   // Changing one of these moves the ground under the constructions of every world: only before v1.0.
   expect(got).toMatchInlineSnapshot(`
     {
-      "city": "6c90036fc262db3e",
-      "coast": "496630ca199f2ed9",
+      "city": "52e4b75f243d517d",
+      "coast": "f4ff15745db298a0",
       "desert": "b789638dbea5bff4",
       "mountain": "78bb82bcd3c633c1",
-      "nowhere": "7ccdd83771d3c305",
-      "suburb": "4a2de10eaa2ea466",
-      "village": "3f76cb45abf85465",
+      "nowhere": "3e38e37ee1609f90",
+      "suburb": "f504eb5122dc5d3a",
+      "village": "30f7c932a85d3ef2",
     }
   `);
   expect(digest(await generate(map, BRUSSELS, SEED))).toBe(digest(await generate(await WorldMap.open([EXTRACT]), BRUSSELS, SEED)));
   expect(digest(await generate(map, SAHARA, SEED + 1))).not.toBe(digest(await surface(SAHARA)));
+});
+
+test('a car blocks its whole length, and one walks all around it', async () => {
+  let cars = 0;
+  for (const zone of [BRUSSELS, LIEGE, VILLAGE]) {
+    const { ground, objects } = await surface(zone);
+    const [car, end] = [ID('objects', 'car-wreck'), ID('objects', 'car-end')];
+    const at = [...objects.keys()].filter((i) => objects[i] === car);
+    cars += at.length;
+    expect(objects.filter((o) => o === end).length).toBe(at.length * 2);
+    for (const i of at) {
+      expect([objects[i - 1], objects[i + 1]]).toEqual([end, end]);
+      const around = [-1, 1].flatMap((dy) => [-2, -1, 0, 1, 2].map((dx) => i + dy * ZONE_TILES + dx)).concat(i - 2, i + 2);
+      expect(around.filter((j) => tileSolid(ground[j]!, objects[j]!) || content.grounds.byId(ground[j]!)!.cover || content.objects.byId(objects[j]!)?.encloses)).toEqual([]);
+    }
+  }
+  expect(cars).toBeGreaterThan(20);
 });
 
 test('real places are recognised: city, coast, village, mountain, desert, ocean', async () => {

@@ -21,7 +21,8 @@
   --faces: B612, system-ui, sans-serif;
   --edge: max(1rem, env(safe-area-inset-left));
   /* On the map, without a box. */
-  --relief: 0 1px 2px var(--deep), 0 0 4px var(--deep);
+  /* Text on the map, over snow at noon too: an edge all around the letters, at least 4.5:1, and no box. */
+  --relief: 1px 1px var(--deep), -1px 1px var(--deep), 1px -1px var(--deep), -1px -1px var(--deep), 0 0 2px var(--deep), 0 0 2px var(--deep), 0 0 3px var(--deep), 0 0 6px var(--deep);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
