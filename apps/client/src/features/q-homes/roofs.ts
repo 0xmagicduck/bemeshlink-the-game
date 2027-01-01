@@ -101,8 +101,8 @@ export function roofs(ctx: ClientContext, m: Model): void {
     }
     let changed = false;
     for (const t of tiles) {
-      // From outside, one paints the roof: that part of the crate leaves it on.
-      const now = (!!m.arranging.peek() && m.arranging.peek() !== 'colours') || open.has(spot(t.x, t.y));
+      // A room one is not in keeps its roof: bare floor would say that nothing stands there, and only the server knows.
+      const now = m.arranging.peek() === 'walls' || open.has(spot(t.x, t.y));
       if (now !== t.lifted) changed = true;
       t.lifted = now;
     }

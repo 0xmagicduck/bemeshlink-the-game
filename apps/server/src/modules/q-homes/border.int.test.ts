@@ -55,7 +55,14 @@ test('a key given on one side of a border opens a door on the other, and is take
   await guest.until('open', () => door.comps.open);
   host.send('home.rights', { claim: claim.id, who: { t: 'player', id: guest.id }, rights: 0 });
   await host.next('home.rights', (d) => !d.list.length);
-  guest.send('build.toggle', { entity: door.id, on: false });
-  expect((await guest.next('toast', (d) => d.text.key.startsWith('home.no'))).text.key).toBe('home.no.right');
-  expect(door.comps.open).toBe(true);
+  // The news takes a moment to reach the other process: until then he still has his key.
+  const refused = (): boolean => guest.log.some((m) => m.name === 'toast' && (m.data as { text: { key: string } }).text.key === 'home.no.right');
+  for (let on = false; !refused(); on = !on) {
+    guest.send('build.toggle', { entity: door.id, on });
+    await guest.until('moved or refused', () => door.comps.open === on || refused());
+  }
+  const was = door.comps.open;
+  guest.send('build.toggle', { entity: door.id, on: !was });
+  await guest.until('refused again', () => guest.log.filter((m) => m.name === 'toast').length > 1);
+  expect(door.comps.open).toBe(was);
 });

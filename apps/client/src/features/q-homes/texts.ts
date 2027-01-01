@@ -3,7 +3,6 @@ import type { Dictionary } from '../../core/api.ts';
 export const fr: Dictionary = {
   'home.title': 'Maison',
   'home.parts': 'Parties de la maison',
-  'keys.home': 'Votre pièce, vos invités',
   'keys.arrange': 'Aménager',
 
   // The room
@@ -221,7 +220,6 @@ export const fr: Dictionary = {
 export const en: Dictionary = {
   'home.title': 'Home',
   'home.parts': 'Parts of the home',
-  'keys.home': 'Your room, your guests',
   'keys.arrange': 'Arrange',
 
   // The room
