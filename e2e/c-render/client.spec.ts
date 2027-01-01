@@ -199,10 +199,11 @@ test('the roof stays open over the player while a door is used', async ({ page }
   const middle = { x: (cell.x + 0.5) * ZONE_TILES, y: (cell.y + 0.5) * ZONE_TILES };
   // In the house of the provisional generator, then next to its door.
   await p.teleport(middle);
-  const found = await page.waitForFunction(({ m, id }) => {
-    for (let y = -6; y < 6; y++) for (let x = -6; x < 6; x++) if (bml.world.tile(m.x + x, m.y + y)?.object === id) return { x: m.x + x, y: m.y + y };
+  // Open or closed: another test may have been there.
+  const found = await page.waitForFunction(({ m, ids }) => {
+    for (let y = -6; y < 6; y++) for (let x = -6; x < 6; x++) if (ids.includes(bml.world.tile(m.x + x, m.y + y)?.object ?? 0)) return { x: m.x + x, y: m.y + y };
     return undefined;
-  }, { m: middle, id: content.objects.need('door-closed').id });
+  }, { m: middle, ids: ['door-closed', 'door-open'].map((key) => content.objects.need(key).id) });
   const door = (await found.jsonValue())!;
   await p.teleport({ x: door.x + 0.5, y: door.y + (door.y > middle.y ? -0.5 : 1.5) });
   /** The most opaque roof over the character, during so many images. */
@@ -219,10 +220,12 @@ test('the roof stays open over the player while a door is used', async ({ page }
       }
       return most;
     }, images);
-  await expect(page.getByRole('button', { name: 'Ouvrir' })).toBeVisible();
+  const act = page.getByRole('button', { name: /^(Ouvrir|Fermer)/ });
+  await expect(act).toBeVisible();
+  const other = (await act.textContent())!.startsWith('Ouvrir') ? 'Fermer' : 'Ouvrir';
   await expect.poll(() => over(1)).toBe(0);
   const watched = over(40);
   await page.keyboard.press('e');
   expect(await watched).toBe(0);
-  await expect(page.getByRole('button', { name: 'Fermer' })).toBeVisible();
+  await expect(act).toContainText(other);
 });
