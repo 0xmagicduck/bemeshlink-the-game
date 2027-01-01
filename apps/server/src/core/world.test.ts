@@ -9,8 +9,10 @@ const defs: StructureDef[] = [
   { ...base, id: 2, key: 'rug', category: 'floor', solid: false },
   { ...base, id: 3, key: 'door', category: 'door', solid: true, opaque: true, encloses: true, opens: true },
   { ...base, id: 4, key: 'roof', category: 'roof', solid: false, roof: true },
+  { ...base, id: 5, key: 'window', category: 'wall', solid: true, encloses: true },
+  { ...base, id: 6, key: 'curtain', category: 'decor', solid: false, opaque: true, opens: true },
 ];
-const [WALL, RUG, DOOR, ROOF] = [1, 2, 3, 4];
+const [WALL, RUG, DOOR, ROOF, WINDOW, CURTAIN] = [1, 2, 3, 4, 5, 6];
 let world: World;
 let id: number;
 const at = (x: number, y: number): Pos => ({ x: x + 0.5, y: y + 0.5, level: 0 });
@@ -39,7 +41,7 @@ beforeEach(() => {
   id = 1;
   const area = ZONE_TILES * ZONE_TILES;
   const terrain: ZoneTerrain = { ground: new Uint8Array(area).fill(content.grounds.need('grass').id), objects: new Uint16Array(area), biomes: new Uint8Array(256), pois: [] };
-  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), wantedAt: 0 };
+  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), wantedAt: 0, read: '' };
   world.zones.set(zone.id, zone);
   world.addLevel(zone, 0, terrain);
 });
@@ -79,6 +81,40 @@ test('the openings of a room give the same answer as the ray alone', () => {
       for (const target of [at(1, 1), at(2, 2), at(3, 3)]) expect(world.canPerceive(at(x, y), target)).toBe(world.sight(at(x, y), target));
     }
   }
+});
+
+test('from inside, one sees what hangs on a wall or a window', () => {
+  house();
+  world.remove(world.structureAt(4, 2, 0)!);
+  build(WINDOW, 4, 2);
+  const curtain = build(CURTAIN, 4, 2);
+  const frame = build(RUG, 0, 1);
+  const floor = build(RUG, 3, 2);
+  for (const open of [false, true, false]) {
+    world.set(curtain, { open });
+    for (const inside of [at(1, 1), at(2, 2), at(3, 3)]) {
+      for (const hung of [curtain, frame]) expect(world.canPerceive(inside, hung)).toBe(true);
+    }
+    // And the curtain does its work.
+    expect(world.canPerceive(at(8, 2), floor)).toBe(open);
+  }
+});
+
+test('the same pair of tiles is traced once, until something opens', () => {
+  const door = house();
+  world.set(door, { open: true });
+  const [rug, walker] = [build(RUG, 2, 2), new Ent(id++, 'animal', 1, at(2, 8), {})];
+  world.add(walker);
+  const sight = vi.spyOn(world, 'sight');
+  const look = (): boolean => world.canPerceive(walker, rug);
+  expect([look(), look(), sight.mock.calls.length]).toEqual([true, true, 1]);
+  world.place(walker, { ...at(2, 8), x: 2.9 });
+  expect([look(), sight.mock.calls.length]).toEqual([true, 1]);
+  world.place(walker, at(8, 8));
+  expect(look()).toBe(false);
+  world.place(walker, at(2, 8));
+  world.set(door, { open: false });
+  expect(look()).toBe(false);
 });
 
 test('an entity the protocol cannot carry never enters the world, and one that has left is not written again', () => {

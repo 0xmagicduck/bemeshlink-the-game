@@ -31,6 +31,9 @@ export class Zones {
   #peers: readonly string[] = [];
   #timer: NodeJS.Timeout | undefined;
   #renewedAt = performance.now();
+  /** A process has died since the last recovery. One at a time: a second would read again what the first brings back. */
+  #orphans = false;
+  #recovering = false;
 
   constructor(core: Core) {
     this.#core = core;
@@ -119,13 +122,13 @@ export class Zones {
       );
       const [terrain, entities, tiles] = await Promise.all([
         this.#core.terrain(id, 0),
-        this.#stored([id], []),
+        this.#stored([id]),
         db.query<{ tile: number; ground: number | null; object: number | null }>('SELECT tile, ground, object FROM tile_changes WHERE zone_id = $1', [id]),
       ]);
       // The state was dropped in the meantime, and the lease given back.
-      if (this.#held !== held) throw new Error('dropped while loading');
+      if (this.#held !== held || this.#core.stopping) throw new Error('dropped while loading');
       const { epoch, last, data } = rows[0]!;
-      const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), wantedAt: performance.now() };
+      const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), wantedAt: performance.now(), read: entities.snapshot };
       for (const { tile, ground, object } of tiles.rows) {
         const change: TileChange = { ...tileOf(tile), ...(ground !== null && { ground }), ...(object !== null && { object }) };
         zone.changes.set(tile, change);
@@ -134,10 +137,10 @@ export class Zones {
       this.#dropForeign(id);
       world.zones.set(id, zone);
       // One that cannot be shown stays in PostgreSQL: it must not keep everyone out of the zone.
-      for (const e of entities) this.#core.guarded('entity load', () => world.add(e));
+      for (const e of entities.list) this.#core.guarded('entity load', () => world.add(e));
       for (const hook of this.#core.hooks.zoneLoad) this.#core.guarded('zone load', () => hook(zone, last === null ? 0 : Math.max(clock.now() - last, 0)));
       for (const hook of this.#core.hooks.level) this.#core.guarded('level load', () => hook(zone, 0, terrain));
-      log('info', 'zone loaded', { epoch, entities: entities.length });
+      log('info', 'zone loaded', { epoch, entities: entities.list.length });
     } catch (e) {
       held.delete(id);
       await bus.release(`zone:${id}`).catch(() => undefined);
@@ -145,41 +148,57 @@ export class Zones {
     }
   }
 
-  /** Entities of these zones in PostgreSQL, apart from those we already know. */
-  async #stored(zones: number[], known: number[]): Promise<Ent[]> {
-    const { rows } = await this.#core.db.query<Row & { containers: { id: number; kind: Box['kind']; slots: (ItemStack | null)[] }[] | null }>(
-      `SELECT e.id, e.kind, e.def, e.x, e.y, e.level, e.comps, e.data, c.list AS containers FROM entities e
-       LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'slots', slots) ORDER BY id) AS list FROM containers WHERE owner_kind = 'entity' AND owner_id = e.id::text) c ON true
-       WHERE e.zone_id = ANY($1) AND e.id <> ALL($2) ORDER BY e.id`,
-      [zones, known],
+  /** Entities of these zones in PostgreSQL, and what the query could see: a handoff saved before brings nothing new. */
+  async #stored(zones: number[]): Promise<{ snapshot: string; list: Ent[] }> {
+    const { rows } = await this.#core.db.query<(Row | { id: null }) & { snapshot: string; containers: { id: number; kind: Box['kind']; slots: (ItemStack | null)[] }[] | null }>(
+      `SELECT s.snapshot, e.id, e.kind, e.def, e.x, e.y, e.level, e.comps, e.data, c.list AS containers
+       FROM (SELECT pg_current_snapshot()::text AS snapshot) s LEFT JOIN entities e ON e.zone_id = ANY($1)
+       LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'slots', slots) ORDER BY id) AS list FROM containers WHERE owner_kind = 'entity' AND owner_id = e.id::text) c ON true ORDER BY e.id`,
+      [zones],
     );
-    return rows.map((row) => {
+    const list = rows.flatMap((row) => {
+      if (row.id === null) return [];
       const e = new Ent(row.id, row.kind, row.def, { x: row.x, y: row.y, level: row.level }, row.comps);
       // Nobody is in the saddle any more: players come back on foot, beside it.
       if (e.comps.carrier) e.comps.carrier = { ...e.comps.carrier, riders: [] };
       e.persistent = true;
       e.data = row.data;
       e.containers = (row.containers ?? []).map((c) => ({ ...c, owner: row.id, slots: c.slots.map((s) => s ?? undefined) }));
-      return e;
+      return [e];
     });
+    return { snapshot: rows[0]!.snapshot, list };
   }
   /**
    * A process that dies between the save of a handoff and its message leaves a cart or an animal in PostgreSQL, in a
    * zone that is already loaded here: nobody would see it again before the zone empties.
    */
   async #recover(): Promise<void> {
-    const { world, persistence, bus, log } = this.#core;
-    // What was removed here is then no longer in the table.
-    await persistence.flush();
-    const zones = new Set(world.zones.values());
-    const known = [...world.entities.values()].filter((e) => !e.ghost).map((e) => e.id);
-    for (const e of await this.#stored([...zones].map((z) => z.id), known)) {
-      const here = world.entities.get(e.id);
-      // In the hands of a live process: it is on its way, or has just left.
-      if (!CROSSING.has(e.kind) || (here && (!here.ghost || bus.peers.includes(here.home))) || !zones.has(world.zones.get(zoneIdAt(e.pos.x, e.pos.y))!)) continue;
-      if (here) world.forget(here);
-      world.add(e);
-      log('warn', 'entity recovered from a dead process', { kind: e.kind });
+    const { world, persistence, log } = this.#core;
+    // Ours now, or at any moment until the answer: if one has gone since, the table shows its past.
+    const ours = (world.witness = new Set<number>());
+    for (const e of world.entities.values()) if (!e.ghost) ours.add(e.id);
+    this.#recovering = true;
+    this.#orphans = false;
+    try {
+      await persistence.flush();
+      const zones = [...world.zones.values()];
+      const { snapshot, list } = await this.#stored(zones.map((z) => z.id));
+      for (const z of zones) z.read = snapshot;
+      for (const e of list) {
+        if (!CROSSING.has(e.kind) || ours.has(e.id) || world.entities.get(e.id)?.ghost === false || !zones.includes(world.zones.get(zoneIdAt(e.pos.x, e.pos.y))!)) continue;
+        // Even from a live process: `#adopt` refuses what this has read.
+        this.#core.guarded('entity recovery', () => {
+          world.add(e);
+          log('warn', 'entity recovered from a dead process', { kind: e.kind });
+        });
+      }
+    } catch (e) {
+      // PostgreSQL was away: tried again at the next maintenance.
+      this.#orphans = true;
+      throw e;
+    } finally {
+      this.#recovering = false;
+      world.witness = undefined;
     }
   }
 
@@ -220,8 +239,9 @@ export class Zones {
     if (this.#held !== held) return;
     await Promise.all(
       zones.map(async (z) => {
-        await bus.release(`zone:${z.id}`);
+        // First: a renewal in between would find the lease lost, and drop everything.
         held.delete(z.id);
+        await bus.release(`zone:${z.id}`);
       }),
     );
   }
@@ -236,7 +256,8 @@ export class Zones {
     this.#renewedAt = performance.now();
     // Not awaited: a service may take longer to load than a lease lasts.
     this.#core.detached('election', this.#core.services.elect());
-    if (this.#peers.some((p) => !bus.peers.includes(p))) this.#core.detached('recovery', this.#recover());
+    if (this.#peers.some((p) => !bus.peers.includes(p))) this.#orphans = true;
+    if (this.#orphans && !this.#recovering) this.#core.detached('recovery', this.#recover());
     this.#peers = bus.peers;
 
     const chunks = new Set<number>();

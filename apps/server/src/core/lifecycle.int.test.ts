@@ -1,10 +1,11 @@
 import { content } from '@bml/content';
-import { type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { FLAG, type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createContext } from './context.ts';
 import type { Core } from './core.ts';
 import { Fenced } from './persist.ts';
 import { type Game, TestClient, startGame } from './testing.ts';
+import type { Ent } from './world.ts';
 
 /** Arrivals, departures and deaths of players, services and processes, each at its worst moment. */
 const stone = content.items.need('stone').id;
@@ -140,6 +141,7 @@ test('the inventory refuses what it could not show, and loses nothing of a huge 
   expect(() => api.give(p, { item: stone, qty: 2.5 })).toThrow();
   expect(() => api.resize(p, 'bag', 200)).toThrow();
   const entities = core.world.entities.size;
+  for (const slots of [200, [{ item: stone, qty: 70_000 }]]) expect(() => core.spawn({ kind: 'structure', def: 1, pos: p.pos, containers: [{ kind: 'chest', slots }] }, 'i-clans')).toThrow();
   expect(() => core.spawn({ kind: 'item', def: stone, pos: p.pos, comps: { stack: { item: stone, qty: -1 } } }, 'i-clans')).toThrow();
   expect(core.world.entities.size).toBe(entities);
   expect(() => core.mailbox.send({ player: c.id }, 'items', { stacks: [{ item: stone, qty: 0 }], reason: { key: 'x', params: [] } })).toThrow();
@@ -238,4 +240,114 @@ test('between two processes: reconnection, lost answers, resets and deaths', asy
   expect(west.world.entities.get(lost)!.containers[0]!.slots).toEqual([{ item: stone, qty: 4 }, undefined]);
   await Promise.all([again, watcher, keeper, walker].map((c) => c.close()));
   await west.stop();
+});
+
+test('giving a lease back slowly does not look like losing it', async () => {
+  const game = await startGame('giveback', 1, { BML_ZONE_IDLE_MS: '300' });
+  const west = game.cores[0]!;
+  const dropped = drops(west);
+  const release = west.bus.release.bind(west.bus);
+  const given: string[] = [];
+  west.bus.release = async (name) => {
+    await release(name);
+    given.push(name);
+    await pause(700);
+  };
+  let failures = 2;
+  west.services.define('economy', { methods: {}, stop: () => undefined, start: () => (failures-- > 0 ? Promise.reject(new Error('not yet')) : undefined) });
+  const c = await join(game, 0, off(-20));
+  const zone = zoneIdAt(border.x - 20, border.y);
+  await c.close();
+  await c.until('unloaded', () => given.includes(`zone:${zone}`));
+  await c.until('service started at last', () => west.services.running().some((s) => s.name === 'economy'));
+  await pause(1000);
+  expect([given.filter((n) => n === 'service:economy').length, dropped.count]).toEqual([2, 0]);
+  await west.zones.ensure(zone);
+  expect(west.world.zones.has(zone)).toBe(true);
+  await game.stop();
+});
+
+test('a service that stops answers nothing it will not save', async () => {
+  const game = await startGame('handover');
+  const [west, east] = game.cores as [Core, Core];
+  let saved = 0;
+  for (const at of [west, east]) {
+    let n = 0;
+    at.services.define('economy', {
+      start: () => void (n = saved),
+      stop: () => void (n = 0),
+      methods: { add: () => ({ by: at.config.id, n: ++n }), slow: async () => (await pause(500), ++n) },
+      persist: { copy: () => n, write: async (_tx: unknown, copy: number) => void (saved = copy) },
+    });
+    await vi.waitFor(() => expect(west.services.running().map((s) => s.name)).toContain('economy'), 5000);
+  }
+  expect(await east.services.call('economy', 'add', null)).toEqual({ by: west.config.id, n: 1 });
+  slowDown(west, 1000);
+  const slow = east.services.call('economy', 'slow', null);
+  await pause(200);
+  const stopped = west.stop();
+  await expect(slow).rejects.toThrow('stopped during the call');
+  expect(await east.services.call('economy', 'add', null)).toEqual({ by: east.config.id, n: 2 });
+  await stopped;
+  await east.stop();
+});
+
+test('a neighbour that vanishes brings back what was on its way, and nothing that has gone since', async () => {
+  const game = await startGame('vanish', 2, { BML_LINGER_MS: '20000' });
+  const [west, east] = game.cores as [Core, Core];
+  const keeper = await join(game, 1, off(6));
+  const [runner, other] = [await join(game, 0, off(-1)), await join(game, 0, off(-6))];
+  const handcart = content.vehicles.need('handcart').id;
+  const cartIn = (host: Core, at: Pos): Ent => host.spawn({ kind: 'vehicle', def: handcart, pos: at, containers: [{ kind: 'vehicle', slots: [{ item: stone, qty: 7 }] }] }, 'g-survival') as Ent;
+  const unload = (cart: Ent): void => {
+    east.inventory.drop(cart.pos, cart.containers[0]!.slots.filter((s) => s !== undefined));
+    east.world.remove(cart);
+  };
+  await runner.until('see each other', () => runner.entities.has(keeper.id) && keeper.entities.has(runner.id));
+
+  // He hangs up while he is being saved: his avatar stays for a while on the other side, like anywhere else.
+  const fast = slowDown(west, 800);
+  for (let i = 0; i < 60 && !west.world.players.get(runner.id)?.frozen; i++) {
+    runner.step(127, 0);
+    await pause(50);
+  }
+  expect(west.world.players.get(runner.id)?.frozen).toBe(true);
+  await runner.close();
+  await keeper.until('arrived', () => east.world.players.has(runner.id));
+  fast();
+  await pause(1000);
+  const avatar = east.world.players.get(runner.id)!;
+  expect([avatar.online, avatar.detachedAt > 0, (avatar.comps.flags ?? 0) & FLAG.offline]).toEqual([false, true, FLAG.offline]);
+
+  // Removed while the table that still holds it is being read.
+  const first = cartIn(east, off(4));
+  await east.persistence.flush();
+  const quick = slowDown(east, 500);
+  await east.bus.valkey.zadd(east.bus.key('procs'), Date.now() + 700, 'p9-gone');
+  await keeper.until('recovery', () => east.world.witness);
+  unload(first);
+  await keeper.until('recovered', () => !east.world.witness);
+  quick();
+  expect(east.world.entities.has(first.id)).toBe(false);
+
+  // The sender falls asleep between the save and its message, for longer than its leases.
+  const second = cartIn(west, off(-2));
+  const call = west.bus.call.bind(west.bus);
+  let attempts = 0;
+  west.bus.call = (async (to: string, kind: string, data: unknown, ms?: number) => {
+    if (kind === 'entity.adopt' && ++attempts === 1) {
+      west.zones.stop();
+      await keeper.until('brought back', () => east.world.entities.get(second.id)?.ghost === false);
+      unload(east.world.entities.get(second.id)!);
+    }
+    return call(to, kind, data, ms);
+  }) as typeof west.bus.call;
+  await keeper.until('handed over', () => west.players.cross(second, off(2)));
+  await keeper.until('refused', () => attempts > 0 && !west.world.entities.has(second.id));
+  await pause(500);
+  expect([attempts, east.world.entities.has(second.id)]).toEqual([1, false]);
+  expect(east.world.near(off(3), 4, 'item').reduce((n, e) => n + e.comps.stack!.qty, 0)).toBe(14);
+  await keeper.alive();
+  await Promise.all([keeper.close(), other.close()]);
+  await game.stop();
 });

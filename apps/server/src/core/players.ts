@@ -5,6 +5,7 @@ import {
 import type { Core } from './core.ts';
 import { TICK_MS } from './clock.ts';
 import { writeSnapshot } from './interest.ts';
+import { inSnapshot } from './persist.ts';
 import { type Box, Ent, PlayerEnt, chunksAround } from './world.ts';
 import { VIEW_CHUNKS } from './zones.ts';
 
@@ -28,7 +29,9 @@ type Travel = {
   id: number; kind: EntityKind; def: number; comps: PartialComponents; data: Record<string, object>; containers: Box[]; speeds: [string, number][]; waiting: Waiting[];
   player?: { name: string; account: number; epoch: number; gateway: string | undefined; moves: PlayerEnt['moves']; moveBudget: number; seq: number; detachedAt: number; lingerUntil: number };
 };
-type Handoff = { id: number; group: Travel[] };
+type Handoff = { id: number; /** Transaction that saved it */ tx: number; group: Travel[] };
+/** The target has read the saved group from PostgreSQL before the message came. */
+const TOO_LATE = 'handoff already read';
 export type Presence = { player: number; gateway?: string; host?: string };
 
 /** Players of the zones of this process: arrival, movement, view, departure and change of process. */
@@ -284,7 +287,7 @@ export class Players {
     }
     // Taken with the copy that goes to PostgreSQL: the target receives exactly what is saved, in one transaction.
     let states: Travel[] = [];
-    await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
+    const tx = await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
       states = group.map((e) => ({
         id: e.id, kind: e.kind, def: e.def, comps: structuredClone(e.comps), data: structuredClone(e.data), containers: structuredClone(e.containers), speeds: [...e.speeds], waiting: [],
         ...(e instanceof PlayerEnt && { player: { name: e.name, account: e.account, epoch: e.epoch + 1, gateway: e.gateway, moves: [], moveBudget: e.moveBudget, seq: e.seq, detachedAt: e.detachedAt, lingerUntil: e.lingerUntil } }),
@@ -298,6 +301,8 @@ export class Players {
       if (state.player && e instanceof PlayerEnt) {
         // He may have disconnected in the meantime.
         state.player.gateway = e.gateway;
+        state.player.detachedAt = e.detachedAt;
+        if (!e.gateway) state.comps.flags = (state.comps.flags ?? 0) | FLAG.offline;
         state.player.moves = e.moves;
         if (e.gateway) gateways.push([e.id, e.gateway]);
         // From now on, whatever still arrives here is forwarded.
@@ -308,12 +313,12 @@ export class Players {
     const id = ids.next();
     for (let attempt = 1; ; attempt++) {
       try {
-        return void (await bus.call(target, 'entity.adopt', { id, group: states } satisfies Handoff, ADOPT_TIMEOUT_MS));
+        return void (await bus.call(target, 'entity.adopt', { id, tx, group: states } satisfies Handoff, ADOPT_TIMEOUT_MS));
       } catch (e) {
         log('warn', 'handoff not acknowledged', { error: (e as Error).message, attempt });
         // A carrier is only in the memory of a zone: insist while the target lives, and only with him. Another owner
         // has read the group from PostgreSQL, and may have let it go since.
-        if (attempt < ADOPT_ATTEMPTS && bus.peers.includes(target)) {
+        if ((e as Error).message !== TOO_LATE && attempt < ADOPT_ATTEMPTS && bus.peers.includes(target)) {
           await new Promise((r) => setTimeout(r, ADOPT_RETRY_MS));
           continue;
         }
@@ -329,12 +334,15 @@ export class Players {
     }
   }
   /** Synchronous: between two messages the group is either there or not. */
-  #adopt({ id: handoff, group }: Handoff): void {
+  #adopt({ id: handoff, tx, group }: Handoff): void {
     const { world } = this.#core;
     // Only the answer was lost. The group may have left since: creating it again would make two of everything.
     if (this.#adopted.has(handoff)) return;
     const pos = group[0]!.comps.pos!;
-    if (!world.zones.has(zoneIdAt(pos.x, pos.y))) throw new Error('zone not simulated here');
+    const zone = world.zones.get(zoneIdAt(pos.x, pos.y));
+    if (!zone) throw new Error('zone not simulated here');
+    // The sender has slept longer than its leases: the carriers have been brought back, and may have gone since.
+    if (inSnapshot(tx, zone.read)) throw new Error(TOO_LATE);
     for (const s of group) {
       const existing = world.entities.get(s.id);
       // Read from PostgreSQL with its zone: what is here may have changed since.

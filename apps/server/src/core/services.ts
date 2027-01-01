@@ -15,6 +15,8 @@ export class Services {
   #defined = new Map<string, Definition>();
   #running = new Map<string, number>();
   #starting = new Set<string>();
+  /** Stopped, and their lease is still ours. */
+  #halted: string[] = [];
   /** Times the state was dropped. */
   #drops = 0;
   #topics = new Map<ReplicaTopic, Map<string, unknown>>();
@@ -26,7 +28,14 @@ export class Services {
       if (!this.#running.has(service)) throw new Error(NOT_HERE);
       const run = (this.#defined.get(service)!.methods as Record<string, (p: unknown) => unknown>)[method];
       if (!run) throw new Error(`${service} has no method ${method}`);
-      return run(payload);
+      const drops = this.#drops;
+      const result = run(payload);
+      if (!(result instanceof Promise)) return result;
+      return result.then((answer: unknown) => {
+        // What it has just changed is saved nowhere.
+        if (drops !== this.#drops) throw new Error(`${service} stopped during the call`);
+        return answer;
+      });
     });
     core.bus.on<Change>('replica', (change) => this.#apply(change));
   }
@@ -65,12 +74,13 @@ export class Services {
           throw new Error('state dropped while loading');
         }
         this.#running.set(name, rows[0]!.epoch);
+        this.#starting.delete(name);
         log('info', 'service started', { service: name });
       } catch (e) {
         log('error', 'service failed to start', { service: name, error: String((e as Error).stack) });
-        await bus.release(`service:${name}`).catch(() => undefined);
-      } finally {
+        // Before the release: a renewal in between would find the lease lost, and drop everything.
         this.#starting.delete(name);
+        await bus.release(`service:${name}`).catch(() => undefined);
       }
     }
   }
@@ -79,13 +89,18 @@ export class Services {
     for (const name of this.#running.keys()) this.#core.guarded(`service ${name}`, () => this.#defined.get(name)!.tick?.(now));
   }
 
-  async stop(): Promise<void> {
+  /** From now on, calls and mail wait for the next holder. */
+  halt(): void {
     const names = [...this.#running.keys()];
+    this.#halted.push(...names);
     this.#running.clear();
     this.#drops++;
     // All of them before the first await: one that came back in between would be stopped with its new state.
     for (const name of names) this.#core.guarded(`stop ${name}`, () => this.#defined.get(name)!.stop());
-    await Promise.all(names.map((name) => this.#core.bus.release(`service:${name}`).catch(() => undefined)));
+  }
+  async stop(): Promise<void> {
+    this.halt();
+    await Promise.all(this.#halted.splice(0).map((name) => this.#core.bus.release(`service:${name}`).catch(() => undefined)));
   }
 
   async call(service: string, method: string, payload: unknown): Promise<unknown> {

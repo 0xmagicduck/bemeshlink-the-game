@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { expect, test } from 'vitest';
-import { Fenced, Persistence } from './persist.ts';
+import { Fenced, Persistence, inSnapshot } from './persist.ts';
 import { World } from './world.ts';
 
 /** PostgreSQL reduced to what a flush asks of it. */
@@ -63,4 +63,9 @@ test('a value that cannot be copied drops the state, without throwing in the tic
   p.hooks.push({ hook: { copy: () => structuredClone(() => 1), write: async () => undefined }, active: () => true });
   await expect(p.flush()).rejects.toBeInstanceOf(Fenced);
   expect(dropped).toHaveLength(1);
+});
+
+test('a snapshot of PostgreSQL holds what was committed before it, not what was still running', () => {
+  expect([9, 10, 11, 12, 13, 20].map((tx) => inSnapshot(tx, '10:13:10,12'))).toEqual([true, false, true, false, false, false]);
+  expect([9, 10].map((tx) => inSnapshot(tx, '10:10:'))).toEqual([true, false]);
 });

@@ -17,6 +17,8 @@ type MailRow = { id: number; target: string; type: string; payload: unknown };
 type PlayerRow = { id: number; x: number; y: number; level: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
 type Copy = {
   state: 'pending' | 'written' | 'dropped';
+  /** Transaction that wrote it: see `inSnapshot`. */
+  tx: number;
   now: number;
   zones: { id: number; epoch: number; data: object | null }[];
   services: { name: string; epoch: number }[];
@@ -77,6 +79,7 @@ export class Persistence {
     for (const { entity } of leaving) w.dirtyEntities.add(entity);
     const copy: Copy = {
       state: 'pending',
+      tx: 0,
       now: this.#now(),
       zones: [...w.zones.values()].map((z) => {
         const data = z.dataDirty ? structuredClone(z.data) : null;
@@ -145,12 +148,13 @@ export class Persistence {
   async flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
     return this.#run(this.#push(leaving, after));
   }
-  /** Like `flush`, but insists until it is written. Rejects only when another process has taken over. */
-  async commit(leaving: Departure[] = [], after?: () => void): Promise<void> {
+  /** Like `flush`, but insists until it is written, and returns the transaction. Rejects only when another process has taken over. */
+  async commit(leaving: Departure[] = [], after?: () => void): Promise<number> {
     const copy = this.#push(leaving, after);
     for (;;) {
       try {
-        return await this.#run(copy);
+        await this.#run(copy);
+        return copy.tx;
       } catch (e) {
         if (e instanceof Fenced) throw e;
         await new Promise((r) => setTimeout(r, 500));
@@ -179,6 +183,8 @@ export class Persistence {
       await transaction(this.#pool, async (tx) => {
         try {
           for (const copy of copies) await write(tx, copy);
+          const { rows } = await tx.query<{ id: number }>('SELECT pg_current_xact_id()::text::bigint AS id');
+          for (const copy of copies) copy.tx = rows[0]?.id ?? 0;
         } catch (e) {
           // The connection still answers: the failure comes from what we write, not from the network.
           refused = await tx.query('ROLLBACK').then(() => true, () => false);
@@ -199,6 +205,12 @@ export class Persistence {
     for (const copy of copies) copy.state = 'written';
     this.lastMs = performance.now() - started;
   }
+}
+
+/** Whether what a transaction wrote was visible to a query that also returned `pg_current_snapshot()`, `xmin:xmax:running`. */
+export function inSnapshot(tx: number, snapshot: string): boolean {
+  const [min, max, running] = snapshot.split(':') as [string, string, string];
+  return tx < Number(min) || (tx < Number(max) && !running.split(',').includes(String(tx)));
 }
 
 function containerRow(world: World, c: Box): Copy['containers'][number] {

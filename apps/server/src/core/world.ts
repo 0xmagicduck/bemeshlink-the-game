@@ -72,10 +72,12 @@ export class PlayerEnt extends Ent implements Player {
   }
 }
 
-export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; wantedAt: number };
+export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; wantedAt: number; /** What PostgreSQL showed when its entities were last read: see `inSnapshot` */ read: string };
 type ForeignZone = { proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange> };
 
 const scratch = new Writer();
+/** Tiles one may look from before the oldest is forgotten. */
+const MAX_VIEWS = 2048;
 
 /** Everything this process knows of the world: what it owns, and ghosts of what its neighbours own near the border. */
 export class World {
@@ -95,11 +97,15 @@ export class World {
   #openings = new Map<number, Vec[]>();
   /** Same life: a ray asks for the same tiles at every tick. */
   #opaque = new Map<number, boolean>();
+  /** Same life: what one sees of other rooms, by tile of the observer, then by tile of the target. */
+  #views = new Map<number, Map<number, boolean>>();
   #roomVersion = 0;
   #nextRoom = 1;
   /** Tile changes since the last tick, by chunk. */
   tileEvents = new Map<number, TileChange[]>();
   #touched = new Set<Ent>();
+  /** While somebody reads entities from PostgreSQL: receives those that leave in the meantime. */
+  witness: Set<number> | undefined;
 
   // To save at the next flush. Containers and entities are written with their latest state.
   dirtyEntities = new Set<Ent>();
@@ -135,6 +141,7 @@ export class World {
   /** Forgets an entity without touching the database. */
   forget(e: Ent): void {
     if (!this.has(e)) return;
+    if (!e.ghost) this.witness?.add(e.id);
     this.#cover(e, false);
     this.#leaveChunk(e);
     this.entities.delete(e.id);
@@ -257,6 +264,7 @@ export class World {
     this.#rooms.clear();
     this.#openings.clear();
     this.#opaque.clear();
+    this.#views.clear();
     this.#roomVersion++;
   }
   #covered(x: number, y: number, level: number): boolean {
@@ -303,6 +311,11 @@ export class World {
   #opens(room: number, from: Pos, to: Pos): boolean {
     return !room || this.#openings.get(room)!.some((t) => crosses(from, to, t));
   }
+  /** Whether a tile touches a room, corners included. */
+  #borders(at: Pos, room: number): boolean {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.roomOf({ x: wrapX(at.x + dx), y: clampY(at.y + dy), level: at.level }) === room) return true;
+    return false;
+  }
   #roomOfEntity(e: Ent): number {
     if (e.roomAt !== this.#roomVersion) {
       e.room = this.roomOf(e.pos);
@@ -312,8 +325,8 @@ export class World {
   }
   /**
    * The only answer to "may this one know about that?": snapshots, voice, hands and weapons all ask it. Same level, and
-   * either in the same room, both outside, or with an opening in view: an open door, a window. Walls and doors
-   * themselves are always seen. It says nothing about range.
+   * either in the same room (a wall is in all those it closes), both outside, or with an opening in view: an open door, a window. Walls and doors
+   * themselves are always seen. It says nothing about range. Every place counts as the centre of its tile.
    */
   canPerceive(observer: Pos | Ent, target: Pos | Ent): boolean {
     const [from, to] = [observer instanceof Ent ? observer.pos : observer, target instanceof Ent ? target.pos : target];
@@ -323,7 +336,26 @@ export class World {
       if (def?.encloses || def?.roof) return true;
     }
     const [a, b] = [observer, target].map((x) => (x instanceof Ent ? this.#roomOfEntity(x) : this.roomOf(x)));
-    return a === b || (this.#opens(a!, from, to) && this.#opens(b!, from, to) && this.sight(from, to));
+    return a === b || this.#sees(a!, b!, from, to);
+  }
+  #sees(a: number, b: number, from: Pos, to: Pos): boolean {
+    const [fx, fy, tx, ty] = [Math.floor(from.x), Math.floor(from.y), Math.floor(to.x), Math.floor(to.y)];
+    const [eye, target] = [tileKey(fx, fy, from.level), tileKey(tx, ty, to.level)];
+    let views = this.#views.get(eye);
+    if (!views) {
+      if (this.#views.size >= MAX_VIEWS) this.#views.delete(this.#views.keys().next().value!);
+      this.#views.set(eye, (views = new Map()));
+    }
+    let seen = views.get(target);
+    if (seen === undefined) {
+      const [p, q] = [{ x: fx + 0.5, y: fy + 0.5, level: from.level }, { x: tx + 0.5, y: ty + 0.5, level: to.level }];
+      // A wall is in no room: what hangs on it is seen from all those it closes, and without any opening.
+      const hung = this.#encloses(tx, ty, to.level);
+      const onWall = hung || this.#encloses(fx, fy, from.level);
+      seen = (hung && !!a && this.#borders(q, a)) || ((onWall || (this.#opens(a, p, q) && this.#opens(b, p, q))) && this.sight(p, q));
+      views.set(target, seen);
+    }
+    return seen;
   }
 
   // ---- Ghosts ------------------------------------------------------------------------------------------------

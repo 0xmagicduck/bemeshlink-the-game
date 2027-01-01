@@ -1,6 +1,6 @@
 import {
   type ClientMessageName, type Effects, type Mail, type MailTarget, type Pos, type Questions, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
-  rng, serverProtocol, weatherAt, zoneIdAt,
+  Writer, container, rng, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
@@ -134,8 +134,12 @@ export class Core {
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
     const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((entity) => ({ entity, owner: null }));
     for (const { entity } of leaving) this.riding.dismount(entity);
-    // Cleared with the last copy: nothing that still arrives may act on what is already saved.
-    await Promise.race([this.persistence.commit(leaving, () => this.world.clear()), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
+    const close = (): void => {
+      this.world.clear();
+      this.services.halt();
+    };
+    // With the last copy: nothing that still arrives may act on what is already saved.
+    await Promise.race([this.persistence.commit(leaving, close), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
       this.log('error', 'last flush failed', { error: e.message }),
     );
     for (const { entity } of leaving) this.bus.broadcast('player.presence', { player: entity.id } satisfies Presence);
@@ -234,6 +238,8 @@ export class Core {
     for (const c of what.containers ?? []) {
       const box = { id: this.ids.next(), kind: c.kind, owner: e.id, slots: typeof c.slots === 'number' ? Array.from({ length: c.slots }, () => undefined) : [...c.slots] };
       for (const s of box.slots) if (s) checkStack(s);
+      // One the protocol cannot carry would be saved, and never open.
+      container.write(new Writer(), box);
       e.containers.push(box);
     }
     world.add(e);
