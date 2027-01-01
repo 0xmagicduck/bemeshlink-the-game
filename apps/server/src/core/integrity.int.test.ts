@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { TICK_MS } from './clock.ts';
 import { createContext } from './context.ts';
 import type { ServiceHandle } from './api.ts';
@@ -424,6 +424,8 @@ test('a process says with its exit code whether all was saved', async () => {
   const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0', BML_FLUSH_MS: '600000' };
   for (const word of ['migrations applied', 'listening']) {
     const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    // A process left behind by a failure would keep the whole run waiting, until its time is up.
+    onTestFinished(() => void child.kill('SIGKILL'));
     const code = new Promise((done) => child.once('exit', (exit, signal) => done(exit ?? signal)));
     const line = await new Promise<string>((found) => createInterface({ input: child.stdout }).on('line', (l) => l.includes(word) && found(l)));
     let c: TestClient | undefined;

@@ -91,7 +91,9 @@ export const module: ServerModule = {
           // Never into a closed room: it may be the base of somebody else.
           if (ctx.tiles.blocked(x, y, 0) || ctx.roomOf({ x, y, level: 0 })) return false;
           const ground = content.grounds.byId(ctx.tiles.get(x, y, 0)!.ground)!;
-          return !arrival.landing || (!ground.water && !ground.cover);
+          if (!arrival.landing) return true;
+          // Nor between houses that meet at the edge of two zones, with no way out. Asked once: on an islet, the best there is will do.
+          return !ground.water && !ground.cover && (n > 0 || leads({ x, y }, (x, y) => !ctx.tiles.blocked(x, y, 0)));
         };
         // Whoever returns to his own closed room stays there.
         const stands = (): boolean => {
@@ -204,6 +206,23 @@ const NEAR = 64;
 function nearest({ x, y }: Vec, reach: number, fits: (x: number, y: number) => boolean): Vec | undefined {
   for (let r = 0; r <= reach; r++) for (let k = -r; k <= r; k++) for (const [tx, ty] of [[x + k, y - r], [x + k, y + r], [x - r, y + k], [x + r, y + k]] as const) if (fits(tx, ty)) return { x: tx, y: ty };
   return undefined;
+}
+
+/** Tiles one must be able to walk on from where the game begins. */
+const ROOM_TO_WALK = 100;
+/** From here, one gets somewhere. */
+function leads(from: Vec, free: (x: number, y: number) => boolean): boolean {
+  const seen = new Set([`${from.x},${from.y}`]);
+  const queue = [from];
+  for (const { x, y } of queue) {
+    if (queue.length >= ROOM_TO_WALK) return true;
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+      if (seen.has(`${nx},${ny}`) || !free(nx, ny)) continue;
+      seen.add(`${nx},${ny}`);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return false;
 }
 
 /** Free tile closest to a place of the zone, its middle by default, with room around it and no roof above. */

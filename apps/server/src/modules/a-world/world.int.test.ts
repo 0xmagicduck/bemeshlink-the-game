@@ -3,7 +3,7 @@ import { type Pos, type Vec, WORLD_ZONES, ZONE_TILES, indexInZone, lonLatToTile,
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { loadModules } from '../../core/context.ts';
 import type { Core } from '../../core/core.ts';
 import type { Hidden } from './hidden.ts';
@@ -70,6 +70,14 @@ test('nobody appears in water, in a wall or in a closed room: not in town, not b
 });
 
 const ashore = (c: TestClient): Promise<unknown> => c.until('ashore', () => game.cores.some((k) => k.world.players.has(c.id) && stands(k, c.pos)), 40_000);
+test('nobody is born between houses that meet at the edge of two zones, with no way out', async () => {
+  // In Liège, one tile: three walls of its zone, and one of the zone to the north.
+  const nook = { x: 4_323_896.5, y: 2_821_632.5 };
+  const c = await enter(0, nook);
+  const { world } = coreOf(c);
+  expect([[0, 1], [1, 0], [-1, 0]].map(([dx, dy]) => world.blocked(Math.floor(nook.x) + dx!, Math.floor(nook.y) + dy!, 0))).toEqual([true, true, true]);
+  await c.until('a place that leads somewhere', () => Math.hypot(c.pos.x - nook.x, c.pos.y - nook.y) > 1);
+});
 test('whoever is born at sea is brought ashore, even if he leaves before', async () => {
   const sailor = await enter(1, SEA);
   const { token } = sailor;
@@ -133,18 +141,21 @@ test('many zones asked at once all have their crates', async () => {
   const { x, y } = zoneOf(zoneIdAt(at(4.8357, 45.764).x, at(4.8357, 45.764).y));
   // Even columns belong to this process.
   const ids = Array.from({ length: 20 }, (_, k) => zoneIdAt((x - (x % 2) + 2 * ((k % 5) - 2)) * ZONE_TILES, (y + Math.floor(k / 5) - 2) * ZONE_TILES));
+  const def = content.structures.need('forgotten-crate').id;
+  // An idle zone leaves after a while, with its crates: counted from the start, since the first may be gone before the last is there.
+  const seen: Record<number, number> = {};
+  const count = (): typeof seen => {
+    for (const id of ids) seen[id] = Math.max(seen[id] ?? 0, [...core.world.entities.values()].filter((e) => e.def === def && e.zone === id && !e.ghost).length);
+    return seen;
+  };
+  const counting = setInterval(count, 50);
+  onTestFinished(() => clearInterval(counting));
   await Promise.all(ids.map((id) => core.zones.ensure(id)));
   const { rows } = await core.db.query<{ zone_id: string; hidden: Hidden }>('SELECT zone_id, hidden FROM world_hidden WHERE zone_id = ANY($1)', [ids]);
   expect(rows).toHaveLength(20);
   const wanted = Object.fromEntries(rows.map((r) => [Number(r.zone_id), r.hidden.crates.filter(([level]) => level === 0).length]));
   expect(Object.values(wanted).filter((n) => n > 5).length).toBeGreaterThan(3);
-  const def = content.structures.need('forgotten-crate').id;
-  // An idle zone leaves after a while, with its crates: counted when they come.
-  const seen: Record<number, number> = {};
-  await expect.poll(() => {
-    for (const id of ids) seen[id] = Math.max(seen[id] ?? 0, [...core.world.entities.values()].filter((e) => e.def === def && e.zone === id && !e.ghost).length);
-    return seen;
-  }, { timeout: 20_000, interval: 50 }).toEqual(wanted);
+  await expect.poll(count, { timeout: 20_000, interval: 50 }).toEqual(wanted);
 });
 
 test('a world drawn from another map, or another seed, is noticed', async () => {
