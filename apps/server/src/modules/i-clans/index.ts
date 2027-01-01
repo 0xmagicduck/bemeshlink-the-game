@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type ClanPermission, can, reaches, zoneIdAt } from '@bml/shared';
+import { type ClanPermission, can, distance, reaches, zoneIdAt } from '@bml/shared';
 import { type Tie, opposed, personVeto, wallVeto } from '@bml/shared/rules/i-clans/index';
 import type { Entity, Player, ServerModule, Veto } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
@@ -36,7 +36,7 @@ export const module: ServerModule = {
     };
 
     // ---- Who stands where ---------------------------------------------------------------------------------------------
-    const treasuryAt = (p: Player): Entity | undefined => ctx.entities.near(p.pos, REACH, 'structure').find((e) => category(e) === 'treasury' && !e.ghost && ctx.canPerceive(p, e));
+    const treasuryAt = (p: Player): Entity | undefined => ctx.entities.near(p.pos, REACH, 'structure').filter((e) => category(e) === 'treasury' && !e.ghost && ctx.canPerceive(p, e)).toSorted((a, b) => distance(p.pos, a.pos) - distance(p.pos, b.pos))[0];
     const standOf = (p: Player): Stand => {
       const around = ctx.entities.near(p.pos, VOICE, 'player').flatMap((o) => (o.id !== p.id && ctx.canPerceive(p, o) && !ctx.allowed('hear', o.id, p.id) ? (clanOf(o.id) ?? []) : []));
       const cell = zoneIdAt(p.pos.x, p.pos.y);

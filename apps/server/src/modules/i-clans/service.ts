@@ -111,7 +111,7 @@ export function clansService(ctx: ServerContext): void {
   const asked = new Map<number, number>();
   let handle: ServiceHandle;
   let tuning = false;
-  let next = 0;
+  let [next, retune] = [0, 0];
   let running = false;
   const now = (): number => ctx.clock.now();
 
@@ -243,7 +243,7 @@ export function clansService(ctx: ServerContext): void {
     for (const c of clans.values()) if (c.channel === id) return { id, name: c.name, kind: 'clan', key: c.kept.key, members: listeners(c) };
     const r = [...relations.values()].find((x) => x.channel === id);
     const [a, b] = [clans.get(r?.a ?? -1), clans.get(r?.b ?? -1)];
-    return r && a && b && { id, name: `${a.tag} + ${b.tag}`, kind: 'alliance', key: r.key!, members: [...listeners(a), ...listeners(b)] };
+    return r && a && b && { id, name: [a.tag, b.tag].toSorted().join(' + '), kind: 'alliance', key: r.key!, members: [...listeners(a), ...listeners(b)] };
   }
   /** One at a time and until the radio has it: an older list must never come last. */
   async function tuneRadio(): Promise<void> {
@@ -257,6 +257,7 @@ export function clansService(ctx: ServerContext): void {
           await (c ? ctx.service('radio').call('channel.set', c) : ctx.service('radio').call('channel.remove', { id }));
         } catch {
           if (running) channels.add(id);
+          retune = performance.now() + TICK_MS;
           return;
         }
       }
@@ -835,12 +836,13 @@ export function clansService(ctx: ServerContext): void {
     for (const w of wars.values()) if (stale.has(w.a) || stale.has(w.b)) for (const p of w.people.keys()) if (!memberOf.has(p)) tell(p);
     stale.clear();
     const t = performance.now();
+    // At once: who has just been excluded still has the key.
+    if (channels.size && t >= retune) void tuneRadio();
     if (t < next) return;
     next = t + TICK_MS;
     const at = now();
     for (const [p, until] of waiting) if (greet(p) || t > until) waiting.delete(p);
     for (const [p, s] of stands) if (t - s.seen > STAND_MS) leaveStand(p);
-    if (channels.size) void tuneRadio();
     for (const [id, l] of letters) if (l.until < at) letters.delete(id);
     for (const [player, mine] of invites) for (const [clan, i] of mine) if (i.until < at) uninvite(player, clan);
     for (const p of proposals.values()) if (p.at + PROPOSAL_MS < at) withdrawProposal(p);
@@ -905,11 +907,12 @@ export function clansService(ctx: ServerContext): void {
     persist: rows,
     methods: {
       act: async (a) => {
-        // Reading a ledger or looking for a way costs more than it does to ask.
-        const t = performance.now();
-        const slow = ['clan.log', 'diplomacy.log', 'diplomacy.propose', 'war.declare'].includes(a.act.name);
-        if (slow && t - (asked.get(a.player) ?? -Infinity) < 250) return;
-        if (slow) asked.set(a.player, t);
+        // Reading a ledger saves everything first: that costs more than it does to ask.
+        if (a.act.name === 'clan.log' || a.act.name === 'diplomacy.log') {
+          const t = performance.now();
+          if (t - (asked.get(a.player) ?? -Infinity) < 100) return;
+          asked.set(a.player, t);
+        }
         await act(a);
       },
       stand({ greet: hello, ...s }) {
