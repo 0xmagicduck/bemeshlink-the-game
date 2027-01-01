@@ -170,8 +170,8 @@ const boots = ({ ramp, tone = 3, high = 4, sole = ['coal', 1], band, laces }: Bo
 const FEET: Record<string, Part> = {
   none: boots({ ramp: 'coal', tone: 3, high: 2 }),
   reed: boots({ ramp: 'straw', high: 0.6, sole: ['straw', 2] }), hide: boots({ ramp: 'wood', high: 4, band: ['straw', 4], sole: ['wood', 1] }), linen: boots({ ramp: 'bone', tone: 4, high: 0.6, sole: ['straw', 3] }), wool: boots({ ramp: 'verdi', high: 5, sole: ['bone', 4] }),
-  leather: boots({ ramp: 'rust', high: 3.4, laces: ['bone', 4] }), scrap: boots({ ramp: 'steel', high: 4, sole: ['rust', 3], band: ['steel', 5] }), lineman: boots({ ramp: 'lamp', high: 4, band: ['coal', 3] }), oilskin: boots({ ramp: 'lamp', tone: 4, high: 5.4, sole: ['rust', 3], band: ['lamp', 2] }),
-  patrol: boots({ ramp: 'coal', high: 4.6, laces: ['leaf', 4] }), polar: boots({ ramp: 'woad', high: 4.6, band: ['bone', 4], sole: ['bone', 3] }), composite: boots({ ramp: 'stone', tone: 4, high: 4, band: ['straw', 4] }), watcher: boots({ ramp: 'coal', high: 5, band: ['rust', 4] }),
+  leather: boots({ ramp: 'rust', high: 2.4, laces: ['bone', 4] }), scrap: boots({ ramp: 'steel', high: 4, sole: ['rust', 3], band: ['steel', 5] }), lineman: boots({ ramp: 'lamp', high: 4, band: ['coal', 3] }), oilskin: boots({ ramp: 'lamp', tone: 4, high: 5.8, sole: ['rust', 3], band: ['rust', 3] }),
+  patrol: boots({ ramp: 'coal', high: 4.8, band: ['leaf', 3], laces: ['bone', 4] }), polar: boots({ ramp: 'woad', high: 4.6, band: ['bone', 4], sole: ['bone', 3] }), composite: boots({ ramp: 'stone', tone: 4, high: 4, band: ['straw', 4] }), watcher: boots({ ramp: 'coal', high: 5, band: ['rust', 4] }),
 };
 const hands = (ramp: Ramp, tone = 4, { size = 2.1, cuff }: { size?: number; cuff?: [Ramp, number] } = {}): Part => (g, way, j) => {
   for (const i of way === 'right' ? ([0] as const) : ([1, 0] as const)) {

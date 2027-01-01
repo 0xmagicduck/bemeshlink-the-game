@@ -192,7 +192,7 @@ const trousers = (ramp: Ramp, tone = 3, wide = 0): Draw => (g) => {
   g.over((g) => g.p([[7, 4], [25, 4], [27 + wide, 28], [18, 28], [16, 13], [14, 28], [5 - wide, 28]], ramp, tone));
   g.p([[21, 7], [24, 7], [26 + wide, 27], [22, 27]], ramp, tone - 1, 0).f(7, 4, 18, 3, ramp, tone - 1).f(9, 10, 1, 15, ramp, tone + 1);
 };
-const gloves = (ramp: Ramp, { tone = 3, cuff = ramp, mitt = false, tips }: { tone?: number; cuff?: Ramp; mitt?: boolean; tips?: [Ramp, number] } = {}): Draw => (g) =>
+const gloves = (ramp: Ramp, { tone = 3, cuff = ramp, mitt = false, tips, long = 27, flare = 0 }: { tone?: number; cuff?: Ramp; mitt?: boolean; tips?: [Ramp, number]; /** Where the cuff ends, and how much wider it is there */ long?: number; flare?: number } = {}): Draw => (g) =>
   both(g, (g) => {
     g.over((g) => {
       if (mitt) g.p([[4, 17], [4, 9], [7, 5], [11, 6], [13, 11], [13, 20], [5, 20]], ramp, tone);
@@ -200,14 +200,14 @@ const gloves = (ramp: Ramp, { tone = 3, cuff = ramp, mitt = false, tips }: { ton
       if (!mitt) g.b(4, 13, 10.5, 8, ramp, tone);
       g.at(13, 16, 32, 1, (g) => g.e(0, 0, 2, 4.4, ramp, tone - 1, tone + 1));
     });
-    g.over((g) => g.p([[4, 20], [13.5, 20], [14, 27], [3, 27]], cuff, tone));
+    g.over((g) => g.p([[4, 20], [13.5, 20], [14 + flare, long], [3 - flare, long]], cuff, tone));
   });
-const boots = (ramp: Ramp, { tone = 3, high = 10, sole = 'coal' as Ramp, band }: { tone?: number; high?: number; sole?: Ramp; band?: [Ramp, number] } = {}): Draw => (g) => {
+const boots = (ramp: Ramp, { tone = 3, high = 10, sole = 'coal' as Ramp, band, fat = 0, flare = 0 }: { tone?: number; high?: number; sole?: Ramp; band?: [Ramp, number]; /** Felt or quilted: a wider leg and a round toe */ fat?: number; /** Wider at the top */ flare?: number } = {}): Draw => (g) => {
   for (const [x, y] of [[16, 0], [2, 3]] as const)
     g.over((g) => {
       const top = 17 - high + y;
-      g.p([[x + 1, top], [x + 8, top], [x + 8, 17 + y], [x + 13, 20 + y], [x + 13, 24 + y], [x, 24 + y], [x, 17 + y]], ramp, tone).f(x, 23 + y, 13, 2, sole, 2);
-      if (band) g.b(x, top, 9, 3, ...band);
+      g.p([[x + 1 - flare, top], [x + 8 + fat + flare, top], [x + 8 + fat, 17 + y - fat], [x + 13 - fat / 2, 20 + y - fat], [x + 13, 24 + y], [x, 24 + y], [x, 17 + y]], ramp, tone).f(x, 23 + y, 13, 2, sole, 2);
+      if (band) g.b(x - flare, top, 9 + fat + 2 * flare, 3, ...band);
     });
 };
 const cap = (ramp: Ramp, tone = 3): Draw => (g) => g.over((g) => g.p([[5, 20], [5, 13], [10, 6], [16, 4], [22, 6], [27, 13], [27, 20]], ramp, tone).p([[7, 14], [11, 8], [15, 6], [12, 13]], ramp, tone + 1, 0).p([[22, 8], [26, 14], [26, 19], [22, 19]], ramp, tone - 1, 0));
@@ -244,14 +244,14 @@ const CUTS: Record<string, Cut> = {
     body: (g) => void (coat('verdi', { long: 30, collar: 'verdi' })(g), g.l(16, 11, 16, 29, 1, 'verdi', 1), [13, 18, 23].forEach((y) => g.d('wood', 5, [13, y], [18, y])), g.f(9, 21, 5, 1, 'verdi', 1).f(19, 21, 4, 1, 'verdi', 1)),
     hands: (g) => void (gloves('verdi', { tone: 3, tips: ['skin', 4] })(g), g.f(4, 23, 10, 1, 'bone', 4).f(18, 23, 10, 1, 'bone', 4)),
     legs: (g) => void (trousers('verdi')(g), [10, 15, 20, 25].forEach((y) => g.f(8, y, 5, 1, 'verdi', 4).f(20, y, 4, 1, 'verdi', 3)), g.f(15, 4, 3, 3, 'wood', 4)),
-    feet: boots('verdi', { high: 13, sole: 'bone', tone: 3 }),
+    feet: (g) => void (boots('verdi', { high: 12, sole: 'bone', fat: 2 })(g), [[2, 19], [16, 16]].forEach(([x, y]) => g.p([[x!, y!], [x! + 4, y! + 1], [x! + 4, y! + 6], [x!, y! + 6]], 'wood', 3, 0)), g.f(4, 11, 8, 1, 'bone', 4).f(18, 8, 8, 1, 'bone', 4)),
   },
   leather: {
     head: (g) => void (cap('rust')(g), g.l(16, 5, 16, 18, 1.4, 'rust', 1), both(g, (g) => g.over((g) => g.p([[5, 18], [11, 18], [10, 26], [7, 29], [5, 25]], 'rust', 3))), g.over((g) => g.b(9, 13, 6, 6, 'steel', 4)).over((g) => g.b(17, 13, 6, 6, 'steel', 4)), g.f(10, 14, 3, 2, 'woad', 5).f(18, 14, 3, 2, 'woad', 5)),
     body: (g) => void (coat('rust', { sleeves: false, long: 27 })(g), g.l(16, 10, 16, 26, 1.2, 'rust', 1), [13, 17, 21].forEach((y) => g.f(14, y, 4, 1, 'steel', 5)), g.b(9, 19, 4, 5, 'rust', 4).b(20, 19, 4, 5, 'rust', 3)),
-    hands: gloves('rust', { cuff: 'rust' }),
+    hands: (g) => void (gloves('rust', { long: 24 })(g), both(g, (g) => g.over((g) => g.b(3, 20, 11, 3, 'wood', 2)).f(10, 20, 2, 3, 'lamp', 4)), both(g, (g) => g.d('steel', 5, [5, 14], [8, 14], [11, 14]))),
     legs: (g) => void (trousers('rust')(g), g.f(7, 4, 18, 3, 'coal', 2).b(14, 4, 4, 3, 'lamp', 4), g.b(8, 15, 5, 6, 'rust', 4).b(20, 15, 5, 6, 'rust', 4)),
-    feet: (g) => void (boots('rust', { high: 9 })(g), [[4, 13], [4, 16], [5, 19], [18, 10], [18, 13], [19, 16]].forEach(([x, y]) => g.f(x!, y!, 5, 1, 'bone', 4))),
+    feet: (g) => void (g.over((g) => g.p([[18, 11], [20, 5], [24, 6], [24, 12]], 'rust', 2)).over((g) => g.p([[4, 14], [6, 8], [10, 9], [10, 15]], 'rust', 2)), boots('rust', { high: 6, sole: 'wood', flare: 1 })(g), [[5, 15], [6, 18], [19, 12], [20, 15]].forEach(([x, y]) => g.f(x!, y!, 5, 1, 'bone', 4)), g.f(11, 21, 4, 3, 'rust', 2).f(25, 18, 4, 3, 'rust', 2)),
   },
   scrap: {
     head: (g) => void (g.over((g) => g.p([[6, 28], [5, 9], [10, 4], [22, 4], [27, 9], [26, 28], [16, 30]], 'steel', 3)), g.p([[21, 6], [26, 10], [25, 27], [21, 28]], 'steel', 2, 0), g.f(8, 14, 7, 2, 'coal', 0).f(18, 14, 6, 2, 'coal', 0), g.l(16, 5, 16, 28, 1.6, 'steel', 5), g.d('rust', 4, [8, 7], [23, 7], [8, 25], [22, 25]).p([[7, 19], [11, 18], [12, 25], [8, 26]], 'rust', 4, 0), g.d('coal', 0, [19, 20], [21, 20], [19, 23], [21, 23])),
@@ -263,30 +263,30 @@ const CUTS: Record<string, Cut> = {
   lineman: {
     head: (g) => void (g.over((g) => g.p([[4, 20], [5, 13], [10, 7], [16, 5], [22, 7], [27, 13], [28, 20]], 'lamp', 4).p([[22, 8], [26, 13], [27, 19], [22, 19]], 'lamp', 2, 0)), g.over((g) => g.b(13, 4, 6, 15, 'lamp', 5)), g.over((g) => g.p([[2, 20], [30, 20], [28, 23], [4, 23]], 'lamp', 3)), g.c([[6, 23], [10, 29], [22, 29], [26, 23]], 1.6, 'coal', 3)),
     body: (g) => void (coat('lamp', { sleeves: false, long: 26 })(g), g.over((g) => g.l(10, 4, 14, 25, 3, 'coal', 3).l(22, 4, 18, 25, 3, 'coal', 3)).over((g) => g.b(6, 19, 20, 4, 'coal', 3)), g.b(14, 19, 4, 4, 'steel', 5), both(g, (g) => g.over((g) => g.o(6, 25, 3, 4, 1.6, 'steel', 5)))),
-    hands: gloves('lamp', { cuff: 'coal', tone: 4 }),
+    hands: (g) => void (gloves('lamp', { tone: 4, long: 30, flare: 1.4 })(g), both(g, (g) => g.f(3, 22, 12, 2, 'coal', 2).f(2, 27, 14, 1, 'lamp', 2).f(2, 28, 14, 1, 'lamp', 5))),
     legs: (g) => void (trousers('lamp')(g), g.b(20, 13, 6, 8, 'lamp', 2).b(5, 13, 5, 8, 'lamp', 2), g.at(22.5, 16, 0, 0.5, wrench('steel', 5)), g.f(6, 25, 7, 2, 'bone', 5).f(19, 25, 7, 2, 'bone', 5)),
-    feet: (g) => void (boots('lamp', { high: 11, sole: 'coal', band: ['coal', 3] })(g), g.p([[10, 21], [15, 23], [15, 25], [9, 25]], 'coal', 3, 0).p([[24, 18], [29, 20], [29, 22], [23, 22]], 'coal', 3, 0)),
+    feet: (g) => void (boots('lamp', { high: 11, sole: 'coal', band: ['coal', 3] })(g), g.over((g) => g.l(1.5, 10, 1.5, 26, 1.6, 'steel', 5).l(1.5, 26, 8, 28, 1.6, 'steel', 5)).over((g) => g.l(15.5, 7, 15.5, 23, 1.6, 'steel', 5).l(15.5, 23, 22, 25, 1.6, 'steel', 5)), g.f(1, 17, 10, 1, 'coal', 1).f(15, 14, 10, 1, 'coal', 1), g.p([[10, 21], [15, 23], [15, 25], [9, 25]], 'coal', 3, 0).p([[24, 18], [29, 20], [29, 22], [23, 22]], 'coal', 3, 0)),
   },
   oilskin: {
     head: (g) => void (g.over((g) => g.p([[1, 24], [6, 17], [26, 17], [31, 22], [26, 26], [6, 27]], 'lamp', 3)), g.over((g) => g.p([[7, 19], [9, 9], [16, 5], [23, 9], [25, 19], [16, 22]], 'lamp', 4)), g.l(16, 6, 16, 20, 1, 'lamp', 2).p([[10, 10], [14, 7], [12, 16], [9, 17]], 'lamp', 5, 0)),
     body: (g) => void (coat('lamp', { long: 30, tone: 4, collar: 'lamp' })(g), g.l(16, 11, 16, 29, 1.4, 'lamp', 2), [13, 17, 21, 25].forEach((y) => g.f(14, y, 5, 1, 'steel', 5)), g.p([[9, 10], [12, 11], [11, 27], [9, 27]], 'lamp', 5, 0)),
-    hands: gloves('lamp', { mitt: true, tone: 4, cuff: 'lamp' }),
+    hands: (g) => void (gloves('lamp', { mitt: true, tone: 4, long: 25, flare: 0.6 })(g), both(g, (g) => g.over((g) => g.b(2, 23, 13, 5, 'lamp', 3).f(2, 23, 13, 1, 'lamp', 5)).p([[5, 9], [7, 7], [7, 16], [5, 17]], 'lamp', 5, 0))),
     legs: (g) => void (g.over((g) => g.p([[8, 10], [24, 10], [26, 28], [18, 28], [16, 16], [14, 28], [6, 28]], 'lamp', 3)), g.over((g) => g.l(10, 2, 11, 11, 2, 'coal', 4).l(22, 2, 21, 11, 2, 'coal', 4)), g.over((g) => g.p([[9, 8], [23, 8], [24, 14], [8, 14]], 'lamp', 4)), g.p([[9, 16], [12, 16], [11, 26], [8, 26]], 'lamp', 5, 0)),
-    feet: (g) => void (boots('lamp', { high: 14, sole: 'rust', tone: 4, band: ['lamp', 3] })(g), g.f(5, 12, 2, 7, 'lamp', 5).f(19, 9, 2, 7, 'lamp', 5)),
+    feet: (g) => void (boots('lamp', { high: 15, sole: 'rust', tone: 4, band: ['rust', 3], flare: 1 })(g), g.f(4, 11, 2, 9, 'lamp', 5).f(18, 8, 2, 9, 'lamp', 5).f(0, 22, 14, 2, 'rust', 3).f(14, 19, 15, 2, 'rust', 3)),
   },
   patrol: {
     head: (g) => void (g.over((g) => g.p([[3, 21], [4, 12], [10, 5], [22, 5], [28, 12], [29, 21], [25, 24], [24, 19], [8, 19], [7, 24]], 'leaf', 3).p([[7, 12], [11, 7], [17, 7], [12, 13]], 'leaf', 4, 0)), g.over((g) => g.b(12, 7, 8, 6, 'coal', 3)), g.e(16, 16, 2, 1.4, 'leaf', 1, 1), g.c([[7, 23], [12, 29], [20, 29], [25, 23]], 1.8, 'coal', 4)),
     body: (g) => void (g.over((g) => g.p([[8, 5], [12, 5], [13, 9], [19, 9], [20, 5], [24, 5], [26, 14], [25, 28], [7, 28], [6, 14]], 'leaf', 3)), g.over((g) => g.b(9, 11, 14, 5, 'leaf', 4)), [8, 13.5, 19].forEach((x) => g.over((g) => g.b(x, 18, 5, 8, 'leaf', 2)).f(x, 18, 5, 2, 'coal', 3)), g.f(10, 13, 5, 1, 'coal', 3)),
     hands: (g) => void (gloves('coal', { cuff: 'leaf' })(g), both(g, (g) => g.over((g) => g.b(5, 13, 8, 3.6, 'leaf', 4)))),
     legs: (g) => void (trousers('leaf')(g), g.over((g) => g.b(6, 15, 7, 6, 'coal', 3)).over((g) => g.b(19, 15, 7, 6, 'coal', 3)), g.f(7, 4, 18, 3, 'coal', 2).b(19, 9, 5, 4, 'leaf', 4)),
-    feet: (g) => void (boots('coal', { high: 12, sole: 'coal', tone: 3 })(g), [[4, 10], [4, 13], [4, 16], [5, 19], [18, 7], [18, 10], [18, 13], [19, 16]].forEach(([x, y]) => g.f(x!, y!, 5, 1, 'leaf', 4))),
+    feet: (g) => void (boots('coal', { high: 13, sole: 'coal' })(g), g.over((g) => g.b(2, 7, 9, 7, 'leaf', 3)).over((g) => g.b(16, 4, 9, 7, 'leaf', 3)), g.f(8, 7, 1, 7, 'leaf', 1).f(22, 4, 1, 7, 'leaf', 1), [[4, 10], [4, 17], [5, 19], [18, 7], [18, 14], [19, 16]].forEach(([x, y]) => g.f(x!, y!, 5, 1, y! > 13 && x! < 10 || y! > 11 && x! > 10 ? 'bone' : 'leaf', 4))),
   },
   polar: {
     head: (g) => void (hood('woad', 3, ['coal', 1])(g), g.c([[9, 23], [8, 15], [16, 7], [24, 15], [23, 23], [16, 27], [9, 23]], 4, 'bone', 4), g.over((g) => g.b(10, 15, 12, 5, 'lamp', 4)), g.f(11, 16, 4, 1, 'lamp', 5)),
     body: (g) => void (coat('woad', { long: 29, collar: 'bone' })(g), [13, 18, 23].forEach((y) => g.f(8, y, 16, 1, 'woad', 1).f(8, y + 1, 12, 1, 'woad', 4)), g.l(16, 11, 16, 28, 1.6, 'lamp', 4), g.over((g) => g.b(6, 26, 20, 4, 'bone', 4))),
     hands: (g) => void (g.c([[8, 27], [12, 31], [20, 31], [24, 27]], 1.2, 'lamp', 4), gloves('woad', { mitt: true, cuff: 'bone' })(g)),
     legs: (g) => void (trousers('woad', 3, 1)(g), g.over((g) => g.p([[9, 1], [23, 1], [24, 8], [8, 8]], 'woad', 4)), [13, 18, 23].forEach((y) => g.f(6, y, 8, 1, 'woad', 1).f(19, y, 8, 1, 'woad', 1)), g.f(15, 2, 2, 6, 'lamp', 4)),
-    feet: boots('woad', { high: 13, sole: 'bone', band: ['bone', 4] }),
+    feet: (g) => void (boots('woad', { high: 11, sole: 'coal', band: ['bone', 4], fat: 3, flare: 0.6 })(g), [[2, 14], [2, 18], [16, 11], [16, 15]].forEach(([x, y]) => g.f(x!, y!, 11, 1, 'woad', 1).f(x!, y! + 1, 9, 1, 'woad', 5))),
   },
   composite: {
     head: (g) => void (g.over((g) => g.p([[5, 23], [5, 11], [11, 4], [21, 4], [27, 11], [27, 23], [21, 29], [11, 29]], 'stone', 4).p([[21, 5], [26, 11], [26, 22], [21, 28]], 'stone', 2, 0)), g.over((g) => g.p([[7, 13], [25, 13], [23, 19], [9, 19]], 'coal', 1)), g.p([[9, 14], [15, 14], [13, 17], [10, 17]], 'woad', 4, 0), g.p([[14, 4], [18, 4], [17, 12], [15, 12]], 'straw', 4, 0), g.f(13, 23, 6, 1, 'stone', 1).f(13, 25, 6, 1, 'stone', 1)),
@@ -300,7 +300,7 @@ const CUTS: Record<string, Cut> = {
     body: (g) => void (coat('coal', { long: 30, collar: 'coal' })(g), g.p([[16, 12], [20, 29], [12, 29]], 'rust', 4, 0).l(16, 12, 16, 29, 1, 'rust', 2), g.f(8, 19, 16, 2, 'rust', 3).b(14, 18, 4, 4, 'lamp', 4)),
     hands: (g) => void (gloves('coal', { cuff: 'coal', tips: ['rust', 4] })(g), g.f(4, 22, 9, 1, 'rust', 4).f(19, 22, 9, 1, 'rust', 4)),
     legs: (g) => void (trousers('coal', 3)(g), g.l(10, 8, 9, 27, 1, 'rust', 4).l(23, 8, 24, 27, 1, 'rust', 4), g.b(19, 12, 4, 6, 'coal', 4)),
-    feet: (g) => void (boots('coal', { high: 13, sole: 'coal', tone: 3 })(g), g.f(3, 14, 8, 1, 'rust', 4).f(17, 11, 8, 1, 'rust', 4).b(8, 12, 3, 3, 'lamp', 4).b(22, 9, 3, 3, 'lamp', 4)),
+    feet: (g) => void (boots('coal', { high: 14, sole: 'rust' })(g), [[3, 7], [3, 12], [17, 4], [17, 9]].forEach(([x, y]) => g.l(x!, y! + 3, x! + 7, y!, 1.6, 'rust', 4)), g.f(3, 19, 7, 1, 'coal', 5).f(17, 16, 7, 1, 'coal', 5)),
   },
 };
 const SLOTS = ['head', 'body', 'hands', 'legs', 'feet'] as const;
