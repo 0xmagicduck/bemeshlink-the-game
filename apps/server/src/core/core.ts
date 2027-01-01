@@ -3,7 +3,6 @@ import {
   Writer, container, rngFrom, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
 import { randomInt } from 'node:crypto';
-import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
@@ -31,8 +30,8 @@ const READ_CACHE = 16;
 const RESTART_PAUSE_MS = 1000;
 /** Ten minutes. */
 const TICKS_KEPT = 6000;
-/** Node counts it in every delay it reports. */
-const LOOP_SAMPLE_MS = 1;
+/** Between two looks at the event loop. */
+const LOOP_SAMPLE_MS = 2;
 
 type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
 /** What the modules registered. */
@@ -91,7 +90,10 @@ export class Core {
   tick = 0;
   /** Of the last ticks: what each took, and the longest time anything else (messages, a save, a zone being made) held the event loop since the one before. */
   readonly ticks = { ms: [] as number[], blocked: [] as number[] };
-  #loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
+  /** Longest time without a look since the last tick, and the last look. Not `monitorEventLoopDelay`: each reset makes it forget the delay under way. */
+  #stall = 0;
+  #lookedAt = 0;
+  #sampling: NodeJS.Timeout | undefined;
   #forcedWeather: Weather | null = null;
   #frames = new Map<string, [number, Uint8Array, boolean][]>();
   #framesScheduled = false;
@@ -142,7 +144,8 @@ export class Core {
     this.zones.start();
     this.gateway.start();
     this.#flushedAt = performance.now();
-    this.#loopDelay.enable();
+    this.#lookedAt = performance.now();
+    this.#sampling = setInterval(() => this.#look(), LOOP_SAMPLE_MS);
     this.#schedule(performance.now() + TICK_MS);
     const port = await this.http.listen();
     this.log('info', 'listening', { port });
@@ -157,7 +160,7 @@ export class Core {
   async #stop(): Promise<void> {
     this.stopping = true;
     clearTimeout(this.#loop);
-    this.#loopDelay.disable();
+    clearInterval(this.#sampling);
     this.gateway.stop();
     this.zones.stop();
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
@@ -238,14 +241,21 @@ export class Core {
   }
 
   // ---- Simulation --------------------------------------------------------------------------------------------------
+  #look(): void {
+    const now = performance.now();
+    this.#stall = Math.max(this.#stall, now - this.#lookedAt - LOOP_SAMPLE_MS);
+    this.#lookedAt = now;
+  }
   #schedule(next: number): void {
     this.#loop = setTimeout(() => {
-      const started = performance.now();
+      this.#look();
+      const started = this.#lookedAt;
       this.#step();
-      this.ticks.ms.push(performance.now() - started);
-      // Without the tick itself, which Node has not counted yet and forgets here: it is measured above, and would hide the rest.
-      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, 0));
-      this.#loopDelay.reset();
+      // The tick itself is not a stall: it is measured apart, and would hide the rest.
+      this.#lookedAt = performance.now();
+      this.ticks.ms.push(this.#lookedAt - started);
+      this.ticks.blocked.push(this.#stall);
+      this.#stall = 0;
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
       if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));

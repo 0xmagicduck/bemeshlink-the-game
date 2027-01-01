@@ -223,10 +223,12 @@ test('health says no as soon as the process stops, and the figures name nobody',
   expect(text.trim().split('\n').every((line) => /^bml_[a-z0-9_]+ -?[0-9.e+-]+$/.test(line))).toBe(true);
   const { rows } = await core.db.query<{ name: string }>('SELECT name FROM players WHERE id = $1', [c.id]);
   // Between two ticks: none of them is late, and yet everybody waits.
-  await pause(30);
-  for (const end = performance.now() + 60; performance.now() < end; );
-  await pause(200);
-  expect(Math.max(...core.ticks.blocked.slice(-5))).toBeGreaterThan(50);
+  for (let i = 0; i < 10; i++) {
+    await pause(200 + i * 5);
+    for (const end = performance.now() + 60; performance.now() < end; );
+    await pause(150);
+    expect(Math.max(...core.ticks.blocked.slice(-5)), `stall ${i}`).toBeGreaterThan(50);
+  }
   for (const secret of [String(c.id), rows[0]!.name, c.token]) expect(text).not.toContain(secret);
   const stopped = core.stop();
   expect((await fetch(`${url}/healthz`)).status).toBe(503);
