@@ -4,7 +4,9 @@ import type { Duplex } from 'node:stream';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { Session } from './api.ts';
 import type { Core } from './core.ts';
+import { Held } from './held.ts';
 import { refuseUpgrade } from './http.ts';
+import { MAX_HOPS, type Unplaced } from './players.ts';
 
 const MAX_BACKLOG_BYTES = 2_000_000;
 /** Messages per second over a while, and at once. Movement alone takes 20. */
@@ -30,6 +32,7 @@ class Sock implements Session {
   hello = false;
   alive = true;
   waiting: ClientMessage[] = [];
+  readonly held = new Held();
   tokens = BURST;
   refilled = performance.now();
   /** Messages of a session are handled one after the other: login before enter. */
@@ -113,6 +116,16 @@ export class Gateway {
       if (!s) return bus.send(host, 'player.detach', player);
       s.host = host;
       for (const m of s.waiting.splice(0)) bus.send(host, 'player.intent', [player, m, 0]);
+      this.#release(player, s);
+    });
+    // Asked just before the route, by a process that has loaded him.
+    bus.on<number>('gate.held', (player) => this.#byPlayer.get(player)?.held.take() ?? []);
+    // For a player the sender cannot find.
+    bus.on<Unplaced>('gate.effect', ([player, name, payload, hops, missing]) => {
+      const s = this.#byPlayer.get(player);
+      if (!s) return;
+      if (s.host && s.host !== missing && hops < MAX_HOPS) bus.send(s.host, 'entity.effect', [player, name, payload, hops + 1]);
+      else if (!s.held.add([name, payload], missing !== undefined)) core.log('warn', 'effect dropped, too many wait', { name });
     });
     bus.on<Uint8Array>('gate.all', (bytes) => {
       for (const s of this.sessions.values()) if (s.player !== undefined) s.write(bytes);
@@ -168,6 +181,16 @@ export class Gateway {
     this.#byPlayer.delete(s.player);
     const host = s.host ?? this.#core.players.directory.get(s.player)?.host;
     if (host) this.#core.bus.send(host, 'player.detach', s.player);
+    else this.#core.bus.broadcast('player.away', s.player);
+  }
+  #release(player: number, s: Sock): void {
+    for (const [name, payload] of s.held.take()) this.#core.bus.send(s.host!, 'entity.effect', [player, name, payload, 1]);
+  }
+  /** `host` has let this player go, and nobody has him yet. */
+  adrift(player: number, host: string): void {
+    const s = this.#byPlayer.get(player);
+    if (!s) this.#core.bus.broadcast('player.away', player);
+    else if (s.host === host) s.host = undefined;
   }
 
   /** Messages between processes were lost, snapshots perhaps: those whose avatar is elsewhere look at everything again. */
@@ -179,7 +202,11 @@ export class Gateway {
   rescue(): void {
     for (const [player, s] of this.#byPlayer) {
       const host = this.#core.players.directory.get(player)?.host;
-      if (!s.open || s.entering || (host && host === s.host)) s.strays = 0;
+      if (!s.open || s.entering || (host && host === s.host)) {
+        s.strays = 0;
+        // Settled, and an effect came back after the others had gone.
+        if (host && host === s.host && s.held.size) this.#release(player, s);
+      }
       // Twice: a route and a presence may be on their way.
       else if (++s.strays > 1) this.#core.detached('enter again', this.enter(s, player));
     }
@@ -257,6 +284,7 @@ export class Gateway {
           if (!rows[0]) {
             this.#byPlayer.delete(player);
             s.player = undefined;
+            bus.broadcast('player.away', player);
             return s.refuse('error.noPlayer');
           }
           const target = await zones.locate(zoneIdAt(rows[0].x, rows[0].y));

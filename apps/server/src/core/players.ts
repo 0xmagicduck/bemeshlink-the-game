@@ -3,6 +3,7 @@ import {
   indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, reaches, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
+import { type Effect, Held } from './held.ts';
 import { TICK_MS } from './clock.ts';
 import { writeSnapshot } from './interest.ts';
 import { REACH } from './inventory.ts';
@@ -35,7 +36,14 @@ type Travel = {
 type Handoff = { id: number; /** Transaction that saved it */ tx: number; group: Travel[] };
 /** The target has read the saved group from PostgreSQL before the message came. */
 const TOO_LATE = 'handoff already read';
+/** Without a host he changes process, and his socket waits at `gateway`. With neither he has left. */
 export type Presence = { player: number; gateway?: string; host?: string };
+/** `missing`: process that was told first, and does not have him. */
+export type Unplaced = [player: number, name: keyof Effects, payload: unknown, hops: number, missing?: string];
+/** He may be gone again at each of them. */
+export const MAX_HOPS = 3;
+/** Longer than what was sent before one knew where he is takes to get here. */
+export const SETTLE_MS = 100;
 
 /** Players of the zones of this process: arrival, movement, view, departure and change of process. */
 export class Players {
@@ -46,6 +54,8 @@ export class Players {
   #entering = new Map<number, Promise<void>>();
   /** What reached an entity while it was changing process. */
   #waiting = new Map<number, Waiting[]>();
+  /** Effects for those who have just arrived: what was sent before, and came through others, goes first. */
+  #early = new Map<number, { held: Held; done: Promise<void> }>();
   #sky = new Map<number, string>();
   /** Players being saved on their way out: until it is done, PostgreSQL holds their old state. */
   #moving = new Map<number, Promise<unknown>>();
@@ -55,12 +65,19 @@ export class Players {
   constructor(core: Core) {
     this.#core = core;
     const { bus, world } = core;
-    bus.on<Presence>('player.presence', (p) => {
-      if (p.host) this.directory.set(p.player, p);
+    bus.on<Presence>('player.presence', (p, from) => {
+      if (p.host || p.gateway) this.directory.set(p.player, p);
       else this.directory.delete(p.player);
+      if (!p.host && p.gateway === bus.id) core.gateway.adrift(p.player, from);
+    });
+    // His socket closed while nobody had him. Since then he may have come back through another process.
+    bus.on<number>('player.away', (id, from) => {
+      const p = this.directory.get(id);
+      if (p && !p.host && p.gateway === from) this.directory.delete(id);
     });
     bus.on<null>('player.presence?', (_d, from) => {
       for (const p of world.players.values()) bus.send(from, 'player.presence', this.#presence(p));
+      for (const [id, p] of this.directory) if (!p.host && p.gateway === bus.id) bus.send(from, 'player.presence', { player: id, gateway: bus.id } satisfies Presence);
     });
     bus.on<{ player: number; gateway: string }>('player.enter', ({ player, gateway }) => this.#enter(player, gateway));
     bus.on<{ player: number; gateway: string }>('player.attach', ({ player, gateway }) => {
@@ -72,6 +89,12 @@ export class Players {
     bus.on<[number, ClientMessage, number]>('player.intent', ([id, message, hops]) => this.intent(id, message, hops));
     bus.on<[number, keyof Effects, unknown, number]>('entity.effect', ([id, name, payload, hops]) => this.effect(id, name, payload, hops));
     bus.on<Handoff>('entity.adopt', (handoff) => this.#adopt(handoff));
+    bus.onUnheard = (to, kind, data) => {
+      if (kind !== 'entity.effect') return;
+      const [id, name, payload, hops] = data as [number, keyof Effects, unknown, number];
+      const gateway = this.directory.get(id)?.gateway;
+      if (gateway) bus.send(gateway, 'gate.effect', [id, name, payload, hops, to] satisfies Unplaced);
+    };
   }
 
   #presence = (p: PlayerEnt): Presence => ({ player: p.id, host: this.#core.config.id, ...(p.gateway && { gateway: p.gateway }) });
@@ -82,9 +105,12 @@ export class Players {
     this.directory.set(p.id, presence);
     this.#core.bus.broadcast('player.presence', presence);
   }
-  #announceGone(id: number): void {
-    this.directory.delete(id);
-    this.#core.bus.broadcast('player.presence', { player: id });
+  /** Nobody simulates him any more. While his socket is open, what one tells him still gets there. */
+  #announceGone(id: number, gateway: string | undefined): void {
+    const presence: Presence = { player: id, ...(gateway && { gateway }) };
+    if (gateway) this.directory.set(id, presence);
+    else this.directory.delete(id);
+    this.#core.bus.broadcast('player.presence', presence);
   }
 
   // ---- Arrival ---------------------------------------------------------------------------------------------------
@@ -99,6 +125,7 @@ export class Players {
   async #load(id: number, gateway: string): Promise<void> {
     const { db, world, config, clock, mailbox, zones } = this.#core;
     await this.#moving.get(id);
+    await this.#early.get(id)?.done;
     if (this.#attachById(id, gateway)) return;
     const { rows: places } = await db.query<{ x: number; y: number; level: number }>('SELECT x, y, level FROM players WHERE id = $1', [id]);
     // The lease may be ours and the zone still loading.
@@ -149,8 +176,24 @@ export class Players {
     p.lingerUntil = clock.now();
     this.#core.riding.remount(p);
     this.#core.emit('player.entered', { player: id, firstTime });
+    this.#collect(id, gateway);
     this.#attach(p, gateway);
     void mailbox.poll();
+  }
+  /** What the others wanted to do to him on his way: `first`, then what his gateway kept. */
+  #collect(id: number, gateway: string | undefined, first: Effect[] = []): void {
+    const early = new Held();
+    const held = gateway ? this.#core.bus.call<Effect[]>(gateway, 'gate.held', id, 1000).catch((): Effect[] => []) : [];
+    const done = Promise.all([held, new Promise((r) => setTimeout(r, SETTLE_MS))]).then(([list]) => {
+      // He may have crossed twice since.
+      if (this.#early.get(id)?.held === early) this.#early.delete(id);
+      for (const [name, payload] of [...first, ...list, ...early.take()]) this.effect(id, name, payload);
+    });
+    this.#early.set(id, { held: early, done });
+  }
+  /** Nothing waits here any more for those who have just arrived. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.#early.values()].map(({ done }) => done));
   }
   /** Around a place, without going through a wall. */
   #freeSpot(pos: Pos, fits = (at: Pos): boolean => this.#core.world.canPerceive(at, pos)): Pos {
@@ -214,7 +257,7 @@ export class Players {
     try {
       await saved;
     } finally {
-      this.#announceGone(p.id);
+      this.#announceGone(p.id, p.gateway);
     }
   }
   /** Whoever asks for these players meanwhile waits for the end, good or bad. */
@@ -227,7 +270,7 @@ export class Players {
   /** Saved and forgotten here: they enter again wherever their zone is now. */
   sendBack(list: PlayerEnt[]): void {
     for (const p of list) {
-      this.#announceGone(p.id);
+      this.#announceGone(p.id, p.gateway);
       if (p.gateway) this.#core.bus.send(p.gateway, 'session.reenter', p.id);
     }
   }
@@ -317,8 +360,10 @@ export class Players {
     });
     const tx = await saved.catch((e: unknown) => {
       // Somebody has taken over, and the memory was dropped: nobody else knows of those on their way.
+      const waiting = group.map((m) => [m.id, this.#waiting.get(m.id) ?? []] as const);
       for (const m of group) this.#waiting.delete(m.id);
       this.sendBack(group.filter((m) => m instanceof PlayerEnt));
+      for (const [id, list] of waiting) for (const w of list) if (w.t === 'effect') this.effect(id, w.name, w.payload);
       throw e;
     });
     const gateways: [number, string][] = [];
@@ -355,7 +400,7 @@ export class Players {
       // If the target wakes up late, its epoch is stale.
       for (const { id, player } of states) {
         world.dropGhost(id, target);
-        if (player) this.#announceGone(id);
+        if (player) this.#announceGone(id, player.gateway);
       }
       // Its zone has gone to somebody who may have read it before this was written.
       if (states.some((s) => !s.player)) bus.broadcast('zone.orphans', null);
@@ -382,7 +427,10 @@ export class Players {
       const e = s.player ? new PlayerEnt(s.id, s.kind, s.def, pos, s.comps) : new Ent(s.id, s.kind, s.def, pos, s.comps);
       Object.assign(e, { data: s.data, containers: s.containers, speeds: new Map(s.speeds), persistent: !s.player }, s.player);
       world.add(e);
-      if (e instanceof PlayerEnt) this.#announce(e);
+      if (e instanceof PlayerEnt) {
+        this.#collect(e.id, e.gateway, s.waiting.flatMap((w) => (w.t === 'effect' ? [[w.name, w.payload]] : [])));
+        this.#announce(e);
+      }
       fresh.push(e);
     }
     this.#adopted.set(handoff, performance.now());
@@ -390,7 +438,7 @@ export class Players {
     for (const { id, waiting } of group) {
       for (const w of waiting) {
         if (w.t === 'intent') this.intent(id, w.m, 0);
-        else this.effect(id, w.name, w.payload, 0);
+        else if (!fresh.some((e) => e.id === id && e instanceof PlayerEnt)) this.effect(id, w.name, w.payload, 0);
       }
     }
   }
@@ -410,7 +458,7 @@ export class Players {
     const p = world.players.get(id);
     if (!p) {
       const host = this.directory.get(id)?.host;
-      if (host && host !== config.id && hops < 3) bus.send(host, 'player.intent', [id, m, hops + 1]);
+      if (host && host !== config.id && hops < MAX_HOPS) bus.send(host, 'player.intent', [id, m, hops + 1]);
       return;
     }
     if (m.name === 'move') {
@@ -426,13 +474,21 @@ export class Players {
   }
 
   effect(id: number, name: keyof Effects, payload: unknown, hops = 0): void {
-    const { world, bus, hooks } = this.#core;
+    const { world, bus, config, hooks } = this.#core;
     const e = world.entities.get(id);
-    const host = e?.ghost ? e.home : e ? undefined : this.directory.get(id)?.host;
+    // Even if he has left since: what came first goes on first.
+    const early = this.#early.get(id)?.held;
+    if (early) return void (early.add([name, payload], hops > 1) || this.#core.log('warn', 'effect dropped, too many wait', { name }));
     if (e && !e.ghost) {
       if (e.frozen && this.#waiting.has(id)) return void this.#waiting.get(id)?.push({ t: 'effect', name, payload });
       for (const handler of hooks.effects.get(name) ?? []) this.#core.guarded(`effect ${name}`, () => handler(e, payload as never));
-    } else if (host && hops < 3) bus.send(host, 'entity.effect', [id, name, payload, hops + 1]);
+      return;
+    }
+    const at = this.directory.get(id);
+    const host = e ? e.home : at?.host;
+    if (host && host !== config.id && hops < MAX_HOPS) bus.send(host, 'entity.effect', [id, name, payload, hops + 1]);
+    // On his way: his gateway is the first to know where he arrives.
+    else if (at?.gateway) bus.send(at.gateway, 'gate.effect', [id, name, payload, hops, ...(at.host || hops ? [config.id] : [])] as Unplaced);
   }
 
   // ---- Tick ------------------------------------------------------------------------------------------------------
@@ -562,13 +618,17 @@ export class Players {
   /** The gateways must load them again from PostgreSQL. Those on their way out are the business of their `#handoff`. */
   dropAll(): { player: number; gateway: string }[] {
     const staying = [...this.#core.world.players.values()].filter((p) => !p.frozen);
-    for (const p of staying) this.#announceGone(p.id);
+    for (const p of staying) this.#announceGone(p.id, p.gateway);
     return staying.flatMap((p) => (p.gateway ? [{ player: p.id, gateway: p.gateway }] : []));
   }
   /** Processes that died: their gateways hold no socket any more, their players are in PostgreSQL. */
   forgetDead(peers: readonly string[]): void {
     for (const p of this.#core.world.players.values()) if (p.gateway && !peers.includes(p.gateway)) this.#detach(p.id, p.gateway);
-    for (const [id, { host }] of this.directory) if (host && !peers.includes(host)) this.directory.delete(id);
+    for (const [id, { host, gateway }] of this.directory) {
+      if (host && peers.includes(host)) continue;
+      if (gateway && peers.includes(gateway)) this.directory.set(id, { player: id, gateway });
+      else this.directory.delete(id);
+    }
     for (const [id, at] of this.#adopted) if (performance.now() - at > ADOPT_MEMORY_MS) this.#adopted.delete(id);
     for (const id of this.#sky.keys()) if (!this.#core.world.players.has(id)) this.#sky.delete(id);
   }

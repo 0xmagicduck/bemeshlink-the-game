@@ -16,7 +16,7 @@ import { Inventory, checkStack } from './inventory.ts';
 import { type Log, makeLog } from './log.ts';
 import { Mailbox } from './mailbox.ts';
 import { Persistence } from './persist.ts';
-import { Players } from './players.ts';
+import { Players, SETTLE_MS } from './players.ts';
 import { Riding } from './riding.ts';
 import { Services } from './services.ts';
 import { Ent, World } from './world.ts';
@@ -149,9 +149,12 @@ export class Core {
     return port;
   }
 
-  /** Saves everything and gives every lease back: another process can take over at once. Rejects, at the very end, if the last seconds could not be saved. */
-  async stop(): Promise<void> {
-    if (this.stopping) return;
+  /** Saves everything and gives every lease back: another process can take over at once. Rejects, at the very end, if the last seconds could not be saved. Asked twice, it ends once. */
+  stop(): Promise<void> {
+    return (this.#stopped ??= this.#stop());
+  }
+  #stopped: Promise<void> | undefined;
+  async #stop(): Promise<void> {
     this.stopping = true;
     clearTimeout(this.#loop);
     this.#loopDelay.disable();
@@ -167,10 +170,13 @@ export class Core {
     const saved = this.#loop ? this.persistence.commit(leaving.map((entity) => ({ entity, owner: null })), close) : Promise.resolve(close());
     const failure = await Promise.race([saved, new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).then(() => undefined, (e: Error) => e);
     if (failure) this.log('error', 'last flush failed', { error: failure.message });
+    await this.players.settled();
     await this.bus.leave();
     await Promise.all([this.services.stop(), this.zones.releaseAll()]);
     // Those connected through another process play on, without waiting for it to notice.
     this.players.sendBack(leaving);
+    // What is on its way to them still goes through here.
+    if (leaving.length) await new Promise((done) => setTimeout(done, SETTLE_MS));
     await this.bus.stop();
     await this.http.close();
     const closed = this.db.end();

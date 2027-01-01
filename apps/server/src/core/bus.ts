@@ -44,6 +44,8 @@ export class Bus {
   #stopped = false;
   /** Valkey answers again after a cut. */
   onLost: () => void = () => undefined;
+  /** A message nobody was there to receive: the process is dead, or cut from Valkey. Calls fail by themselves. */
+  onUnheard: (to: string, kind: string, data: unknown) => void = () => undefined;
 
   constructor(config: Config, log: Log) {
     this.id = config.id;
@@ -159,7 +161,11 @@ export class Bus {
         // Lost if Valkey is away: what matters goes through PostgreSQL.
         this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).then((listeners) => {
           // Dead, or cut from Valkey: whoever waits for an answer may try elsewhere at once.
-          if (!listeners) for (const { rpc, k } of packets) if (rpc !== undefined) this.#answered(rpc)?.reject(new Error(`${k}: ${to} is not there`));
+          if (listeners) return;
+          for (const { rpc, k, d } of packets) {
+            if (rpc === undefined) this.onUnheard(to, k, d);
+            else this.#answered(rpc)?.reject(new Error(`${k}: ${to} is not there`));
+          }
         }, (e: Error) => {
           if (!this.#lost) this.#log('warn', 'bus messages lost', { error: e.message });
           this.#lost = true;

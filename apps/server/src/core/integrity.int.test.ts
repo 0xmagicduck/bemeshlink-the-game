@@ -379,12 +379,22 @@ test('an occupied zone does not move while PostgreSQL is away, nor while somebod
 });
 
 test('a process says with its exit code whether all was saved', async () => {
-  const game = await start('exit', 1);
-  const core = game.cores[0]!;
-  await enter(game, 0, off(-3));
-  await core.db.query('UPDATE zones SET epoch = epoch + 1');
-  // The save of every few seconds may find out first: the one of the stop is then told that the state is gone. Both are refusals.
-  await expect(core.stop()).rejects.toThrow(/belong to another process|the state was dropped/);
+  for (const [name, why] of [['exit_own', 'belong to another process'], ['exit_running', 'the state was dropped']] as const) {
+    // Without the save of every few seconds: one that ended between the two lines below would have found out alone, dropped the
+    // state and said so, and the stop, with nothing left to save, would be right to succeed.
+    const game = await start(name, 1, { BML_FLUSH_MS: '600000' });
+    const core = game.cores[0]!;
+    await enter(game, 0, off(-3));
+    await core.db.query('UPDATE zones SET epoch = epoch + 1');
+    // One under way finds out first: the stop learns from it that what it wanted to save is gone.
+    if (name === 'exit_running') core.persistence.flush().catch(() => undefined);
+    const stopped = core.stop();
+    // Ctrl+C, then a supervisor that insists: the second signal does not cut the save, nor say that it went well.
+    const again = core.stop();
+    await expect(stopped).rejects.toThrow(why);
+    await expect(again).rejects.toThrow(why);
+    open.games.pop();
+  }
 
   // Stopped as soon as it speaks, before it listens; then once it does.
   const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0' };
