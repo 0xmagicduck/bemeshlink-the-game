@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { CHUNK_TILES, type GroundDef, type Pos, heightAt } from '@bml/shared';
 import { BufferImageSource, GlProgram, Mesh, MeshGeometry, RenderTexture, type Renderer, Shader } from 'pixi.js';
-import { smoothRoads } from './road.ts';
+import { roadOver, smoothRoads } from './road.ts';
 import type { Sprites } from './sprites.ts';
 
 /** Pixels of a drawing per tile: the grid of every sprite. */
@@ -231,6 +231,11 @@ export class GroundPainter {
   #hasRoad(): boolean {
     for (let i = 3; i < this.#tiles.length; i += 4) if (this.#tiles[i] === LOOK.road) return true;
     return false;
+  }
+  /** Whether a road runs over part of a tile of the chunk painted last. */
+  underRoad(x: number, y: number): boolean {
+    const [i, j] = [x + MARGIN, y + MARGIN];
+    return (this.#tiles[(j * SIDE + i) * 4 + 3]! & BY_ROAD) !== 0 && roadOver(this.#roads, SIDE, i, j);
   }
   paint(renderer: Renderer, origin: Pos, groundAt: (x: number, y: number) => number | undefined, into?: RenderTexture): RenderTexture {
     if (this.#version !== this.#sprites.version) this.#looks.clear();

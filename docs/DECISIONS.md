@@ -185,8 +185,8 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une peinture couvre la rampe la plus présente d'un mur**, et laisse le reste (ferrures, soubassement de pierre).
 - **Aucune option d'apparence ne dit qui l'on est** : deux carrures, et tout va avec tout.
 - **Ce qui n'a pas de dessin se voit** : une tuile violette à point d'interrogation dans le jeu, et un test qui nomme la clé.
-- **Le labour va d'ouest en est** et couvre tout le champ, rangs de terre nue compris : des sillons dans les deux sens montraient la grille, et par morceaux ils ne disaient rien.
-- **Un toit monte depuis tous ses bords** : chaque pan a sa lumière, le faîte n'est dessiné que s'il suit au moins quatre cases, et un toit large porte de temps en temps une lucarne, un ventilateur, une cheminée éteinte ou une bâche.
+- **Le labour va d'ouest en est** et couvre tout le champ, rangs de terre nue compris : des sillons dans les deux sens montraient la grille, et par morceaux ils ne disaient rien. Il s'arrête aux routes, aux chemins et aux haies ; une case que le tracé lissé d'une route recouvre, même en partie, reste sans sillon.
+- **Un toit monte depuis tous ses bords** : chaque pan a sa lumière, adoucie sur deux cases pour qu'un mur en escalier ne tache pas les ardoises (une petite cour est un trou dans le toit, pas un bord), le faîte n'est dessiné que s'il suit au moins quatre cases, et un toit large porte de temps en temps une lucarne, un ventilateur, une cheminée éteinte ou une bâche.
 - **L'allure s'ouvre depuis le sac** (ou la touche P), sans bouton permanent : on en change rarement. Un choix que le serveur n'a pas pris disparaît de l'écran après deux secondes.
 - **Une chose teinte garde sa couleur au sol** : la couleur s'ajoute à ce que voient les voisins (protocole 3).
 - **Un texte posé sur la carte a un contour sombre**, pas de cadre : au moins 4,5:1 sur la neige à midi, mesuré par un test dans le navigateur.

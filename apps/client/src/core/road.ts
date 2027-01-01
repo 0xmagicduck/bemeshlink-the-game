@@ -23,3 +23,16 @@ export function smoothRoads(from: number, side: number, isRoad: (x: number, y: n
   }
   return out;
 }
+
+/** The splines of the shader in `ground.ts` at the start, the middle and the end of a tile, over the five tiles around it. */
+const SPLINES = [[1, 23, 23, 1, 0].map((v) => v / 48), [0, 1, 4, 1, 0].map((v) => v / 6), [0, 1, 23, 23, 1].map((v) => v / 48)];
+/** Whether the smooth road runs over part of a tile, which may be a field: a slanted street cuts the corners. `roads` comes from `smoothRoads`, `x` and `y` count from its first tile. */
+export const roadOver = (roads: Float32Array, side: number, x: number, y: number): boolean =>
+  SPLINES.some((wy) => SPLINES.some((wx) => {
+    let inside = 0;
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) {
+      const at = ((y + j - 2) * side + x + i - 2) * 2;
+      inside += wy[j]! * wx[i]! * (roads[at]! - roads[at + 1]!);
+    }
+    return inside > 0;
+  }));

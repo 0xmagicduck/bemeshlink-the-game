@@ -3,6 +3,7 @@ import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, typ
 import { Application, Container, Graphics, type Mesh, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
 import { Falling } from './falling.ts';
+import { ploughed } from './fields.ts';
 import { ART, GroundPainter, picture, quad } from './ground.ts';
 import { DEAD_PX } from './input.ts';
 import { Labels } from './labels.ts';
@@ -347,13 +348,13 @@ export class Scene {
         const id = tile(i, j)?.ground;
         const key = `grounds.${content.grounds.byId(id ?? 0)?.key}`;
         const same = (dx: number, dy: number): boolean => tile(i + dx, j + dy)?.ground === id;
-        // Furrows run from west to east, over the bare rows that part them: a field is ploughed whole. Sleepers follow their line.
+        // Furrows run from west to east, over the bare rows that part them: a field is ploughed whole.
+        if (ploughed((dx) => content.grounds.byId(tile(i + dx, j)?.ground ?? 0)?.key) && this.#sprites.has('grounds.furrows.h')) {
+          if (!this.#painter.underRoad(i, j)) put(this.#sprites.variant('grounds.furrows.h', hash(wrapX(origin.x + i), origin.y + j, 7) >>> 8), i + 0.5, j + 0.5);
+          continue;
+        }
+        // Sleepers follow their line.
         if (this.#sprites.has(`${key}.h`)) {
-          if (!this.#sprites.has(`${key}.v`)) {
-            const until = same(1, 0) ? 1 : [2, 3].find((n) => same(n, 0)) ?? 1;
-            for (let n = 0; n < until; n++) put(this.#sprites.variant(`${key}.h`, hash(wrapX(origin.x + i + n), origin.y + j, 7) >>> 8), i + n + 0.5, j + 0.5);
-            continue;
-          }
           const run = (dx: number, dy: number): number => [1, 2, 3].filter((n) => same(dx * n, dy * n)).length + [1, 2, 3].filter((n) => same(-dx * n, -dy * n)).length;
           put(`${key}.${run(0, 1) > run(1, 0) ? 'v' : 'h'}`, i + 0.5, j + 0.5);
           continue;

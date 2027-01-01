@@ -26,3 +26,18 @@ test('a building across the grid has no ridge in pieces, and no tile is lighter 
   // Wide, it is flat: something may stand there.
   expect(plan(box(30, 30)).deep(15, 15)).toBe(true);
 });
+
+test('a courtyard or a crooked wall leaves no stain on a wide roof', () => {
+  const hole = box(40, 30).map((row, y) => (y === 15 ? `${row.slice(0, 20)} ${row.slice(21)}` : row));
+  // A wall in steps of two and three tiles, as the map draws those of an old town.
+  const crooked = box(40, 30).map((row, y) => ' '.repeat([0, 2, 5, 3][(y >> 1) % 4]!) + row.slice(5));
+  for (const rows of [hole, crooked]) {
+    const { light, ridge } = plan(rows);
+    const roof = (x: number, y: number): boolean => rows[y]?.[x] === '#' && rows[y + 1]?.[x] === '#' && !ridge(x, y);
+    let jump = 0;
+    for (let y = 0; y < 30; y++) for (let x = 0; x < 40; x++) for (const [dx, dy] of [[1, 0], [0, 1]] as const) if (roof(x, y) && roof(x + dx, y + dy)) jump = Math.max(jump, Math.abs(light(x, y) - light(x + dx, y + dy)));
+    expect(jump).toBeLessThan(0.08);
+    // Around the courtyard it stays as flat as elsewhere.
+    if (rows === hole) expect([light(18, 15), light(22, 15), light(20, 12), light(20, 17)].map((v) => Math.round(v * 100))).toEqual([80, 80, 80, 80]);
+  }
+});
