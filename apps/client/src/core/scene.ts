@@ -1,9 +1,9 @@
 import { content } from '@bml/content';
 import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, type Pos, type Vec, chunkIdAt, chunkOrigin, deltaX, distance, hash, roomAround, wrapX } from '@bml/shared';
-import { Application, Container, Graphics, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
+import { Application, Container, Graphics, type Mesh, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
 import { Falling } from './falling.ts';
-import { ART, GroundPainter } from './ground.ts';
+import { ART, GroundPainter, picture, quad } from './ground.ts';
 import { DEAD_PX } from './input.ts';
 import { Labels } from './labels.ts';
 import { type Light, LightMap, sky } from './light.ts';
@@ -27,10 +27,11 @@ const FAR_TILES = 2048;
 const LAMP_TILES = 5;
 const WINDOW_TILES = 3.4;
 const ROOF_MS = 180;
+const CHUNK = quad(CHUNK_TILES * ART, CHUNK_TILES * ART);
 
 export type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
 type Roof = { view: Sprite; lifted: boolean };
-type Drawn = { key: string; ground: Sprite; target: RenderTexture; objects: Sprite[]; /** By tile: a roof, and the shadow of its edge */ roofs: Map<string, Roof[]>; lights: (Vec & { tiles: number })[]; windows: Vec[] };
+type Drawn = { key: string; ground: Mesh; target: RenderTexture; objects: Sprite[]; /** By tile: a roof, and the shadow of its edge */ roofs: Map<string, Roof[]>; lights: (Vec & { tiles: number })[]; windows: Vec[] };
 /** What the main button acts on, or what the mouse is over. */
 export type Mark = { at: Vec; tiles: number };
 
@@ -295,12 +296,11 @@ export class Scene {
     const origin = chunkOrigin(c.id);
     const at = this.#art(origin);
     const tile = (x: number, y: number) => this.#world.tile(origin.x + x, origin.y + y);
-    const ground = old?.ground ?? new Sprite();
     const sameGround = old?.key.split(':')[0] === key.split(':')[0];
     const target = sameGround ? old!.target : this.#painter.paint(this.app.renderer, origin, (x, y) => tile(x, y)?.ground, old?.target ?? this.#free.pop());
+    const ground = old?.ground ?? picture(target, CHUNK);
     if (old) this.#clear(old);
     else {
-      ground.texture = target;
       ground.position.copyFrom(at);
       this.#floor.addChild(ground);
     }

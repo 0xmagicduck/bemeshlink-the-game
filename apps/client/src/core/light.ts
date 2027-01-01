@@ -1,6 +1,6 @@
 import { daylight, dayFraction } from '@bml/shared';
-import { Container, GlProgram, Mesh, MeshGeometry, RenderTexture, type Renderer, Shader, Sprite } from 'pixi.js';
-import { BAYER, VERTEX } from './ground.ts';
+import { Container, GlProgram, Mesh, RenderTexture, type Renderer, Shader } from 'pixi.js';
+import { BAYER, VERTEX, picture, quad } from './ground.ts';
 
 /** In pixels of the drawing, from the top left of the light map. */
 export type Light = { x: number; y: number; radius: number; /** 0..1 */ strength: number };
@@ -58,9 +58,9 @@ void main() {
 
 /** One pass: computed at the grain of the drawings, then enlarged like them. */
 class Pass {
-  readonly sprite: Sprite;
+  readonly view: Mesh;
   #target = RenderTexture.create({ width: 1, height: 1, scaleMode: 'nearest', antialias: false });
-  #geometry = new MeshGeometry({ positions: new Float32Array(8), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+  #geometry = quad(1, 1);
   #shader = new Shader({
     glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'light', preferredFragmentPrecision: 'highp' }),
     resources: {
@@ -77,7 +77,8 @@ class Pass {
   #mesh = new Mesh({ geometry: this.#geometry, shader: this.#shader as never });
 
   constructor(blendMode: 'multiply' | 'add') {
-    this.sprite = new Sprite({ texture: this.#target, blendMode });
+    this.view = picture(this.#target, this.#geometry);
+    this.view.blendMode = blendMode;
   }
   draw(renderer: Renderer, width: number, height: number, set: { lights: Light[]; offset: readonly [number, number]; dark: Rgb; lit: Rgb; fog: readonly [drift: number, tone: number, 0, amount: number] }): void {
     if (this.#target.width !== width || this.#target.height !== height) {
@@ -99,7 +100,7 @@ class Pass {
 export class LightMap {
   #multiply = new Pass('multiply');
   #add = new Pass('add');
-  readonly view = new Container({ children: [this.#multiply.sprite, this.#add.sprite] });
+  readonly view = new Container({ children: [this.#multiply.view, this.#add.view] });
 
   /** `origin`: place of the top left of the map, in pixels of the drawing. */
   draw(renderer: Renderer, [width, height]: readonly [number, number], origin: readonly [number, number], lights: Light[], { dark, multiply, add }: ReturnType<typeof sky>, fog: { amount: number; drift: number }, flash: number, /** The second pass: warmth, sun, lightning */ glowing: boolean): void {
@@ -110,7 +111,7 @@ export class LightMap {
       .map((l) => ({ ...l, strength: l.strength * dark }));
     const offset = [((origin[0] % 4096) + 4096) % 4096, ((origin[1] % 4096) + 4096) % 4096] as const;
     this.#multiply.draw(renderer, width, height, { lights: near, offset, dark: multiply, lit: [1, 0.88, 0.66], fog: [fog.drift, 0.72, 0, fog.amount * 0.6] });
-    this.#add.sprite.visible = glowing;
+    this.#add.view.visible = glowing;
     if (!glowing) return;
     const glow = dark * 0.3;
     const lift = (i: 0 | 1 | 2): number => add[i] + flash * 0.4;

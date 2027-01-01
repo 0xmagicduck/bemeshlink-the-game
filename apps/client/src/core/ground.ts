@@ -18,6 +18,8 @@ const AROUND = 48;
 
 /** What the shader draws differently. The rest of the look is the colour of the definition. */
 const LOOK = { land: 0, water: 1, ford: 2, road: 3, floor: 4, rock: 5, unknown: 6, tiles: 7 } as const;
+/** Added to the look of a land tile that has nothing else within two tiles: no outline to compute, which is half of the work. */
+const PLAIN = 8;
 function lookOf(def: GroundDef | undefined): number {
   if (!def || def.id === 0) return LOOK.unknown;
   if (def.water) return def.solid ? LOOK.water : LOOK.ford;
@@ -50,7 +52,7 @@ ${BAYER}
 float hash(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
 float wave(vec2 p) { vec2 b = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(b), hash(b + vec2(1., 0.)), f.x), mix(hash(b + vec2(0., 1.)), hash(b + 1.), f.x), f.y); }
 vec4 tile(ivec2 t) { return texelFetch(uTiles, t + ${MARGIN}, 0); }
-int look(vec4 t) { return int(t.a * 255. + .5); }
+int look(vec4 t) { return int(t.a * 255. + .5) & 7; }
 /* x: height in contour steps, y: tone. */
 vec2 relief(vec2 p) {
   vec2 q = p / ${CELL}. + 1.;
@@ -67,24 +69,29 @@ void main() {
   vec2 world = uOrigin + p;
   float dither = bayer(px);
 
-  /* Share of water, road and rock around this point: a smooth outline from square tiles. */
-  vec2 q = p - .5 + (vec2(wave(world * .9), wave(world * .9 + 37.)) - .5) * .7;
-  ivec2 b = ivec2(floor(q));
-  vec2 f = fract(q);
-  vec4 wx = spline(f.x), wy = spline(f.y);
-  float water = 0., road = 0., rock = 0., land = 0.;
-  vec3 waterColor = vec3(0.), roadColor = vec3(0.), landColor = vec3(0.), rockColor = vec3(0.);
-  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-    vec4 t = tile(b + ivec2(i - 1, j - 1));
-    float w = wx[i] * wy[j];
-    int k = look(t);
-    if (k == ${LOOK.water} || k == ${LOOK.ford}) { water += w; waterColor += t.rgb * w; }
-    else if (k == ${LOOK.road}) { road += w; roadColor += t.rgb * w; }
-    else if (k == ${LOOK.rock}) { rock += w; rockColor += t.rgb * w; }
-    else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
-  }
   vec4 own = tile(ivec2(floor(p)));
   int k = look(own);
+  float water = 0., road = 0., rock = 0., land = 0.;
+  vec3 waterColor = vec3(0.), roadColor = vec3(0.), landColor = vec3(0.), rockColor = vec3(0.);
+  bool plain = own.a * 255. > ${PLAIN - 0.5};
+  ivec2 b;
+  vec2 f;
+  if (!plain) {
+    /* Share of water, road and rock around this point: a smooth outline from square tiles. */
+    vec2 q = p - .5 + (vec2(wave(world * .9), wave(world * .9 + 37.)) - .5) * .7;
+    b = ivec2(floor(q));
+    f = fract(q);
+    vec4 wx = spline(f.x), wy = spline(f.y);
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+      vec4 t = tile(b + ivec2(i - 1, j - 1));
+      float w = wx[i] * wy[j];
+      int k = look(t);
+      if (k == ${LOOK.water} || k == ${LOOK.ford}) { water += w; waterColor += t.rgb * w; }
+      else if (k == ${LOOK.road}) { road += w; roadColor += t.rgb * w; }
+      else if (k == ${LOOK.rock}) { rock += w; rockColor += t.rgb * w; }
+      else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
+    }
+  }
   vec3 c;
 
   if (k == ${LOOK.unknown}) c = own.rgb;
@@ -106,10 +113,13 @@ void main() {
     if (rock < .6) c = vec3(.5, .68, .66);
     else if (rock < .95 && ruled && dither > (rock - .6) * 1.8) c = mix(mass, vec3(.5, .68, .66), .5);
   } else {
-    /* Each ground dissolves in the next. */
-    vec2 cut = vec2(dither, bayer(px.yx + 2)) * .7 + .15;
-    vec4 pick = tile(b + ivec2(step(cut, f)));
-    c = look(pick) == ${LOOK.land} ? pick.rgb : land > 0. ? landColor / land : rock > 0. ? rockColor / rock : own.rgb;
+    c = own.rgb;
+    if (!plain) {
+      /* Each ground dissolves in the next. */
+      vec2 cut = vec2(dither, bayer(px.yx + 2)) * .7 + .15;
+      vec4 pick = tile(b + ivec2(step(cut, f)));
+      c = look(pick) == ${LOOK.land} ? pick.rgb : land > 0. ? landColor / land : rock > 0. ? rockColor / rock : own.rgb;
+    }
     vec2 here = relief(p);
     if (uSurface > .5) {
       /* Hypsometric tones: cold in the hollows, pale on the heights, lit from the north-west. */
@@ -146,7 +156,21 @@ void main() {
   color = vec4(c, 1.);
 }`;
 
-const quad = (w: number, h: number): MeshGeometry => new MeshGeometry({ positions: new Float32Array([0, 0, w, 0, w, h, 0, h]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+export const quad = (w: number, h: number): MeshGeometry => new MeshGeometry({ positions: new Float32Array([0, 0, w, 0, w, h, 0, h]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+
+const copy = (): GlProgram =>
+  GlProgram.from({
+    vertex: VERTEX,
+    fragment: `#version 300 es
+in vec2 vAt;
+out vec4 color;
+uniform sampler2D uPicture;
+void main() { color = texelFetch(uPicture, min(ivec2(vAt), textureSize(uPicture, 0) - 1), 0); }`,
+    name: 'picture',
+    preferredFragmentPrecision: 'highp',
+  });
+/** Shows a picture that fills the screen. A sprite would do, three times slower without a graphics card: its shader chooses among sixteen textures for each dot. */
+export const picture = (texture: RenderTexture, geometry: MeshGeometry): Mesh => new Mesh({ geometry, shader: new Shader({ glProgram: copy(), resources: { uPicture: texture.source } }) as never });
 
 /** The ground of one chunk, drawn once by the graphics card. `groundAt` may answer undefined outside of the chunk. */
 export class GroundPainter {
@@ -174,6 +198,16 @@ export class GroundPainter {
           this.#looks.set(id, (look = [color >> 16, (color >> 8) & 255, color & 255, lookOf(def)]));
         }
         this.#tiles.set(look, (y * SIDE + x) * 4);
+      }
+    }
+    const at = (x: number, y: number): number => (y * SIDE + x) * 4;
+    for (let y = MARGIN; y < SIDE - MARGIN; y++) {
+      for (let x = MARGIN; x < SIDE - MARGIN; x++) {
+        const own = this.#tiles.subarray(at(x, y), at(x, y) + 4);
+        if (own[3] !== LOOK.land) continue;
+        let plain = true;
+        for (let j = -2; plain && j <= 2; j++) for (let i = -2; i <= 2; i++) plain &&= own.every((v, n) => (n < 3 ? v === this.#tiles[at(x + i, y + j) + n] : ((this.#tiles[at(x + i, y + j) + 3] ?? 0) & 7) === v));
+        if (plain) own[3] = LOOK.land + PLAIN;
       }
     }
     if (origin.level === 0) {
