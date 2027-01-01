@@ -32,6 +32,7 @@ export function SoundPanel({ ctx, captions }: { ctx: ClientContext; captions: Si
                 max="100"
                 step="5"
                 value={volumes[bus] * 100}
+                style={{ '--set': `${volumes[bus] * 100}%` }}
                 aria-valuetext={said}
                 onInput={(e) => (sound.volumes.value = { ...sound.volumes.peek(), [bus]: Number(e.currentTarget.value) / 100 })}
                 onChange={() => sample && sound.cue(sample, { material: 'tree', signal: 0.8 })}

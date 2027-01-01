@@ -81,6 +81,9 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
   // One hears what one has just set.
   await heard(p.page, 'radio.receive');
   await p.page.screenshot({ path: shots ? `${shots}/390-sound.png` : info.outputPath('sound.png') });
+  await p.page.setViewportSize({ width: 1440, height: 900 });
+  await p.page.screenshot({ path: shots ? `${shots}/1440-sound.png` : info.outputPath('sound-wide.png') });
+  await p.page.setViewportSize({ width: 390, height: 844 });
   const mute = p.page.getByLabel('Couper tout le son');
   await mute.check();
   await expect.poll(() => peak(p.page)).toBeLessThan(0.00002);
@@ -127,6 +130,7 @@ test('steps and a door are heard, by the one who acts and by the one beside him;
   await ada.page.getByRole('button', { name: 'Son' }).click();
   await ada.page.getByLabel('Couper tout le son').check();
   await ada.page.getByRole('button', { name: 'Fermer' }).click();
+  await expect(ada.page.getByRole('button', { name: 'Fermer' })).toHaveCount(0);
   await growl();
   await expect(ada.page.getByText('Loup menace, à gauche')).toBeVisible();
   await ada.page.screenshot({ path: shots ? `${shots}/390-captions.png` : info.outputPath('captions.png') });
