@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { content } from '@bml/content';
-import { LOOKS, PATTERNS, RADIO_RED, RAMPS, TINTS, validLook } from '@bml/shared/rules/f-art/index';
+import { LOOKS, PATTERNS, RADIO_RED, RAMPS, TINTS, TONES, validLook } from '@bml/shared/rules/f-art/index';
 import { beforeAll, expect, test } from 'vitest';
 import { isPerson, who } from '../../apps/client/src/features/f-art/cast.ts';
 import type { Dress } from '../../apps/client/src/features/f-art/compose.ts';
@@ -65,9 +65,18 @@ test('a creature at rest, walking or striking is not the same picture', () => {
   expect(frozen).toEqual([]);
 });
 
-test('no creature is cut by the top of its frame', () => {
-  const cut = Object.entries(all).filter(([key, p]) => /^(mobs|bosses|animals|vehicles)\./.test(key) && p.px.subarray(0, p.w).filter((v) => v > SHADOW).length > 1);
-  expect(cut.map(([key]) => key)).toEqual([]);
+/** Light, not an outline: on the side of a frame, it has been cut. */
+const lit = (v: number): boolean => v > RADIO && (v - RADIO - 1) % TONES > 0;
+test('no drawing is cut by the top or the sides of its frame', () => {
+  const cut = Object.entries(all).flatMap(([key, p]) => {
+    if (!/^(mobs|bosses|animals|vehicles|objects|structures)\./.test(key)) return [];
+    const top = p.px.subarray(0, p.w).filter(lit).length;
+    const [left, right] = [0, p.w - 1].map((x) => Array.from({ length: p.h }, (_, y) => p.get(x, y)).filter(lit).length) as [number, number];
+    // What goes on in the next tile is made to meet it: a full tile, a fence, a hedge, a door, a window.
+    const joins = [0, p.w - 1].every((x) => Array.from({ length: p.h }, (_, y) => p.get(x, y)).filter(lit).length > p.h * 0.6) || /fence|hedge|door|window|gate/.test(key);
+    return joins ? [] : Object.entries({ top, left, right }).filter(([, n]) => n).map(([side]) => `${key}: ${side}`);
+  });
+  expect(cut).toEqual([]);
 });
 
 test('smoke leaves from a chimney: there is a drawing just under it', () => {

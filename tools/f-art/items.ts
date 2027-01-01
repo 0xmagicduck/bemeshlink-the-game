@@ -23,7 +23,7 @@ export const coal = (g: Pic, x: number, y: number, w: number, h: number): Pic =>
   });
 };
 /** One stem from 0,0 down to `foot`: pairs of broad toothed leaves that hang, smaller and smaller, and the pale strings of its flowers between them. */
-export const nettle = (g: Pic, foot: number, pairs: readonly number[] = [0.78, 0.5, 0.22]): void => {
+const nettle = (g: Pic, foot: number, pairs: readonly number[] = [0.78, 0.5, 0.22]): void => {
   g.l(0, 0, 0, foot, 1.8, 'leaf', 2);
   // They rise, all of one length, with teeth under them: a fir has neither.
   for (const k of pairs)

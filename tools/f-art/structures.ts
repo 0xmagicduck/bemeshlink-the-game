@@ -17,26 +17,24 @@ const led = (g: Pic, x: number, y: number, on: boolean): Pic => (on ? g.d('radio
 
 // ---- Tables: one top, things on it, seen from the front or from the end ----------------------------------------------------------
 type On = readonly [along: number, draw: Draw];
+/** On the same table turned a quarter: where it lies on the top, 26 wide and 30 deep, and how it looks from above. */
+type Lying = readonly [x: number, y: number, draw: Draw, scale?: number, deg?: number];
 /** `along` from 0 to 1. Things stand around 0,0, their foot. */
-const table = (top: Ramp, tone: number, legs: Ramp, on: readonly On[], under?: Draw): [Piece, Piece] => [
-  piece(64, 46, (g) => {
+const table = (top: Ramp, tone: number, legs: Ramp, on: readonly On[], end: readonly Lying[]): [Piece, Piece] => [
+  piece(70, 46, (g) => void g.at(3, 0, 0, 1, (g) => {
     g.over((g) => g.b(4, 30, 4, 13, legs, 3).b(56, 30, 4, 13, legs, 2));
-    if (under) g.at(32, 42, 0, 1, under);
-    else g.over((g) => g.b(8, 36, 48, 2.6, legs, 2));
+    g.over((g) => g.b(8, 36, 48, 2.6, legs, 2));
     g.over((g) => g.b(2, 17, 60, 10, top, tone).b(2, 27, 60, 4, top, tone - 1)).f(6, 21, 17, 1, top, tone - 1).f(30, 24, 22, 1, top, tone - 1).f(40, 19, 13, 1, top, tone + 1);
     for (const [along, paint] of on) g.at(8 + along * 48, 25, 0, 1, paint);
-  }),
-  // Seen along its length: boards that run away from us, darker at the far end, and the ground between the legs.
-  piece(34, 76, (g) => {
-    g.over((g) => g.b(4, 58, 4, 15, legs, 3).b(26, 58, 4, 15, legs, 2)).over((g) => g.b(8, 66, 18, 2.4, legs, 1));
-    g.over((g) => g.b(3, 16, 28, 42, top, tone).b(3, 58, 28, 5, top, tone - 1));
-    for (const x of [10, 17, 24]) g.f(x, 17, 1, 41, top, tone - 1);
-    g.tone(4, 17, 26, 7, -1).f(4, 57, 26, 1, top, tone + 1);
-    on.forEach(([, paint], i) => {
-      const [x, y] = [i % 2 ? 23 : 11, 26 + Math.round((i * 30) / (on.length - 1))];
-      g.tone(x - 4, y - 1, 11, 3, -1).at(x, y, 0, 0.68, paint);
-    });
-  }),
+  })),
+  // The same height, the same edge towards us; the top goes away from us, so it is short, and what lies on it is seen from above.
+  piece(38, 62, (g) => void g.at(3, 0, 0, 1, (g) => {
+    g.f(5, 46, 22, 9, legs, 0).over((g) => g.b(8, 43, 3, 12, legs, 1).b(21, 43, 3, 12, legs, 1));
+    g.over((g) => g.b(2, 43, 4.6, 16, legs, 3).b(25.4, 43, 4.6, 16, legs, 2)).over((g) => g.b(6, 51, 20, 2.6, legs, 2));
+    g.over((g) => g.b(1, 11, 30, 30, top, tone).b(1, 41, 30, 5, top, tone - 1)).f(2, 40, 28, 1, top, tone + 1);
+    for (const [x, y, h] of [[8, 13, 11], [8, 29, 8], [16, 18, 15], [23, 12, 9], [23, 27, 12]] as const) g.f(x, y, 1, h, top, tone - 1);
+    for (const [x, y, paint, scale = 1, deg = 0] of end) g.at(3 + x, 11 + y, deg, scale, paint);
+  })),
 ];
 const turned = (key: string, states: Scenery): Scenery => Object.fromEntries(Object.entries(states).map(([k, v]) => [k.replace(key, `${key}.r`), v]));
 const both = (key: string, [front, end]: [Piece, Piece]): Scenery => ({ [key]: front, [`${key}.r`]: end });
@@ -49,6 +47,35 @@ const dial = (x: number, y: number, r = 2.6): Draw => (g) => void g.e(x, y, r, r
 const jar = (ramp: Ramp): Draw => (g) => void g.over((g) => g.b(-2.5, -6, 5, 6, ramp, 4).b(-1.5, -8, 3, 2, 'wood', 4)).d('bone', 5, [-2, -5], [-2, -4]);
 const scope: Draw = box(15, 13, 'steel', 3, (g) => g.f(-6, -8, 8, 6, 'verdi', 1).c([[-5.5, -5], [-4, -7], [-2, -3], [0, -7], [2, -5]], 1, 'verdi', 5).d('coal', 1, [4, -8], [4, -5]).d('lamp', 4, [5, -3]));
 const paper: Draw = (g) => void g.p([[-5, -3], [4, -4], [6, 0], [-4, 1]], 'bone', 4, 0).f(-2, -2, 5, 1, 'bone', 2);
+
+
+// ---- The same things from above, for a table turned a quarter. They lie along it. ------------------------------------------------
+/** Its top, deep, and a thin front under it. */
+const block = (w: number, deep: number, front: number, ramp: Ramp, tone: number, face?: Draw): Draw => (g) => void (g.f(-w / 2, 1, w + 2, 1, 'coal', 0), g.over((g) => (g.b(-w / 2, -front - deep, w, deep, ramp, tone + 1).b(-w / 2, -front, w, front, ramp, tone), face?.(g))));
+const onTop = {
+  vice: ((g) => void (g.over((g) => g.b(-7, -9, 14, 5, 'steel', 4)), g.over((g) => g.b(-7, -2, 14, 5, 'steel', 4).f(-7, 2, 14, 2, 'steel', 2)), g.f(-5, -4, 10, 2, 'coal', 0), g.over((g) => g.l(0, 4, 0, 9, 2.4, 'steel', 5)), g.over((g) => g.l(-5, 9, 5, 9, 2, 'steel', 4)))) as Draw,
+  hammer: ((g) => void (g.over((g) => g.l(0, -6, 0, 9, 2.6, 'wood', 4)), g.over((g) => g.b(-5.5, -9, 11, 5, 'coal', 4)), g.f(-5, -8, 2, 3, 'steel', 5))) as Draw,
+  knife: ((g) => void (g.over((g) => g.p([[-1.6, 2], [1.6, 2], [1.6, -6], [0, -9], [-1.6, -6]], 'steel', 4)), g.over((g) => g.b(-1.8, 2, 3.6, 6, 'rust', 3)))) as Draw,
+  tin: (ramp: Ramp): Draw => (g) => void (g.over((g) => g.e(0, 0, 4, 3.4, ramp, 3, 5).b(-4, 0, 8, 4, ramp, 3)), g.e(0, 0, 2.8, 2, 'coal', 0, 1)),
+  lamp: ((g) => void (g.p([[-9, 1], [1, -2], [3, 6], [-3, 9], [-9, 7]], 'lamp', 5, 0), g.over((g) => g.e(5, -3, 3, 2.4, 'coal', 2, 4)), g.over((g) => g.c([[5, -4], [4, -8], [-1, -4]], 1.6, 'coal', 4)), g.over((g) => g.e(-2, -1, 5, 4, 'verdi', 2, 4)), g.d('verdi', 5, [-4, -3], [-3, -4]))) as Draw,
+  sewing: ((g) => void (g.over((g) => g.b(-7, -13, 13, 22, 'wood', 4)), g.over((g) => g.b(-4, -11, 7, 17, 'coal', 3)), g.f(-3, -10, 1, 14, 'coal', 5).d('lamp', 4, [0, -6], [0, -4], [0, -2], [1, -5], [1, -3]), g.over((g) => g.b(-5, -13, 9, 5, 'coal', 4)), g.f(-1, -8, 1, 3, 'steel', 5), g.over((g) => g.e(0, 7, 5, 3, 'steel', 3, 5)), g.e(0, 7, 1.6, 1, 'coal', 1, 1))) as Draw,
+  cloth: ((g) => void (g.over((g) => g.p([[-5, -7], [7, -8], [8, 2], [7, 13], [1, 15], [-4, 9]], 'woad', 4)), g.l(0, -5, -1, 9, 1, 'woad', 2).l(4, -6, 4, 11, 1, 'woad', 3))) as Draw,
+  reels: ((g) => void (g.over((g) => g.e(0, 0, 3.4, 3, 'rust', 2, 5)).d('coal', 0, [0, 0], [-1, 0]), g.over((g) => g.e(6, 3, 3, 2.6, 'lamp', 2, 5)).d('coal', 0, [6, 3], [5, 3]))) as Draw,
+  scope: block(17, 11, 9, 'steel', 3, (g) => g.f(-6, -17, 11, 1, 'steel', 2).f(-6, -14, 11, 1, 'steel', 2).f(-7, -8, 9, 6, 'verdi', 1).c([[-6.5, -5], [-5, -7], [-3, -3], [-1, -7], [1, -5]], 1, 'verdi', 5).d('coal', 1, [4, -7], [4, -4]).d('lamp', 4, [6, -7])),
+  board: ((g) => void (g.over((g) => g.b(-5, -7, 10, 13, 'pine', 4)), g.f(-3, -3, 4, 4, 'coal', 2).d('lamp', 4, [-4, -6], [-2, -6], [0, -6], [3, -6], [3, -2], [3, 1]).d('steel', 5, [-4, 3], [-2, 3], [0, 3], [2, 3]))) as Draw,
+  lens: ((g) => void (g.over((g) => g.c([[8, 8], [7, 1], [1, 0]], 1.8, 'steel', 4)), g.over((g) => g.e(8, 8, 3, 2.2, 'coal', 2, 4)), g.over((g) => g.e(-1, 0, 5.4, 4.6, 'steel', 4, 5)), g.e(-1, 0, 3.8, 3.2, 'woad', 3, 5))) as Draw,
+  press: ((g) => void (g.over((g) => g.b(-7, -6, 13, 11, 'rust', 3).f(-7, 3, 13, 2, 'rust', 1)), g.over((g) => g.e(0, -2, 4.6, 3.8, 'rust', 3, 5)), g.e(0, -2, 1.8, 1.4, 'coal', 0, 1), g.over((g) => g.l(4, -2, 11, 9, 2.4, 'steel', 4)), g.over((g) => g.e(11, 10, 2.4, 2.4, 'coal', 2, 4)))) as Draw,
+  rounds: ((g) => void (g.over((g) => g.b(-6, -7, 12, 13, 'wood', 4).f(-6, 5, 12, 2, 'wood', 2)), [-5, -1, 3].forEach((y) => [-4, 0, 4].forEach((x) => g.e(x - 0.1, y + 0.4, 1.9, 1.7, 'lamp', 2, 5))))) as Draw,
+  ammo: block(13, 9, 4, 'leaf', 3, (g) => g.f(-2, -10, 4, 4, 'leaf', 2).f(-4, -3, 8, 1, 'bone', 4)),
+  scale: ((g) => void (g.over((g) => g.b(-5, -4, 10, 10, 'steel', 3).f(-5, 4, 10, 2, 'steel', 1)), g.over((g) => g.e(0, -2, 5, 3.8, 'steel', 4, 5)), g.e(0, -2, 2.6, 1.8, 'coal', 2, 3).f(-3, 4, 5, 1, 'bone', 5))) as Draw,
+  receiver: block(19, 11, 9, 'coal', 3, (g) => (g.f(-6, -17, 12, 1, 'coal', 2).f(-6, -14, 12, 1, 'coal', 2), dial(-5, -4.6, 3.4)(g), g.f(1, -7, 6, 3, 'lamp', 4).d('steel', 5, [2, -2], [5, -2]))),
+  coils: ((g) => void (g.over((g) => g.b(-5, -7, 10, 13, 'wood', 4)), [-5, 0].forEach((y) => g.over((g) => g.l(-3, y, 3, y, 4, 'rust', 4)).f(-2, y - 2, 1, 4, 'rust', 2).f(0, y - 2, 1, 4, 'rust', 2).f(2, y - 2, 1, 4, 'rust', 2)))) as Draw,
+  sheet: ((g) => void (g.p([[-4, -6], [4, -5], [4, 6], [-5, 5]], 'bone', 4, 0), g.f(-2, -3, 4, 1, 'bone', 2).f(-2, -1, 5, 1, 'bone', 2).f(-3, 1, 4, 1, 'bone', 2), g.over((g) => g.l(4, -2, 1, 5, 1.4, 'lamp', 4)))) as Draw,
+  microphone: ((g) => void (g.over((g) => g.e(0, 3, 4.4, 3.4, 'coal', 2, 4)), g.over((g) => g.l(0, 3, 0, -3, 2, 'coal', 4)), g.over((g) => g.b(-3, -9, 6, 7, 'steel', 4)), g.f(-2, -7, 4, 1, 'steel', 2).f(-2, -5, 4, 1, 'steel', 2))) as Draw,
+  transceiver: block(21, 8, 11, 'verdi', 2, (g) => (g.f(-7, -17, 14, 1, 'verdi', 1).f(-7, -14, 14, 1, 'verdi', 1), dial(-5, -5.4, 4)(g), g.f(1, -9, 7, 3, 'lamp', 4).e(4, -3, 1.9, 1.9, 'bone', 4, 5), led(g, 7, -3, true))),
+  amplifier: block(12, 8, 7, 'coal', 3, (g) => void (g.b(-4.5, -14, 9, 6, 'coal', 1), g.e(-2, -11, 2, 2.2, 'lamp', 4, 5), g.e(3, -11, 2, 2.2, 'lamp', 4, 5), g.f(-4, -5, 8, 1, 'coal', 1))),
+  headphones: ((g) => void (g.over((g) => g.o(0, 0, 5, 6, 1.8, 'coal', 4, 170, 370)), g.over((g) => g.b(-7.4, 0, 5, 6, 'rust', 4)), g.over((g) => g.b(2.6, 0, 5, 6, 'rust', 3)))) as Draw,
+};
 
 // ---- Workshops -----------------------------------------------------------------------------------------------------------------------
 const lit = (key: string, w: number, h: number, paint: (g: Pic, on: boolean, i: number) => void, frames = 1, shadow?: Piece['shadow'], vent?: Point): Scenery => ({
@@ -90,15 +117,13 @@ const stove = (g: Pic, on: boolean): void => {
   g.over((g) => g.b(12, 31, 13, 9, 'coal', 2)).f(14, 34, 9, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
   g.over((g) => g.b(30, 31, 18, 11, 'coal', 3)).f(35, 33, 8, 1, 'lamp', 4);
 };
-/** The same along its length: the hob seen from above, its fire door on our side, the pipe at the far end. */
+/** The same along its length: the hob is short, seen from above, its fire door on our side, the pipe at the far end. */
 const stoveAlong = (g: Pic, on: boolean): void => {
-  g.over((g) => g.b(3, 24, 28, 34, 'coal', 4).b(3, 58, 28, 16, 'coal', 2)).tone(4, 25, 26, 7, -1).f(3, 58, 28, 1, 'lamp', 3);
-  g.f(4, 41, 26, 1, 'coal', 2);
-  g.e(11, 33, 5.4, 4, 'coal', 2, 2).e(11, 33, 3.4, 2.4, 'coal', 3, 3).e(22, 50, 6, 4.4, 'coal', 2, 2).e(22, 50, 4, 2.8, 'coal', 3, 3);
-  g.over((g) => g.e(24, 31, 4.4, 2.4, 'coal', 2, 3)).over((g) => g.l(24, 31, 24, 12, 5, 'coal', 3)).f(22, 16, 4, 1, 'coal', 1);
-  g.tone(6, 50, 13, 3, -1);
-  pot(g, 11, 43);
-  g.over((g) => g.b(7, 62, 20, 9, 'coal', 3)).f(10, 65, 14, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
+  g.over((g) => g.b(3, 18, 28, 24, 'coal', 4).b(3, 42, 28, 18, 'coal', 3)).f(3, 42, 28, 1, 'lamp', 3).f(4, 29, 26, 1, 'coal', 3);
+  g.o(11, 24, 4.6, 2.8, 1, 'coal', 2).o(22, 36, 5.4, 3.2, 1, 'coal', 2).e(22, 36, 3.4, 1.8, 'coal', 2, 3).o(11, 36, 5.4, 3.2, 1, 'coal', 2);
+  g.over((g) => g.e(24, 23, 4.4, 2.4, 'coal', 2, 3)).over((g) => g.l(24, 23, 24, 3, 5, 'coal', 3)).f(22, 7, 4, 1, 'coal', 1);
+  pot(g, 11, 28);
+  g.over((g) => g.b(7, 46, 20, 10, 'coal', 2)).f(10, 50, 14, 3, on ? 'lamp' : 'coal', on ? 4 : 0).f(14, 47, 6, 1, 'lamp', 4);
 };
 const still = (g: Pic, on: boolean): void => {
   g.over((g) => g.b(5, 34, 16, 8, 'stone', 3)).f(8, 37, 10, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
@@ -126,30 +151,30 @@ const rack = (turned: boolean): Piece => {
 };
 const SHOPS: Scenery = {
   'forgotten-crate': piece(32, 32, (g) => void (g.at(0, 0, 0, 1, crateOf('wood', 2)), g.p([[17, 8], [24, 7], [21, 12], [18, 14]], 'coal', 0, 0), g.p([[4, 24], [8, 20], [11, 29], [4, 29]], 'pine', 3, 0).d('pine', 5, [6, 23], [8, 26]))),
-  ...lit('campfire', 32, 36, campfire, 3, [17, 31, 15, 4], [16, 7]),
-  ...both('workbench', table('wood', 4, 'wood', [[0.06, vice], [0.42, lying('iron-hammer', 70)], [0.75, lying('iron-knife', 110)], [0.96, jar('rust')]])),
+  ...lit('campfire', 36, 36, (g, on, i) => void g.at(2, 0, 0, 1, (g) => campfire(g, on, i)), 3, [19, 31, 15, 4], [18, 7]),
+  ...both('workbench', table('wood', 4, 'wood', [[0.06, vice], [0.42, lying('iron-hammer', 70)], [0.75, lying('iron-knife', 110)], [0.96, jar('rust')]], [[12, 8, onTop.hammer, 0.95, 62], [22, 15, onTop.knife, 0.9, 24], [5, 15, onTop.tin('rust'), 0.9], [14, 24, onTop.vice, 0.85]])),
   ...lit('kiln', 64, 66, kiln, 1, undefined, [32, 5]),
   'tanning-rack': rack(false),
   'tanning-rack.r': rack(true),
-  ...both('sewing-table', table('wood', 3, 'wood', [[0.1, (g) => void (g.over((g) => g.p([[-5, 0], [-5, -3], [2, -3], [2, -12], [-7, -12], [-7, -15], [6, -15], [6, 0]], 'coal', 3)), g.e(7, -8, 2.6, 3.4, 'steel', 3, 5), g.l(-6, -12, -6, -4, 1, 'steel', 5))], [0.48, (g) => void g.over((g) => g.p([[-9, -5], [6, -6], [9, 2], [6, 10], [-6, 9]], 'woad', 4)).l(-4, -3, -3, 7, 1, 'woad', 2).l(2, -4, 4, 8, 1, 'woad', 2)], [0.78, (g) => void g.over((g) => g.e(0, -2, 3, 3, 'rust', 2, 5)).over((g) => g.e(6, 0, 2.6, 2.6, 'lamp', 2, 5))], [0.98, lampOn]])),
+  ...both('sewing-table', table('wood', 3, 'wood', [[0.1, (g) => void (g.over((g) => g.p([[-5, 0], [-5, -3], [2, -3], [2, -12], [-7, -12], [-7, -15], [6, -15], [6, 0]], 'coal', 3)), g.e(7, -8, 2.6, 3.4, 'steel', 3, 5), g.l(-6, -12, -6, -4, 1, 'steel', 5))], [0.48, (g) => void g.over((g) => g.p([[-9, -5], [6, -6], [9, 2], [6, 10], [-6, 9]], 'woad', 4)).l(-4, -3, -3, 7, 1, 'woad', 2).l(2, -4, 4, 8, 1, 'woad', 2)], [0.78, (g) => void g.over((g) => g.e(0, -2, 3, 3, 'rust', 2, 5)).over((g) => g.e(6, 0, 2.6, 2.6, 'lamp', 2, 5))], [0.98, lampOn]], [[9, 12, onTop.sewing], [20, 13, onTop.cloth], [6, 26, onTop.reels]])),
   ...lit('forge', 64, 66, forge, 1, undefined, [24, 2]),
   ...lit('kitchen-stove', 64, 50, stove, 1, undefined, [47, 2]),
-  ...turned('kitchen-stove', lit('kitchen-stove', 34, 78, stoveAlong, 1, undefined, [24, 12])),
+  ...turned('kitchen-stove', lit('kitchen-stove', 34, 64, stoveAlong, 1, undefined, [24, 3])),
   ...lit('still', 34, 46, still),
-  ...both('electronics-bench', table('verdi', 2, 'steel', [[0.1, scope], [0.4, (g) => void (g.over((g) => g.p([[-7, -4], [6, -5], [8, 1], [-6, 2]], 'pine', 4)).d('lamp', 4, [-3, -3], [0, -2], [3, -3]).f(-1, -1, 4, 1, 'coal', 1))], [0.66, (g) => void (g.over((g) => g.c([[2, 1], [3, -9], [-3, -13]], 1.4, 'steel', 4)), g.over((g) => g.o(-6, -12, 4, 4, 1.6, 'steel', 4)).e(-6, -12, 3, 3, 'woad', 3, 5))], [0.96, lampOn]])),
+  ...both('electronics-bench', table('verdi', 2, 'steel', [[0.1, scope], [0.4, (g) => void (g.over((g) => g.p([[-7, -4], [6, -5], [8, 1], [-6, 2]], 'pine', 4)).d('lamp', 4, [-3, -3], [0, -2], [3, -3]).f(-1, -1, 4, 1, 'coal', 1))], [0.66, (g) => void (g.over((g) => g.c([[2, 1], [3, -9], [-3, -13]], 1.4, 'steel', 4)), g.over((g) => g.o(-6, -12, 4, 4, 1.6, 'steel', 4)).e(-6, -12, 3, 3, 'woad', 3, 5))], [0.96, lampOn]], [[8, 13, onTop.scope, 0.9], [21, 7, onTop.lens, 0.8], [7, 22, onTop.board], [20, 21, onTop.lamp, 0.9]])),
   'machine-shop': piece(64, 64, machineShop),
-  ...both('loading-bench', table('leaf', 2, 'steel', [[0.08, (g) => void (g.over((g) => g.l(0, 0, 0, -14, 4, 'rust', 3)), g.over((g) => g.b(-5, -16, 10, 4, 'rust', 4)), g.over((g) => g.l(4, -13, 10, -4, 2, 'steel', 4)))], [0.36, (g) => void [-4, 0, 4].forEach((x) => g.over((g) => g.b(x - 1.5, -6, 3, 6, 'lamp', 4).p([[x - 1.5, -6], [x, -9], [x + 1.5, -6]], 'rust', 4)))], [0.64, box(12, 8, 'leaf', 3, (g) => g.f(-4, -4, 8, 1, 'bone', 4))], [0.94, (g) => void (g.over((g) => g.b(-5, -3, 10, 3, 'steel', 3)), g.over((g) => g.e(0, -5, 6, 2.4, 'steel', 4, 5)), g.e(0, -6, 2, 1.4, 'coal', 2, 3))]])),
-  ...both('radio-bench', table('wood', 3, 'steel', [[0.1, box(17, 14, 'coal', 3, (g) => (dial(-4, -6, 3.4)(g), g.f(2, -9, 5, 3, 'lamp', 4).d('steel', 5, [3, -3], [6, -3])))], [0.44, (g) => void (g.over((g) => g.b(-6, -4, 12, 4, 'steel', 3)), [-5, -2, 1, 4].forEach((x) => g.b(x, -9, 1.6, 6, 'steel', 5)))], [0.7, paper], [0.95, (g) => void (g.over((g) => g.p([[-5, 1], [-4, -2], [4, -2], [5, 1]], 'coal', 3)), g.over((g) => g.l(0, -2, 1, -9, 1.6, 'coal', 4)).over((g) => g.b(-1.5, -14, 5, 6, 'steel', 4)))]])),
+  ...both('loading-bench', table('leaf', 2, 'steel', [[0.08, (g) => void (g.over((g) => g.l(0, 0, 0, -14, 4, 'rust', 3)), g.over((g) => g.b(-5, -16, 10, 4, 'rust', 4)), g.over((g) => g.l(4, -13, 10, -4, 2, 'steel', 4)))], [0.36, (g) => void [-4, 0, 4].forEach((x) => g.over((g) => g.b(x - 1.5, -6, 3, 6, 'lamp', 4).p([[x - 1.5, -6], [x, -9], [x + 1.5, -6]], 'rust', 4)))], [0.64, box(12, 8, 'leaf', 3, (g) => g.f(-4, -4, 8, 1, 'bone', 4))], [0.94, (g) => void (g.over((g) => g.b(-5, -3, 10, 3, 'steel', 3)), g.over((g) => g.e(0, -5, 6, 2.4, 'steel', 4, 5)), g.e(0, -6, 2, 1.4, 'coal', 2, 3))]], [[8, 5, onTop.press], [20, 24, onTop.rounds], [7, 28, onTop.ammo], [21, 8, onTop.scale]])),
+  ...both('radio-bench', table('wood', 3, 'steel', [[0.1, box(17, 14, 'coal', 3, (g) => (dial(-4, -6, 3.4)(g), g.f(2, -9, 5, 3, 'lamp', 4).d('steel', 5, [3, -3], [6, -3])))], [0.44, (g) => void (g.over((g) => g.b(-6, -4, 12, 4, 'steel', 3)), [-5, -2, 1, 4].forEach((x) => g.b(x, -9, 1.6, 6, 'steel', 5)))], [0.7, paper], [0.95, (g) => void (g.over((g) => g.p([[-5, 1], [-4, -2], [4, -2], [5, 1]], 'coal', 3)), g.over((g) => g.l(0, -2, 1, -9, 1.6, 'coal', 4)).over((g) => g.b(-1.5, -14, 5, 6, 'steel', 4)))]], [[10, 15, onTop.receiver], [22, 23, onTop.coils], [6, 24, onTop.sheet], [14, 25, onTop.microphone]])),
   ...both('clean-hood', [
     piece(64, 56, (g) => void (g.over((g) => g.b(4, 36, 56, 17, 'steel', 4)).f(31.5, 38, 1, 14, 'steel', 2).f(26, 42, 3, 1, 'steel', 2).f(35, 42, 3, 1, 'steel', 2), g.over((g) => g.b(3, 4, 58, 10, 'bone', 4)), g.f(7, 8, 12, 2, 'woad', 3).d('leaf', 4, [52, 8], [54, 8]), g.over((g) => g.b(4, 14, 56, 22, 'steel', 3)), g.f(7, 16, 50, 17, 'woad', 1), g.p([[7, 16], [26, 16], [14, 33], [7, 33]], 'woad', 4, 0).p([[32, 16], [37, 16], [25, 33], [20, 33]], 'woad', 3, 0), g.f(7, 15, 50, 1, 'lamp', 5), g.at(30, 32, 0, 1, jar('verdi')), g.at(42, 32, 0, 1, jar('plum')), g.at(50, 33, 0, 1, paper), g.over((g) => g.b(3, 33, 58, 4, 'bone', 4)))),
-    piece(34, 78, (g) => {
-      g.over((g) => g.b(3, 58, 28, 17, 'steel', 3)).f(8, 63, 18, 1, 'steel', 1).f(8, 68, 18, 1, 'steel', 1);
-      // Its roof from above, the fan at the far end, and the glass all along its right side.
-      g.over((g) => g.b(3, 6, 28, 42, 'bone', 4).b(3, 48, 28, 10, 'bone', 3)).tone(4, 7, 26, 8, -1);
-      g.f(24, 7, 6, 41, 'woad', 2).p([[25, 18], [30, 12], [30, 18], [25, 26]], 'woad', 4, 0).p([[25, 32], [30, 26], [30, 29], [25, 36]], 'woad', 4, 0).f(23, 7, 1, 41, 'lamp', 5);
-      g.over((g) => g.e(13, 16, 7, 5, 'bone', 2, 3)).e(13, 16, 5, 3.4, 'coal', 1, 2).l(8, 16, 18, 16, 1, 'bone', 3).l(13, 12, 13, 20, 1, 'bone', 3);
-      g.f(7, 28, 12, 1, 'bone', 2).f(7, 38, 12, 1, 'bone', 2).f(7, 51, 9, 3, 'woad', 3).d('leaf', 4, [24, 52], [26, 52]);
-    }),
+    // From its end: the cupboard, the glass box on it with what is inside, and its roof, short, with the fan that draws.
+    piece(38, 66, (g) => void g.at(3, 0, 0, 1, (g) => {
+      g.over((g) => g.b(2, 46, 28, 17, 'steel', 3)).f(7, 50, 18, 1, 'steel', 4).f(7, 51, 18, 8, 'steel', 2).f(14, 53, 4, 1, 'steel', 5);
+      g.over((g) => g.b(3, 25, 26, 18, 'steel', 3)).f(5, 27, 22, 16, 'woad', 1).p([[5, 27], [14, 27], [7, 42], [5, 42]], 'woad', 4, 0).p([[18, 27], [21, 27], [14, 42], [11, 42]], 'woad', 3, 0).f(5, 26, 22, 1, 'lamp', 5);
+      g.at(12, 42, 0, 1, jar('verdi')).at(20, 42, 0, 1, jar('plum')).over((g) => g.b(1, 42, 30, 4, 'bone', 4));
+      g.over((g) => g.b(1, 3, 30, 16, 'bone', 4).b(1, 19, 30, 7, 'bone', 3)).f(5, 22, 9, 2, 'woad', 3).d('leaf', 4, [24, 22], [26, 22]);
+      g.over((g) => g.e(16, 11, 8, 5, 'bone', 2, 3)).e(16, 11, 6, 3.6, 'coal', 1, 2).l(10, 11, 22, 11, 1, 'bone', 3).l(16, 7, 16, 15, 1, 'bone', 3);
+    })),
   ]),
 };
 function crateOf(ramp: Ramp, tone: number): Draw {
@@ -273,7 +298,7 @@ const REST: Scenery = {
   ...both('sprung-bed', bed('steel', 'bone', 'woad')),
   ...lit('torch-stand', 24, 48, (g, on, i) => { if (on) fire(g, 12, 15, 1.1, i); g.over((g) => g.l(12, 44, 12, 19, 3, 'wood', 3)).over((g) => g.b(8, 15, 8, 5, 'coal', 4)).over((g) => g.l(12, 37, 6, 45, 2, 'wood', 3).l(12, 37, 18, 45, 2, 'wood', 2)); if (on) fire(g, 12, 14, 0.8, i); }, 3),
   ...lit('street-lantern', 26, 62, (g, on) => { g.over((g) => g.l(13, 58, 13, 20, 3, 'coal', 4)).over((g) => g.b(8, 55, 10, 5, 'coal', 3)).over((g) => g.p([[6, 20], [8, 8], [18, 8], [20, 20]], on ? 'lamp' : 'woad', on ? 4 : 2)); if (on) fire(g, 13, 18, 0.7); g.f(13, 9, 1, 11, 'coal', 3).over((g) => g.p([[5, 8], [13, 2], [21, 8]], 'coal', 4)).over((g) => g.b(6, 19, 14, 3, 'coal', 3)); }),
-  ...lit('work-light', 32, 54, (g, on) => void (g.over((g) => g.l(16, 24, 16, 50, 2.6, 'lamp', 3).l(16, 36, 7, 51, 2, 'lamp', 3).l(16, 36, 25, 51, 2, 'lamp', 2)), g.over((g) => g.b(5, 5, 22, 17, 'coal', 3)), g.b(7, 7, 18, 13, on ? 'lamp' : 'steel', on ? 5 : 2).f(7, 13, 18, 1, on ? 'lamp' : 'steel', on ? 3 : 1).f(15.5, 7, 1, 13, on ? 'lamp' : 'steel', on ? 3 : 1), g.over((g) => g.o(16, 4, 4, 3, 1.6, 'coal', 4, 180, 360)))),
+  ...lit('work-light', 32, 54, (g, on) => void (g.over((g) => g.l(16, 24, 16, 50, 2.6, 'lamp', 3).l(16, 36, 7, 51, 2, 'lamp', 3).l(16, 36, 25, 51, 2, 'lamp', 2)), g.over((g) => g.b(5, 5, 22, 17, 'coal', 3)), g.b(7, 7, 18, 13, on ? 'lamp' : 'steel', on ? 5 : 2).f(7, 13, 18, 1, on ? 'lamp' : 'steel', on ? 3 : 1).f(15.5, 7, 1, 13, on ? 'lamp' : 'steel', on ? 3 : 1), g.over((g) => g.o(16, 5, 4, 3, 1.6, 'coal', 4, 180, 360)))),
   ...lit('wood-heater', 32, 50, (g, on) => void (g.over((g) => g.l(21, 18, 21, 2, 5, 'coal', 3)), g.over((g) => g.b(6, 42, 3, 5, 'coal', 3).b(23, 42, 3, 5, 'coal', 2)), g.over((g) => g.b(4, 16, 24, 5, 'coal', 4).b(4, 21, 24, 22, 'coal', 3)), g.over((g) => g.b(8, 25, 15, 13, 'coal', 2)), on ? (g.f(10, 27, 11, 9, 'lamp', 2), fire(g, 15, 35, 0.7)) : g.f(10, 27, 11, 9, 'coal', 0), g.d('lamp', 4, [25, 30], [25, 31])), 1, undefined, [21, 2]),
   ...lit('electric-heater', 32, 32, (g, on) => void (g.over((g) => g.b(4, 7, 24, 20, 'bone', 3)), [10, 14, 18, 22].forEach((y) => g.f(7, y, 18, 2, on ? 'lamp' : 'coal', on ? 4 : 2)), g.f(7, 7, 18, 1, 'bone', 5), g.over((g) => g.b(6, 27, 4, 3, 'coal', 3).b(22, 27, 4, 3, 'coal', 3)), g.c([[27, 24], [30, 27], [31, 31]], 1, 'coal', 4))),
 };
@@ -322,7 +347,7 @@ const POWER: Scenery = {
     piece(96, 78, (g) => { for (const [x, y] of [[3, 4], [50, 4], [3, 38], [50, 38]] as const) void (g.over((g) => g.l(x + 8, y + 22, x + 8, y + 35, 2.4, 'steel', 3).l(x + 35, y + 22, x + 35, y + 35, 2.4, 'steel', 3)), cells(g, x, y, 43, 25, 4, 2)); g.over((g) => g.b(42, 58, 12, 14, 'bone', 3)).f(44, 61, 8, 3, 'verdi', 4).d('leaf', 5, [46, 67]); }),
     piece(66, 110, (g) => { for (const [x, y] of [[3, 4], [34, 4], [3, 55], [34, 55]] as const) void (g.over((g) => g.l(x + 7, y + 38, x + 7, y + 52, 2.4, 'steel', 3).l(x + 21, y + 38, x + 21, y + 52, 2.4, 'steel', 3)), cells(g, x, y, 28, 42, 2, 4)); g.over((g) => g.b(27, 92, 12, 14, 'bone', 3)).f(29, 95, 8, 3, 'verdi', 4).d('leaf', 5, [31, 101]); }),
   ]),
-  ...lit('wind-mast', 48, 92, (g, on, i) => windMast(g, on ? i * 40 : 15), 3, [26, 88, 12, 3]),
+  ...lit('wind-mast', 56, 92, (g, on, i) => void g.at(4, 0, 0, 1, (g) => windMast(g, on ? i * 40 : 15)), 3, [30, 88, 12, 3]),
   ...lit('wood-gas-generator', 64, 66, (g, on) => {
     g.over((g) => g.l(17, 12, 17, 54, 20, 'rust', 3)).over((g) => g.e(17, 12, 11, 4, 'rust', 4, 5)).over((g) => g.b(13, 5, 8, 5, 'coal', 3)).f(8, 24, 19, 1, 'rust', 1).f(8, 40, 19, 1, 'rust', 1);
     g.over((g) => g.b(11, 43, 12, 10, 'coal', 2)).f(13, 46, 8, 4, on ? 'lamp' : 'coal', on ? 4 : 0);
@@ -330,27 +355,30 @@ const POWER: Scenery = {
     g.over((g) => g.b(5, 54, 24, 7, 'stone', 3)).d(on ? 'leaf' : 'coal', 4, [37, 41], [38, 41]);
   }, 1, undefined, [52, 12]),
   ...lit('engine-generator', 64, 44, (g, on) => void (g.over((g) => g.b(5, 37, 54, 4, 'coal', 3)), g.over((g) => g.b(5, 14, 28, 24, 'lamp', 3)), [18, 21, 24, 27].forEach((y) => g.f(9, y, 16, 1, 'lamp', 1)), g.over((g) => g.b(33, 18, 15, 20, 'coal', 3)), [21, 24, 27, 30].forEach((y) => g.f(34, y, 13, 1, 'steel', 4)), g.over((g) => g.l(48, 28, 59, 28, 15, 'steel', 3)), g.over((g) => g.c([[39, 18], [39, 8], [47, 5]], 3.4, 'rust', 3)), g.over((g) => g.b(8, 8, 15, 7, 'rust', 4)), g.b(26, 30, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [28, 32])), 1, undefined, [48, 4]),
-  // Along its length: on one frame, the hood on our side, then the engine and the alternator, lower and narrower.
-  ...turned('engine-generator', lit('engine-generator', 34, 74, (g, on) => {
-    g.over((g) => g.b(3, 10, 4, 58, 'coal', 4).b(27, 10, 4, 58, 'coal', 3).b(3, 66, 28, 5, 'coal', 3)).f(7, 18, 20, 48, 'coal', 1);
-    g.over((g) => g.l(17, 11, 17, 24, 15, 'steel', 3).e(17, 11, 7.5, 3, 'steel', 3, 4)).f(10, 15, 14, 1, 'steel', 1).f(10, 19, 14, 1, 'steel', 1);
-    g.over((g) => g.b(9, 23, 16, 12, 'coal', 3)).f(11, 26, 12, 1, 'steel', 4).f(11, 29, 12, 1, 'steel', 4);
-    g.over((g) => g.b(5, 33, 24, 17, 'lamp', 4).b(5, 50, 24, 17, 'lamp', 3)).tone(6, 34, 22, 4, -1);
-    g.over((g) => g.e(12, 43, 4, 2.8, 'rust', 3, 5));
-    for (const y of [54, 57, 60]) g.f(8, y, 11, 1, 'lamp', 1);
-    g.over((g) => g.l(24, 41, 24, 28, 3.4, 'rust', 3).e(24, 28, 2, 1.4, 'rust', 1, 2));
-    g.b(21, 57, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [23, 59]);
-  }, 1, undefined, [24, 27])),
+  // Along its length: the hood on our side, and behind it, lower, the engine and the alternator: one sees the top of them.
+  ...turned('engine-generator', lit('engine-generator', 34, 60, (g, on) => {
+    g.over((g) => g.b(5, 8, 24, 20, 'coal', 2)).over((g) => g.e(17, 13, 8, 6, 'steel', 2, 5)).f(11, 12, 12, 1, 'steel', 2).e(17, 11, 2.4, 1.6, 'coal', 1, 2);
+    g.over((g) => g.b(7, 18, 20, 10, 'coal', 4)).f(9, 20, 16, 1, 'steel', 4).f(9, 23, 16, 1, 'steel', 4);
+    g.over((g) => g.b(3, 52, 28, 5, 'coal', 3)).over((g) => g.b(3, 26, 28, 12, 'lamp', 4).b(3, 38, 28, 16, 'lamp', 3)).f(4, 37, 26, 1, 'lamp', 5);
+    g.over((g) => g.b(7, 29, 11, 6, 'rust', 4));
+    for (const y of [42, 45, 48]) g.f(7, y, 12, 1, 'lamp', 1);
+    g.b(23, 44, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [25, 46]);
+    g.over((g) => g.e(24, 32, 4, 2.6, 'coal', 2, 3)).over((g) => g.l(24, 32, 24, 21, 3.4, 'rust', 3).e(24, 21, 2, 1.4, 'rust', 1, 2));
+  }, 1, undefined, [24, 20])),
   ...both('lead-bank', [
     piece(64, 42, (g) => { g.over((g) => g.b(3, 23, 58, 3, 'wood', 4).b(3, 26, 58, 2, 'wood', 2)).over((g) => g.b(4, 26, 3, 13, 'wood', 3).b(57, 26, 3, 13, 'wood', 2)); for (const x of [5, 23, 41]) battery(g, x, 22, 'coal'); g.over((g) => g.b(3, 36, 58, 3, 'wood', 3)); for (const x of [5, 23, 41]) battery(g, x, 7, x === 23 ? 'pine' : 'coal'); g.c([[18, 6], [22, 3], [26, 6]], 1, 'rust', 4).c([[36, 6], [40, 3], [44, 6]], 1, 'rust', 4); }),
-    piece(34, 72, (g) => {
-      g.over((g) => g.b(4, 60, 3, 9, 'wood', 2).b(27, 60, 3, 9, 'wood', 1)).over((g) => g.b(2, 6, 30, 52, 'wood', 4).f(4, 8, 26, 48, 'wood', 3).b(2, 58, 30, 5, 'wood', 3)).f(4, 8, 26, 1, 'wood', 1);
-      for (let j = 0; j < 3; j++) for (const x of [5, 18]) {
-        const [y, ramp] = [10 + j * 16, j === 1 && x === 18 ? 'pine' : 'coal'] as const;
-        g.over((g) => g.b(x, y, 11, 8, ramp, 4).b(x, y + 8, 11, 5, ramp, 2)).d('steel', 5, [x + 2, y + 2], [x + 3, y + 2]).d('rust', 4, [x + 7, y + 2], [x + 8, y + 2]).f(x + 2, y + 10, 7, 1, 'bone', 4);
+    // In a low tray, two by two: one sees their tops, and the front of the nearest.
+    piece(38, 54, (g) => void g.at(3, 0, 0, 1, (g) => {
+      g.f(3, 9, 26, 36, 'coal', 0);
+      for (let j = 0; j < 3; j++) for (const x of [3, 17]) {
+        const [y, ramp] = [5 + j * 11, j === 1 && x === 17 ? 'pine' : 'coal'] as const;
+        g.over((g) => g.b(x, y, 12, 9, ramp, 4).b(x, y + 9, 12, j === 2 ? 10 : 2, ramp, 2)).f(x + 2, y + 5, 8, 1, ramp, 2).d(ramp, 5, [x + 3, y + 6], [x + 6, y + 6], [x + 9, y + 6]);
+        g.over((g) => g.b(x + 1, y, 3, 3, 'steel', 5)).over((g) => g.b(x + 8, y, 3, 3, 'rust', 4));
+        if (j === 2) g.f(x + 2, y + 12, 8, 3, 'bone', 4);
       }
-      g.c([[13, 11], [17, 9], [20, 11]], 1, 'rust', 4).c([[13, 27], [17, 25], [20, 27]], 1, 'rust', 4).c([[13, 43], [17, 41], [20, 43]], 1, 'rust', 4);
-    }),
+      for (const y of [6, 17, 28]) g.c([[12, y], [16, y - 2], [19, y]], 1.2, 'rust', 4);
+      g.over((g) => g.b(0, 44, 32, 6, 'wood', 4)).f(1, 48, 30, 1, 'wood', 2);
+    })),
   ]),
   'lithium-bank': piece(32, 48, (g) => void cabinet(g, 4, 3, 24, 42, 'bone', 4, (g) => ([10, 18, 26].forEach((y) => g.b(6, y, 20, 7, 'verdi', 3).f(8, y + 3, 7, 1, 'verdi', 5)), g.b(6, 35, 20, 7, 'coal', 2).f(8, 37, 9, 3, 'leaf', 4).d('leaf', 5, [20, 38], [22, 38])))),
 };
@@ -368,7 +396,7 @@ const RADIO: Scenery = {
   ...lit('repeater', 34, 80, (g, on) => { g.over((g) => g.l(17, 77, 17, 14, 3.4, 'steel', 4)); whip(g, 17, 1, 14); g.over((g) => g.at(13, 27, -12, 1, (g) => g.b(-10, -6, 16, 11, 'woad', 2).f(-9, -1, 14, 1, 'steel', 4).f(-2.5, -5, 1, 9, 'steel', 4))); g.over((g) => g.b(10, 42, 15, 18, 'verdi', 4)).b(12, 45, 11, 9, 'verdi', 3); led(g, 13, 56, on); g.f(18, 47, 3, 1, 'verdi', 5).over((g) => g.b(11, 73, 13, 5, 'stone', 3)); }, 1, [19, 77, 9, 2.6]),
   ...lit('ridge-repeater', 44, 104, (g, on) => { mast(g, 22, 18, 99, 17, 'steel', 4); whip(g, 22, 1, 18); g.over((g) => g.l(15, 20, 29, 20, 2, 'steel', 4)); whip(g, 15, 8, 21); whip(g, 29, 8, 21); g.over((g) => g.p([[3, 42], [19, 38], [20, 52], [5, 56]], 'woad', 2)).l(4, 49, 19, 45, 1, 'steel', 4).l(11, 40, 12, 54, 1, 'steel', 4); g.over((g) => g.b(13, 62, 19, 22, 'steel', 3)).b(15, 65, 15, 11, 'steel', 4).d('steel', 1, [15, 81], [28, 81]); led(g, 17, 79, on); g.over((g) => g.b(10, 96, 24, 5, 'stone', 3)); }, 1, [24, 100, 14, 3]),
   ...lit('room-server', 32, 48, (g, on) => void (cabinet(g, 4, 9, 24, 36, 'wood', 3, (g) => (g.b(6, 17, 20, 11, 'coal', 1).f(8, 19, 15, 1, on ? 'lamp' : 'coal', on ? 4 : 3).f(8, 21, 11, 1, on ? 'lamp' : 'coal', on ? 4 : 3).f(8, 23, 13, 1, on ? 'lamp' : 'coal', on ? 4 : 3).f(8, 25, 6, 1, on ? 'lamp' : 'coal', on ? 5 : 3), void g.b(6, 30, 20, 12, 'wood', 2).f(8, 33, 12, 1, 'wood', 0).f(8, 36, 12, 1, 'wood', 0).f(8, 39, 12, 1, 'wood', 0))), led(g, 23, 32, on), whip(g, 25, 1, 11))),
-  ...both('hf-station', table('wood', 2, 'wood', [[0.12, box(22, 17, 'verdi', 2, (g) => (dial(-5, -8, 4.6)(g), g.f(2, -12, 7, 3, 'lamp', 4).e(4, -5, 2, 2, 'bone', 4, 5), led(g, 7, -4, true)))], [0.55, box(14, 20, 'coal', 3, (g) => (g.b(-5, -15, 10, 8, 'coal', 1), g.e(-2, -11, 2, 3, 'lamp', 4, 5), g.e(3, -11, 2, 3, 'lamp', 4, 5), void g.f(-4, -4, 8, 1, 'coal', 1)))], [0.78, (g) => void (g.over((g) => g.b(-4, -3, 9, 3, 'wood', 4)), g.over((g) => g.l(-4, -5, 5, -3, 1.4, 'lamp', 4)).e(-4, -5, 1.6, 1.6, 'coal', 2, 3))], [0.98, (g) => void (g.o(0, -8, 5, 6, 2, 'coal', 4, 180, 360), g.over((g) => g.b(-7, -8, 4, 6, 'rust', 4)).over((g) => g.b(3, -8, 4, 6, 'rust', 3)))]])),
+  ...both('hf-station', table('wood', 2, 'wood', [[0.12, box(22, 17, 'verdi', 2, (g) => (dial(-5, -8, 4.6)(g), g.f(2, -12, 7, 3, 'lamp', 4).e(4, -5, 2, 2, 'bone', 4, 5), led(g, 7, -4, true)))], [0.55, box(14, 20, 'coal', 3, (g) => (g.b(-5, -15, 10, 8, 'coal', 1), g.e(-2, -11, 2, 3, 'lamp', 4, 5), g.e(3, -11, 2, 3, 'lamp', 4, 5), void g.f(-4, -4, 8, 1, 'coal', 1)))], [0.78, (g) => void (g.over((g) => g.b(-4, -3, 9, 3, 'wood', 4)), g.over((g) => g.l(-4, -5, 5, -3, 1.4, 'lamp', 4)).e(-4, -5, 1.6, 1.6, 'coal', 2, 3))], [0.98, (g) => void (g.o(0, -8, 5, 6, 2, 'coal', 4, 180, 360), g.over((g) => g.b(-7, -8, 4, 6, 'rust', 4)).over((g) => g.b(3, -8, 4, 6, 'rust', 3)))]], [[11, 11, onTop.transceiver], [20, 28, onTop.amplifier], [7, 21, onTop.headphones, 0.9]])),
   ...lit('radio-beacon', 30, 58, (g, on) => { g.over((g) => g.l(15, 34, 6, 55, 2.4, 'wood', 3).l(15, 34, 24, 55, 2.4, 'wood', 2).l(15, 34, 15, 54, 2.4, 'wood', 3)); whip(g, 15, 1, 20); g.over((g) => g.b(7, 19, 17, 17, 'lamp', 3)).f(7, 24, 17, 3, 'coal', 2); led(g, 10, 31, on); g.o(19, 31, 2, 2, 1, 'coal', 1); }),
 };
 
