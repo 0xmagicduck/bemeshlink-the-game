@@ -76,7 +76,8 @@ Say what happens, in the player's terms: "Émettre", "Miner", "Il manque un cris
 7. **Contact cards.** The first two-way contact with someone gives each a card (fictional callsign, date, distance band, signal, art from their equipment), kept in a logbook. This is the collection of the game: people, not loot. It never reveals a position.
 8. **Loss with a story.** Death costs time and a walk, not a week. The cause is always understandable.
 9. **Teach by need.** No tutorial text before the player has the problem it solves. One sentence, then the action.
-10. **No dark patterns.** No artificial waiting to sell, no streak, no fear of missing out.
+10. **Trade is earned like communication.** Money is an object, the charged cell: energy is the wealth of this world. No global auction house: stalls stand somewhere, offers travel by radio, goods travel by road. A good trader knows the relays and the roads.
+11. **No dark patterns.** No real money, no artificial waiting, no streak, no fear of missing out.
 
 ## Quality gate
 
