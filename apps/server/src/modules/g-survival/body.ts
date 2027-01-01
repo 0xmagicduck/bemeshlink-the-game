@@ -133,13 +133,12 @@ export function body(s: Survival, skills: Skills, rights: Rights, working: (p: P
     const { hunger, thirst, fatigue, warmth, wet, buffs } = s.mine(p);
     const vitals = { hunger: Math.ceil(hunger), thirst: Math.ceil(thirst), fatigue: Math.ceil(fatigue), warmth: Math.round(warmth), wetness: Math.round(wet) };
     const key = JSON.stringify(vitals);
-    if (always || key !== w.told) {
-      // Said again if nobody knew where to send it.
-      w.told = ctx.send(p.id, 'vitals', vitals) ? key : '';
-    }
+    if (always || key !== w.told) ctx.send(p.id, 'vitals', vitals);
+    w.told = key;
     const list = buffs.map(({ key: k, until, level }) => ({ key: k, until, level }));
     const all = JSON.stringify(list);
-    if (always || all !== w.buffs) w.buffs = ctx.send(p.id, 'buffs', { list: list.slice(0, 32) }) ? all : '';
+    if (always || all !== w.buffs) ctx.send(p.id, 'buffs', { list: list.slice(0, 32) });
+    w.buffs = all;
   }
   function hurt(p: Player, w: Watch, kind: keyof Watch['debt'], amount: number): void {
     const due = (w.debt[kind] ?? 0) + amount;
@@ -268,7 +267,8 @@ export function body(s: Survival, skills: Skills, rights: Rights, working: (p: P
     if (!taken) return;
     w.busyUntil = performance.now() + Math.min(c.seconds * 1000, 3000);
     const { hunger, thirst, fatigue, warmth } = c;
-    change(p, { ...(hunger && { hunger }), ...(thirst && { thirst }), ...(fatigue && { fatigue }), ...(warmth && { warmth }) });
+    // A good cook wastes nothing of what he eats.
+    change(p, { ...(hunger && { hunger: hunger * (1 + skills.bonus(p, 'cooking', 'nourishing')) }), ...(thirst && { thirst }), ...(fatigue && { fatigue }), ...(warmth && { warmth }) });
     if (c.health && c.health > 0) heal(p, c.health);
     if (c.health && c.health < 0) ctx.effect(p.id, 'damage', { amount: -c.health, kind: 'poison', direct: true });
     if (c.cures) cure(p, c.cures);

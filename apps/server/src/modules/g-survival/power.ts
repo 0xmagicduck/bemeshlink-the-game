@@ -341,6 +341,8 @@ export function power(s: Survival, craft: Craft) {
   }
   return {
     add, changed,
+    /** He turns a crank: it tires like any work. */
+    busy: (p: Player): boolean => cranks.has(p.id),
     /** A better one takes the place of another: same lines. */
     relink(e: Entity, links: readonly number[]): void {
       if (!electric(e)) return;

@@ -354,3 +354,29 @@ test('two bases that hear each other are one walk apart; a third, silent one is 
   await c.until('time', () => { c.send('respawn', { at: 'base', base: posts[0]! }); return Math.abs(c.pos.y - (start.y + 100)) < 6; }, 12_000);
   expect(death.bases.map((b) => b.id).toSorted()).toEqual(posts.toSorted());
 });
+
+test('a good cook is fed better by the same meal; a bed that is gone wakes nobody up', async () => {
+  const c = await person({ x: corner(5).x, y: corner(5).y + 60 }, { hay: 20, stick: 20, cord: 20, plank: 20, rag: 20, wood: 20 });
+  const eat = async (): Promise<number> => {
+    await c.command('survival.test', 'vital', 'hunger', 10);
+    await c.until('hungry', () => (last(c, 'vitals')?.hunger ?? 100) <= 10);
+    const biscuits = c.count(item('biscuit'));
+    c.send('inv.use', slotOf(c, 'biscuit'));
+    await c.until('eaten', () => c.count(item('biscuit')) === biscuits - 1 && last(c, 'vitals')!.hunger > 10);
+    await wait(3100);
+    return last(c, 'vitals')!.hunger;
+  };
+  const before = await eat();
+  await c.command('survival.test', 'skill', 'cooking', 1e6);
+  expect(await eat()).toBeGreaterThan(before + 1);
+  const bed = content.structures.list.find((d) => d.category === 'bed' && d.cost.length && (d.tier ?? 1) === 1)!;
+  await give(c, Object.fromEntries(bed.cost.map((x) => [x.item, x.qty])));
+  const id = await place(c, bed.key, 1);
+  c.send('home.set', { entity: id });
+  await c.next('home.state', (h) => h.chosen === id && h.bases.some((b) => b.id === id));
+  c.send('build.remove', { entity: id });
+  await c.until('gone', () => !c.entities.has(id));
+  await ctx.flush();
+  await c.command('survival.test', 'die', 'cold');
+  expect((await c.next('death')).bases).toEqual([]);
+});

@@ -35,6 +35,8 @@
 .cost li { display: grid; grid-template-columns: 1.75rem 1fr auto; gap: 0.75rem; align-items: center; min-height: 2rem; }
 .cost canvas { width: 100%; image-rendering: pixelated; }
 .cost small { display: block; font-size: 0.8125rem; line-height: 1.25; color: var(--muted); }
+.cost-way { padding: 0; border: 0; background: none; text-align: start; cursor: pointer; display: grid; align-content: center; min-height: 2.75rem; line-height: inherit; }
+.cost-way small { text-decoration: underline; text-underline-offset: 2px; }
 .cost b { font-weight: 400; font-variant-numeric: tabular-nums; }
 .cost b.short { font-weight: 700; }
 .make { display: flex; gap: 0.25rem; align-items: center; }
@@ -52,6 +54,8 @@
 
 /* The body. */
 .vitals { display: grid; gap: 0.375rem; min-width: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: none; text-align: start; text-shadow: var(--relief); cursor: pointer; pointer-events: auto; }
+/* The first words wait under what the body says. */
+.hud:has(.vitals) .hint { top: 11.5rem; }
 .vital { display: flex; align-items: center; gap: 0.5rem; }
 .vital svg { fill: var(--text); filter: drop-shadow(0 0 1px var(--deep)) drop-shadow(0 0 1px var(--deep)); }
 .vital i { width: 7.5rem; height: 0.5rem; background: var(--deep); box-shadow: 0 0 0 1px var(--deep); }

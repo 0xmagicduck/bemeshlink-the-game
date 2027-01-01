@@ -66,6 +66,7 @@ export function model(ctx: ClientContext) {
 
   // ---- Where to find what is missing -------------------------------------------------------------------------------
   let sources: Map<string, { objects: number[]; mobs: number[]; grown: boolean }> | undefined;
+  const recipeOf = (item: string) => content.recipes.list.find((r) => r.output[0]?.item === item && known.value.has(r.id));
   function where(item: string): string | undefined {
     if (!sources) {
       sources = new Map();
@@ -75,7 +76,7 @@ export function model(ctx: ClientContext) {
       for (const m of [...content.mobs.list, ...content.animals.list]) for (const key of inside((m as { loot?: string }).loot)) at(key).mobs.push(m.id);
       for (const s of content.structures.list) for (const key of inside(s.crop?.loot)) at(key).grown = true;
     }
-    const recipe = content.recipes.list.find((r) => r.output[0]?.item === item && known.value.has(r.id));
+    const recipe = recipeOf(item);
     if (recipe) return t('where.craft', { place: recipe.station ? ctx.name(content.structures.get(recipe.station)) : t('craft.byHand') });
     const from = sources.get(item);
     const few = (names: (string | undefined)[]): string => [...new Set(names)].slice(0, 3).join(', ').toLocaleLowerCase(ctx.lang.value);
@@ -112,5 +113,5 @@ export function model(ctx: ClientContext) {
     const e = ctx.state.entities.get(id);
     if (!e || near(e) > 4.5) ctx.ui.close();
   });
-  return { vitals, buffs, skills, known, craft, work, claim, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, here, near, way, open };
+  return { vitals, buffs, skills, known, craft, work, claim, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, recipeOf, here, near, way, open };
 }

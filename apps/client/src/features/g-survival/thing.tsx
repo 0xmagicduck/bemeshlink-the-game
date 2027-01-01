@@ -18,7 +18,9 @@ const isFire = (def: StructureDef | undefined): boolean => !!def?.warmth && !ele
 /** One sheet for all that is built: what it does first, then its current, its land, and its upkeep. */
 export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lacking, Picture }: Catalogue, { Chest }: BagParts, build: Build) {
   const { t } = ctx;
-  const cranking = signal<number | undefined>(undefined);
+  /** Asked for, then told by the dynamo itself: he may have let go, tired or called away. */
+  const cranking = signal<{ id: number; at: number } | undefined>(undefined);
+  const cranks = (e: ClientEntity): boolean => cranking.value?.id === e.id && (performance.now() - cranking.value.at < 2500 || !!e.comps.power?.supplied);
   const defOf = (e: ClientEntity): StructureDef | undefined => (e.kind === 'structure' ? content.structures.byId(e.def) : undefined);
   const mine = (e: ClientEntity): boolean => e.comps.build?.owner !== undefined && e.comps.build.owner === ctx.state.me.value?.id;
   const nameOf = (e: ClientEntity): string => e.comps.label || ctx.name(defOf(e) ?? content.vehicles.byId(e.def));
@@ -101,25 +103,26 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
           <Button
             tone="primary"
             onClick={() => {
-              const turning = cranking.value !== e.id;
-              cranking.value = turning ? e.id : undefined;
+              const turning = !cranks(e);
+              cranking.value = turning ? { id: e.id, at: performance.now() } : undefined;
               ctx.send('power.crank', { entity: e.id, on: turning });
             }}
           >
-            {t(cranking.value === e.id ? 'power.letGo' : 'power.crank')}
+            {t(cranks(e) ? 'power.letGo' : 'power.crank')}
           </Button>
         )}
         {source === 'fuel' && <Feed e={e} fits={(d) => d.fuelWh} title={t('power.feed')} none={t('power.feedNone')} />}
         {capacityWh && <Feed e={e} fits={(d) => d.battery ?? d.radio?.batteryWh} title={t('power.charging')} none={t('power.chargeNone')} />}
-        <section>
+        {/* Not before one knows what is joined: a touch would undo it. */}
+        {info && <section>
           <h3>{t('power.lines')}</h3>
           {near.length === 0 ? <p class="quiet">{t('power.noLines', { n: WIRE_TILES })}</p> : (
             <List label={t('power.lines')} rows={near.map((o) => {
-              const joined = !!info?.links.includes(o.id);
+              const joined = info.links.includes(o.id);
               return { id: o.id, title: nameOf(o), detail: m.way(e.shown, o.shown), picture: <Picture sprite={build.spriteOf(defOf(o)!)} />, end: t(joined ? 'power.joined' : 'power.join'), selected: joined, onSelect: () => ctx.send('power.link', { from: e.id, to: o.id, on: !joined }) };
             })} />
           )}
-        </section>
+        </section>}
       </>
     );
   };

@@ -39,7 +39,7 @@ export function gather(s: Survival, skills: Skills, harvest: (p: Player, crop: E
     if (crop && !ripe(crop)) return refuse('gather.notRipe');
     const veto = ctx.allowed('tile.change', p, at);
     if (veto) return refuse(veto);
-    let seconds: number | undefined = HARVEST_SECONDS;
+    let seconds: number | undefined = HARVEST_SECONDS / (1 + skills.bonus(p, 'farming', 'speed'));
     let held: number | undefined;
     if (def?.gather) {
       const { tool, tier = 1, skill } = def.gather;

@@ -59,10 +59,14 @@ export function catalogue(ctx: ClientContext, m: Model) {
         return (
           <li key={item}>
             <Picture sprite={m.picture({ item: def.id })} />
-            <span>
-              {ctx.name(def)}
-              {hint && <small>{hint}</small>}
-            </span>
+            {lacks && m.recipeOf(item) ? (
+              <button type="button" class="cost-way" onClick={() => show(m.recipeOf(item)!)}>{ctx.name(def)}<small>{hint}</small></button>
+            ) : (
+              <span>
+                {ctx.name(def)}
+                {hint && <small>{hint}</small>}
+              </span>
+            )}
             <b class={lacks ? 'short' : ''}>{t('need.of', { have, n })}</b>
           </li>
         );
@@ -85,14 +89,25 @@ export function catalogue(ctx: ClientContext, m: Model) {
   ];
   const picked = new Map<number, Signal<number | undefined>>();
   const amount = signal(1);
+  const choice = (spot: number): Signal<number | undefined> => picked.get(spot) ?? picked.set(spot, signal(undefined)).get(spot)!;
+  /** From something missing to the way of making it: here if this workshop does it, else among all one knows. */
+  function show(r: RecipeDef): void {
+    const e = ctx.ui.opened.peek() === 'thing' ? ctx.state.entities.get(m.thing.peek() ?? 0) : undefined;
+    const here = e && content.structures.byId(e.def)?.key === r.station && m.partOf.peek() !== 'care';
+    choice(here ? e.id : 0).value = r.id;
+    amount.value = 1;
+    if (!here) {
+      m.tab.value = 'craft';
+      ctx.ui.open('bag');
+    }
+    setTimeout(() => document.querySelector('.legend [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }), 60);
+  }
   const signOf = (r: RecipeDef, ready: boolean): Sign => ({ id: r.id, sprite: m.picture({ item: content.items.need(r.output[0]!.item).id }), name: ctx.name(r), ready });
   const tooled = (r: RecipeDef): boolean => !r.tool || m.carried((d) => d.tool?.kind === r.tool).length > 0;
 
   /** `station`: absent, by hand; what is made elsewhere comes after, so that one knows what to build. */
   const Recipes = ({ station }: { station?: { id: number; key: string } }) => {
-    const spot = station?.id ?? 0;
-    if (!picked.has(spot)) picked.set(spot, signal(undefined));
-    const chosen = picked.get(spot)!;
+    const chosen = choice(station?.id ?? 0);
     const all = content.recipes.list.filter((r) => m.known.value.has(r.id));
     const here = all.filter((r) => r.station === station?.key);
     const ready = (r: RecipeDef): boolean => tooled(r) && m.times(r.input) > 0;

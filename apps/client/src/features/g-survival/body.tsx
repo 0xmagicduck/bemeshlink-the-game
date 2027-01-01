@@ -47,7 +47,8 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
   const Vitals = () => {
     const v = m.vitals.value;
     void ctx.state.revision.value;
-    if (!v || flag(FLAG.dead)) return null;
+    // The sheet says it better.
+    if (!v || flag(FLAG.dead) || (ctx.ui.opened.value === 'bag' && m.tab.value === 'body')) return null;
     const short = (['thirst', 'hunger', 'fatigue'] as const).filter((k) => v[k] <= SHOWN);
     const [cold, hot] = [v.warmth < COMFORTABLE[0], v.warmth > COMFORTABLE[1]];
     const ills = m.buffs.value.filter((b) => ILLS[b.key]);

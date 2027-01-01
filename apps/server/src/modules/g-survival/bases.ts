@@ -74,7 +74,10 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
   async function homes(p: Player): Promise<{ id: number; label: string; x: number; y: number; level: number }[]> {
     const list = (await table.of(p.id)).filter((b) => b.owner === p.id).map((b) => ({ id: b.id, label: b.label, x: b.x, y: b.y, level: 0 }));
     const { home } = s.mine(p);
-    return home && !list.some((b) => b.id === home.id) ? [home, ...list] : list;
+    if (!home || list.some((b) => b.id === home.id)) return list;
+    // A bed taken down or burnt wakes nobody up, wherever that happened.
+    const stands = ctx.entities.get(home.id) ?? (await ctx.db.query('SELECT 1 FROM entities WHERE id = $1', [home.id])).rows[0];
+    return stands ? [home, ...list] : list;
   }
   async function tellHome(p: Player): Promise<void> {
     const list = await homes(p);
