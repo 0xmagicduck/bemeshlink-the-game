@@ -14,7 +14,7 @@ import type { Built, Survival } from './state.ts';
 /** Real time. */
 const SLOW_MS = 10_000;
 const TRAP_MS = 200;
-const PLACE_MS = 250;
+const PLACE_MS = 80;
 /** Widest two claims can be, side by side. */
 const NEIGHBOUR_TILES = 50;
 /** What is left without walls or roofs of its own wears out too, more slowly. */

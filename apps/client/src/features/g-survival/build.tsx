@@ -131,6 +131,9 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     const spot = around(to);
     const again = aimed === 'mouse' || (spot.x === at.x && spot.y === at.y);
     at = spot;
+    // Judged there at once: the last image was about another place.
+    const g = ghost.peek()!;
+    refused.value = judge(shapeOf(defOf(g.id)!), g.rot, m.here() ?? to);
     if (again) put();
     else aimed = 'finger';
     return true;
