@@ -133,6 +133,7 @@ export function show(): void {
   render(<Kit />, document.querySelector('#ui')!);
   // Each panel takes the focus as it opens: here they all do.
   setTimeout(() => {
+    if (!document.activeElement?.matches('.sheet')) return;
     (document.activeElement as HTMLElement).blur();
     document.querySelector('.kit')!.scrollTop = 0;
   }, 100);
