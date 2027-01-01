@@ -1,0 +1,184 @@
+import { content } from '@bml/content';
+import { NEEDS } from '@bml/content/j-director/cities';
+import { DAY_MS, type Pos, type ServerMessages, type Vec, ZONE_TILES, regionOf } from '@bml/shared';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import type { ServerContext } from '../../core/api.ts';
+import { createContext } from '../../core/context.ts';
+import { type Game, TestClient, startGame } from '../../core/testing.ts';
+import { CITIES, closest } from './service.ts';
+
+/** Brussels and its nearest neighbour, in two processes. */
+let game: Game;
+let ctx: ServerContext[];
+let [ada, bob]: TestClient[] = [];
+const item = (key: string): number => content.items.need(key).id;
+const here = CITIES.find((c) => c.name === 'Bruxelles')!;
+const there = closest(here).find((c) => c.zone % 2 !== here.zone % 2)!;
+const at = (id: number): ServerContext => ctx.find((c) => c.players.get(id))!;
+const stations = (c: ServerContext): { pos: Pos; id: number; on: boolean }[] => [...c.entities.owned('structure')].filter((e) => e.def === content.structures.need('city-station').id).map((e) => ({ pos: e.pos, id: e.id, on: e.comps.power?.on ?? false }));
+const last = (c: TestClient): ServerMessages['city.list'] | undefined => c.log.findLast((m) => m.name === 'city.list')?.data as ServerMessages['city.list'] | undefined;
+const keys = (m: ServerMessages['chronicle']): string[] => m.entries.map((e) => e.text.key.replace(/\.\d$/, ''));
+const flush = async (): Promise<void> => void (await Promise.all(game.cores.map((core) => core.persistence.flush())));
+const linked: { process: string; city: number; total: number }[] = [];
+async function read(c: TestClient): Promise<string[]> {
+  await flush();
+  c.send('chronicle.read', {});
+  return keys(await c.next('chronicle'));
+}
+async function person(city: Vec): Promise<TestClient> {
+  const c = await TestClient.guest(game.ports[1]!, { x: city.x + 0.5, y: city.y + 0.5 });
+  await c.command('director', 'station');
+  await c.until('beside the station', () => at(c.id)?.entities.near(at(c.id).players.get(c.id)!.pos, 4, 'structure').length);
+  return c;
+}
+async function give(c: TestClient, key: string, qty: number): Promise<void> {
+  await c.until(key, () => c.count(item(key)) > 0);
+  const [container, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item(key) ? [[id, i] as const] : [])))[0]!;
+  c.send('city.contribute', { city: here.id, container, slot, qty });
+}
+
+beforeAll(async () => {
+  game = await startGame('director', 2, { BML_ZONE_IDLE_MS: '600000', BML_LINGER_MS: '0' });
+  ctx = game.cores.map((core) => createContext(core, 'j-director'));
+  for (const c of ctx) c.events.on('city.linked', (e) => void linked.push({ process: c.config.process, ...e }));
+  ada = await person(here.pos);
+  bob = await person(there.pos);
+});
+afterAll(() => game?.stop());
+
+test('a station stands in the open, once, and nobody can break it or take it down', async () => {
+  expect(ctx.flatMap(stations)).toHaveLength(2);
+  const c = at(ada!.id);
+  const e = c.entities.get(stations(c)[0]!.id)!;
+  expect(c.allowed('attack', { id: ada!.id, player: ada!.id }, e)).toBe('city.untouchable');
+  expect(c.allowed('structure.remove', c.players.get(ada!.id)!, e)).toBe('city.untouchable');
+});
+test('nothing is read from afar', async () => {
+  const c = await TestClient.guest(game.ports[0]!, { x: here.pos.x + 0.5, y: here.pos.y + 200 });
+  for (const ask of [() => c.send('city.list', undefined as never), () => c.send('chronicle.read', {}), () => c.send('city.contribute', { city: here.id, container: [...c.containers.keys()][0]!, slot: 0, qty: 1 })]) {
+    ask();
+    expect((await c.next('toast')).text.key).toBe('city.away');
+  }
+  expect(c.log.some((m) => m.name === 'city.list' || m.name === 'chronicle')).toBe(false);
+  await c.close();
+});
+test('two people bring what is missing: nothing is lost, the last piece gives the voice back', async () => {
+  const eve = await person(here.pos);
+  ada!.send('city.list', undefined as never);
+  const first = await ada!.next('city.list');
+  expect(first.cities[0]).toMatchObject({ id: here.id, name: 'Bruxelles', connected: false, progress: 0 });
+  expect(first.cities.slice(1).every((c) => !c.connected && !c.needs.length)).toBe(true);
+  for (const [key, qty] of NEEDS) for (let n = qty; n > 0; n -= 20) await ada!.command('give', item(key), Math.min(n, 20));
+  await eve.command('give', item('plank'), 20);
+  await ada!.command('give', item('biscuit'), 1);
+  await give(ada!, 'biscuit', 1);
+  expect((await ada!.next('toast', (t) => t.text.key.startsWith('city.'))).text.key).toBe('city.useless');
+  // Both at once: 30 planks are wanted, 40 are offered.
+  const planks = NEEDS[0]![1];
+  await ada!.until('everybody has his planks', () => ada!.count(item('plank')) === planks && eve.count(item('plank')) === 20);
+  const [mine, hers] = [ada!.count(item('plank')), eve.count(item('plank'))];
+  await Promise.all([give(ada!, 'plank', 20), give(eve, 'plank', 20)]);
+  await ada!.until('planks received', () => last(ada!)?.cities[0]!.needs[0]?.done === planks);
+  const onGround = (): number => ctx.flatMap((c) => [...c.entities.owned('item')]).flatMap((e) => e.comps.stack ?? []).reduce((n, s) => n + (s.item === item('plank') ? s.qty : 0), 0);
+  await ada!.until('the rest is at their feet', () => ada!.count(item('plank')) + eve.count(item('plank')) + onGround() === mine + hers - planks);
+  for (const [key] of NEEDS.slice(1)) for (let left = ada!.count(item(key)); left > 0; left = ada!.count(item(key))) {
+    await give(ada!, key, 999);
+    await ada!.until(`${key} taken`, () => ada!.count(item(key)) < left);
+  }
+  await ada!.until('it speaks', () => last(ada!)?.cities[0]!.progress === 100);
+  await ada!.until('its lamps are on', () => stations(at(ada!.id))[0]!.on);
+  expect(await read(ada!)).toContain('chronicle.city.repaired');
+  await eve.close();
+});
+test('a far town is news only once the network goes there', async () => {
+  await bob!.command('director', 'repair');
+  await bob!.until('repaired', () => ctx[0]!.replica('j-director.station').get(there.id)?.on);
+  const before = (await read(ada!)).filter((k) => k === 'chronicle.city.repaired').length;
+  // Between the two, somebody lays a cable: the director only asks whether there is a way.
+  const { rows } = await game.cores[0]!.db.query<{ id: string; node_id: string }>('SELECT id, node_id FROM cities WHERE id = ANY($1)', [[here.id, there.id]]);
+  await flush();
+  const [a, b] = [here, there].map((c) => Number(rows.find((r) => Number(r.id) === c.id)!.node_id));
+  ctx[0]!.service('radio').cast('cable.set', { id: ctx[0]!.newId(), a: a!, b: b! });
+  await ada!.until('both towns are linked', () => [here, there].every((c) => ctx[0]!.replica('city').get(c.id)?.connected), 40_000);
+  await vi.waitFor(() => expect(new Set(linked.map((l) => `${l.process} ${l.city}`)).size).toBe(4));
+  const after = await read(ada!);
+  expect(after).toContain('chronicle.city.linked');
+  expect(after.filter((k) => k === 'chronicle.city.repaired').length).toBeGreaterThanOrEqual(before);
+  ada!.send('city.list', undefined as never);
+  await ada!.until('the others are known', () => last(ada!)!.cities.find((c) => c.id === there.id)?.connected);
+  // Everybody hears of it: a third town, silent, tells nothing of the two.
+  const third = CITIES.find((c) => c.name === 'Lisboa')!;
+  const far = await person(third.pos);
+  expect((await read(far)).filter((k) => k.startsWith('chronicle.city'))).toEqual([]);
+  await far.close();
+});
+test('a region freezes, its people feel it, the others know nothing', async () => {
+  const sky = (c: TestClient): number => at(c.id).weather.at(at(c.id).players.get(c.id)!.pos).celsius;
+  const far = await person(CITIES.find((c) => c.name === 'Lisboa')!.pos);
+  const before = sky(ada!);
+  await ada!.command('director', 'event', 'cold-snap');
+  const told = await ada!.next('world.event', (e) => e.event === content.events.need('cold-snap').id);
+  expect(regionOf(told.cell!)).toBe(here.region);
+  expect(sky(ada!)).toBeLessThan(before - 7);
+  expect(await read(ada!)).toContain('chronicle.event.cold-snap');
+  await new Promise((r) => setTimeout(r, 4000));
+  expect(far.log.some((m) => m.name === 'world.event' && (m.data as ServerMessages['world.event']).id === told.id)).toBe(false);
+  await ada!.command('director', 'end', 'cold-snap');
+  await ada!.next('world.event.end', (e) => e.id === told.id);
+  expect(sky(ada!)).toBeGreaterThan(before - 3);
+  await far.close();
+});
+test('a felled tree grows again, ore opens elsewhere, and nothing grows through a wall', async () => {
+  const c = at(ada!.id);
+  const p = c.players.get(ada!.id)!;
+  const zone = { x: Math.floor(p.pos.x / ZONE_TILES) * ZONE_TILES, y: Math.floor(p.pos.y / ZONE_TILES) * ZONE_TILES };
+  const found = (key: string, n: number): Pos[] => {
+    const out: Pos[] = [];
+    for (let i = 0; i < ZONE_TILES ** 2 && out.length < n; i++) {
+      const t = { x: zone.x + (i % ZONE_TILES), y: zone.y + Math.floor(i / ZONE_TILES), level: 0 };
+      if (content.objects.byId(c.tiles.get(t.x, t.y, 0)?.object ?? 0)?.key === key && Math.hypot(t.x - p.pos.x, t.y - p.pos.y) > 30) out.push(t);
+    }
+    return out;
+  };
+  const total = (key: string): number => found(key, Infinity).length;
+  const [tree, built] = found('tree', 2) as [Pos, Pos];
+  const fell = (t: Pos, key: string): void => {
+    c.tiles.set({ ...t, object: 0 });
+    c.events.emit('object.gathered', { player: p.id, object: key, at: t });
+  };
+  c.tiles.set({ ...found('bush', 1)[0]!, object: content.objects.need('ore-iron').id });
+  const ore = found('ore-iron', 1)[0]!;
+  for (const t of [tree, built]) fell(t, 'tree');
+  fell(ore, 'ore-iron');
+  const wall = content.structures.need('plank-wall');
+  const e = c.entities.spawn({ kind: 'structure', def: wall.id, pos: { x: built.x + 0.5, y: built.y + 0.5, level: 0 }, comps: { hp: { now: wall.hp, max: wall.hp }, build: { rot: 0, tier: 1, decay: 0, owner: 1, access: 'owner' } } })!;
+  await ada!.command('director', 'work');
+  await new Promise((r) => setTimeout(r, 500));
+  expect(c.tiles.get(tree.x, tree.y, 0)!.object).toBe(0);
+  // Two weeks of the game at once, in every process.
+  const hurt = vi.fn();
+  for (const x of ctx) x.onEffect('damage', hurt);
+  const real = Date.now();
+  for (const core of game.cores) core.clock.set({ game: core.clock.now() + 60 * DAY_MS, real, scale: 1 });
+  await ada!.command('director', 'work');
+  await vi.waitFor(() => expect(content.objects.byId(c.tiles.get(tree.x, tree.y, 0)!.object)?.key).toBe('tree'));
+  expect(c.tiles.get(built.x, built.y, 0)!.object).toBe(0);
+  expect(c.tiles.get(ore.x, ore.y, 0)!.object).toBe(0);
+  expect(total('ore-iron')).toBe(1);
+  // Nobody came back for that wall.
+  expect(e.comps.build!.decay).toBe(100);
+  await vi.waitFor(() => expect(hurt).toHaveBeenCalledWith(expect.objectContaining({ id: e.id }), expect.objectContaining({ direct: true })));
+  // The regions have caught up too, without holding anybody back.
+  await ada!.until('the days went by', () => [...c.replica('region').values()].length > 300);
+});
+test('the world is the same after a restart', async () => {
+  await flush();
+  const before = (await game.cores[0]!.db.query('SELECT id, node_id, voice_id, repaired_at FROM cities ORDER BY id')).rows;
+  const holder = game.cores.find((core) => core.services.held().includes('director'))!;
+  await holder.services.stop();
+  await ada!.until('it runs again', () => game.cores.some((core) => core.services.running().some((r) => r.name === 'director')), 30_000);
+  await flush();
+  expect((await game.cores[0]!.db.query('SELECT id, node_id, voice_id, repaired_at FROM cities ORDER BY id')).rows).toEqual(before);
+  expect(ctx[0]!.replica('j-director.station').get(here.id)?.on).toBe(true);
+  expect(await read(ada!)).toContain('chronicle.city.repaired');
+});
