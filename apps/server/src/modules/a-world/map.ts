@@ -3,7 +3,7 @@ import { ZONE_TILES, zoneOf } from '@bml/shared';
 import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, read, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, read, readSync, fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Point } from './raster.ts';
@@ -20,13 +20,19 @@ export const MAP_FILES = (env: NodeJS.ProcessEnv): string[] => [env.BML_MAP_FILE
 export function mapPrint(files: string[], seed: number): string {
   const digest = createHash('sha256').update(String(seed));
   for (const path of files) {
-    const size = statSync(path, { throwIfNoEntry: false })?.size;
-    if (!size) continue;
-    const header = Buffer.alloc(HEADER);
-    const fd = openSync(path, 'r');
-    readSync(fd, header, 0, HEADER, 0);
-    closeSync(fd);
-    digest.update(String(size)).update(header);
+    // One that cannot be read counts as absent: WorldMap.open says so and goes on without it.
+    try {
+      const fd = openSync(path, 'r');
+      try {
+        const header = Buffer.alloc(HEADER);
+        readSync(fd, header, 0, HEADER, 0);
+        digest.update(String(fstatSync(fd).size)).update(header);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      continue;
+    }
   }
   return digest.digest('hex').slice(0, 16);
 }

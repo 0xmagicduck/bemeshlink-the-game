@@ -88,12 +88,16 @@ export const module: ServerModule = {
         if (!p || p.frozen || p.pos.level !== 0) return;
         const arrival = ctx.data<Arrival>(p, () => ({}));
         const fits = (x: number, y: number): boolean => {
-          if (ctx.tiles.blocked(x, y, 0)) return false;
-          if (!arrival.landing) return true;
+          // Never into a closed room: it may be the base of somebody else.
+          if (ctx.tiles.blocked(x, y, 0) || ctx.roomOf({ x, y, level: 0 })) return false;
           const ground = content.grounds.byId(ctx.tiles.get(x, y, 0)!.ground)!;
-          return !ground.water && !ground.cover && !ctx.roomOf({ x, y, level: 0 });
+          return !arrival.landing || (!ground.water && !ground.cover);
         };
-        const stands = (): boolean => fits(Math.floor(p.pos.x), Math.floor(p.pos.y));
+        // Whoever returns to his own closed room stays there.
+        const stands = (): boolean => {
+          const [x, y] = [Math.floor(p.pos.x), Math.floor(p.pos.y)];
+          return arrival.landing ? fits(x, y) : !ctx.tiles.blocked(x, y, 0);
+        };
         if (stands()) {
           if (arrival.landing) {
             delete arrival.landing;

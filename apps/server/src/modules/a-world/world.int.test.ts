@@ -87,6 +87,33 @@ test('whoever is born at sea is brought ashore, even if he leaves before', async
   await ashore(again);
 });
 
+test('whoever finds his place taken does not go through the wall of a neighbour', async () => {
+  const c = await enter(0, { x: BRUSSELS.x + 30, y: BRUSSELS.y + 30 });
+  await c.until('dry', () => stands(coreOf(c), c.pos));
+  const core = coreOf(c);
+  const [x, y] = [Math.floor(c.pos.x), Math.floor(c.pos.y)];
+  const [floor, wall] = [content.grounds.need('floorboards').id, content.objects.need('house-wall').id];
+  // Two closets side by side in thick walls: the closest free tile from the one on the left is in the other.
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 4; dx++) core.world.setTile({ x: x + dx, y: y + dy, level: 0, ground: floor, object: dy === 0 && (dx === 0 || dx === 2) ? 0 : wall });
+  const other = core.world.roomOf({ x: x + 2, y, level: 0 });
+  expect(other).toBeGreaterThan(0);
+  const back = async (): Promise<TestClient> => {
+    const { token } = c;
+    await clients.at(-1)!.close();
+    await expect.poll(() => core.world.players.has(c.id), { timeout: 20_000 }).toBe(false);
+    clients.push(await TestClient.resume(game.ports[0]!, token));
+    return clients.at(-1)!;
+  };
+  // A closed room of his own does not put him out.
+  const home = await back();
+  await new Promise((r) => setTimeout(r, 500));
+  expect([Math.floor(home.pos.x), Math.floor(home.pos.y)]).toEqual([x, y]);
+  core.world.setTile({ x, y, level: 0, object: content.objects.need('barrel').id });
+  const out = await back();
+  await out.until('free', () => stands(coreOf(out), out.pos));
+  expect(coreOf(out).world.roomOf(out.pos)).toBe(0);
+});
+
 test('in the middle of an ocean, one goes where the game starts, and the ocean is not drawn', async () => {
   const count = async (): Promise<number> => Number((await game.cores[0]!.db.query('SELECT count(*) AS n FROM world_hidden')).rows[0].n);
   const before = await count();
@@ -177,7 +204,7 @@ test('the overview map: pictures with a cache, its attribution, and refusals', a
 
 test('generation leaves the tick alone', async () => {
   const core = game.cores[0]!;
-  core.tickTimes.length = 0;
+  core.ticks.ms.length = 0;
   let late = 0;
   let last = performance.now();
   const timer = setInterval(() => {
@@ -189,16 +216,19 @@ test('generation leaves the tick alone', async () => {
   clearInterval(timer);
   // A machine busy with other things may be late by itself: far from the second these four zones take.
   expect(late).toBeLessThan(150);
-  expect(Math.max(...core.tickTimes, 0)).toBeLessThan(100);
+  expect(Math.max(...core.ticks.ms, 0)).toBeLessThan(100);
 });
 
 test('a broken map does not keep the game from starting', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'bml-broken-'));
   const file = join(folder, 'map.pmtiles');
   writeFileSync(file, 'PMTiles, or so it says');
-  const other = await startGame('broken', 1, { BML_MAP_FILE: file }, loadModules);
-  const terrain = await other.cores[0]!.terrain(zoneIdAt(BRUSSELS.x, BRUSSELS.y), 0);
-  expect(terrain.ground[indexInZone(BRUSSELS.x | 0, BRUSSELS.y | 0)]).not.toBe(0);
-  await other.stop();
+  // Or the folder, given in the place of the file.
+  for (const path of [file, folder]) {
+    const other = await startGame('broken', 1, { BML_MAP_FILE: path }, loadModules);
+    const terrain = await other.cores[0]!.terrain(zoneIdAt(BRUSSELS.x, BRUSSELS.y), 0);
+    expect(terrain.ground[indexInZone(BRUSSELS.x | 0, BRUSSELS.y | 0)]).not.toBe(0);
+    await other.stop();
+  }
   rmSync(folder, { recursive: true });
 });
