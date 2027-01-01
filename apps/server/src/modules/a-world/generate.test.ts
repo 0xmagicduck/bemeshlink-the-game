@@ -153,11 +153,14 @@ test('crates close no passage, whatever the draw', async () => {
   for (const zone of [BRUSSELS, LIEGE, VILLAGE]) {
     const ground = await surface(zone);
     const before = partsOf(ground).length;
+    let seen = 0;
     for (let n = 0; n < 4; n++) {
       const crates = drawHidden(rng(zone, n), zone, ground).crates.filter(([level]) => level === 0);
-      expect(crates.length).toBeGreaterThan(0);
+      seen += crates.length;
       expect(partsOf(ground, new Set(crates.map(([, x, y]) => y * ZONE_TILES + x)))).toHaveLength(before);
     }
+    // One draw may leave none in the few houses of a village.
+    expect(seen).toBeGreaterThan(0);
   }
 });
 
@@ -314,6 +317,14 @@ test('what is hidden is drawn by chance, stands on free ground, and its caves ca
     }
   }
   expect(Object.values(seen).every((n) => n > 0), JSON.stringify(seen)).toBe(true);
+});
+
+test('galena wherever there is a dry yard to put it on, islets in the sea included', async () => {
+  // Less than one tile in ten can be stood on.
+  for (const zone of [85434769, 78111206, 87564502, 94638934]) {
+    const ground = await surface(zone);
+    for (let n = 0; n < 12; n++) expect(drawHidden(rng(zone, n), zone, ground).objects.some(([level, , , key]) => level === 0 && key === 'ore-galena'), `${zone}, draw ${n}`).toBe(true);
+  }
 });
 
 test('crates are filled from their table, whatever it lacks', () => {
