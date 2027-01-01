@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { loadModules } from '../../core/context.ts';
 import type { Core } from '../../core/core.ts';
+import type { Hidden } from './hidden.ts';
+import { sameMap } from './index.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 
 /** The real world, generated in its thread by two processes. */
@@ -46,17 +48,81 @@ test('both processes give the same zone, ores and caves included, and what is hi
   expect(rows).toHaveLength(1);
 });
 
-test('nobody appears in water, in a wall or in a closed room: not in town, not at sea', async () => {
-  const cell = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
-  for (const [dx, dy] of [[3, 3], [130, 260], [255, 255], [400, 90], [508, 508]] as const) {
-    const c = await enter(0, { x: cell.x * ZONE_TILES + dx, y: cell.y * ZONE_TILES + dy });
-    const core = coreOf(c);
-    expect(stands(core, c.pos)).toBe(true);
-    expect(core.world.roomOf(c.pos)).toBe(0);
+test('nobody appears in water, in a wall or in a closed room: not in town, not by a river', async () => {
+  const points: [Vec, number, number][] = [[3, 3], [130, 260], [255, 255], [400, 90], [508, 508]].map(([dx, dy]) => [BRUSSELS, dx!, dy!]);
+  // In the water of Amsterdam and of Ostend, where the core finds nothing solid.
+  for (const city of [at(4.8952, 52.3702), at(2.9126, 51.2303)]) {
+    const { ground } = await game.cores[0]!.terrain(zoneIdAt(city.x, city.y), 0);
+    const wet = [...ground.keys()].filter((i) => ['shallows', 'surf'].includes(content.grounds.byId(ground[i]!)!.key));
+    expect(wet.length).toBeGreaterThan(100);
+    for (const k of [0.1, 0.5, 0.9]) {
+      const i = wet[Math.floor(wet.length * k)]!;
+      points.push([city, i % ZONE_TILES, Math.floor(i / ZONE_TILES)]);
+    }
   }
+  for (const [city, dx, dy] of points) {
+    const cell = zoneOf(zoneIdAt(city.x, city.y));
+    const c = await enter(0, { x: cell.x * ZONE_TILES + dx + 0.5, y: cell.y * ZONE_TILES + dy + 0.5 });
+    await c.until('dry', () => stands(coreOf(c), c.pos));
+    expect(coreOf(c).world.roomOf(c.pos)).toBe(0);
+    expect(Math.hypot(c.pos.x - cell.x * ZONE_TILES - dx, c.pos.y - cell.y * ZONE_TILES - dy)).toBeLessThan(100);
+  }
+});
+
+const ashore = (c: TestClient): Promise<unknown> => c.until('ashore', () => game.cores.some((k) => k.world.players.has(c.id) && stands(k, c.pos)), 40_000);
+test('whoever is born at sea is brought ashore, even if he leaves before', async () => {
   const sailor = await enter(1, SEA);
-  await sailor.until('ashore', () => game.cores.some((k) => k.world.players.has(sailor.id) && stands(k, sailor.pos)), 40_000);
-  expect(zoneIdAt(sailor.pos.x, sailor.pos.y)).not.toBe(zoneIdAt(SEA.x, SEA.y));
+  const { token } = sailor;
+  await sailor.close();
+  // Long enough for the avatar to be saved as it is.
+  await expect.poll(() => game.cores.some((k) => k.world.players.has(sailor.id)), { timeout: 20_000 }).toBe(false);
+  const again = await TestClient.resume(game.ports[1]!, token);
+  clients.push(again);
+  await ashore(again);
+  expect(zoneIdAt(again.pos.x, again.pos.y)).not.toBe(zoneIdAt(SEA.x, SEA.y));
+  // One who was saved on a rock by an older version, and is no newcomer any more.
+  const core = coreOf(again);
+  await core.players.teleport(core.world.players.get(again.id)!, { ...at(2.5, 51.45), level: 0 });
+  await again.next('welcome');
+  await ashore(again);
+});
+
+test('in the middle of an ocean, one goes where the game starts, and the ocean is not drawn', async () => {
+  const count = async (): Promise<number> => Number((await game.cores[0]!.db.query('SELECT count(*) AS n FROM world_hidden')).rows[0].n);
+  const before = await count();
+  const crew = await Promise.all([0, 1, 2].map((k) => enter(k % 2, { x: at(-40, 40).x + k, y: at(-40, 40).y })));
+  await Promise.all(crew.map(ashore));
+  for (const c of crew) expect(Math.hypot(c.pos.x - BRUSSELS.x, c.pos.y - BRUSSELS.y)).toBeLessThan(200);
+  // The zones around the one where they were born, and around Brussels: seen, not searched.
+  expect((await count()) - before).toBeLessThan(25);
+});
+
+test('many zones asked at once all have their crates', async () => {
+  const core = game.cores[0]!;
+  const { x, y } = zoneOf(zoneIdAt(at(4.8357, 45.764).x, at(4.8357, 45.764).y));
+  // Even columns belong to this process.
+  const ids = Array.from({ length: 20 }, (_, k) => zoneIdAt((x - (x % 2) + 2 * ((k % 5) - 2)) * ZONE_TILES, (y + Math.floor(k / 5) - 2) * ZONE_TILES));
+  await Promise.all(ids.map((id) => core.zones.ensure(id)));
+  const { rows } = await core.db.query<{ zone_id: string; hidden: Hidden }>('SELECT zone_id, hidden FROM world_hidden WHERE zone_id = ANY($1)', [ids]);
+  expect(rows).toHaveLength(20);
+  const wanted = Object.fromEntries(rows.map((r) => [Number(r.zone_id), r.hidden.crates.filter(([level]) => level === 0).length]));
+  expect(Object.values(wanted).filter((n) => n > 5).length).toBeGreaterThan(3);
+  const def = content.structures.need('forgotten-crate').id;
+  // An idle zone leaves after a while, with its crates: counted when they come.
+  const seen: Record<number, number> = {};
+  await expect.poll(() => {
+    for (const id of ids) seen[id] = Math.max(seen[id] ?? 0, [...core.world.entities.values()].filter((e) => e.def === def && e.zone === id && !e.ghost).length);
+    return seen;
+  }, { timeout: 20_000, interval: 50 }).toEqual(wanted);
+});
+
+test('a world drawn from another map, or another seed, is noticed', async () => {
+  const { db } = game.cores[0]!;
+  const { print } = (await db.query<{ print: string }>('SELECT print FROM world_map')).rows[0]!;
+  expect(await sameMap(db, print)).toBe(true);
+  expect(await sameMap(db, 'another')).toBe(false);
+  // The first map stays the good one.
+  expect(await sameMap(db, print)).toBe(true);
 });
 
 test('crates wait in the houses, filled once, and a player outside is told nothing of them', async () => {
@@ -99,6 +165,13 @@ test('the overview map: pictures with a cache, its attribution, and refusals', a
   const other = await fetch(`http://127.0.0.1:${game.ports[1]}/api/a-world/map/14/${x}/${y}.png`);
   expect(Buffer.compare(bytes, Buffer.from(await other.arrayBuffer()))).toBe(0);
   expect((await fetch(`${url}/14/${x}/${y}.png`, { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
+  const names = await fetch(`${url}/11/${x >> 3}/${y >> 3}.json`);
+  expect(names.headers.get('content-type')).toBe('application/json');
+  expect(await names.json()).toContainEqual(expect.objectContaining({ fr: 'Bruxelles', en: 'Brussels', kind: 'city' }));
+  // Many readers of the same page: one drawing. Too many pages at once: told to come back, and nothing breaks.
+  expect((await Promise.all(Array.from({ length: 150 }, () => fetch(`${url}/12/${x >> 2}/${y >> 2}.png`).then((r) => r.status)))).every((s) => s === 200)).toBe(true);
+  const crowd = await Promise.all(Array.from({ length: 130 }, (_, k) => fetch(`${url}/12/${k}/9.png`).then((r) => r.status)));
+  expect(new Set(crowd)).toEqual(new Set([200, 503]));
   for (const bad of ['15/0/0.png', '3/8/0.png', '3/0/8.png', '3/0/0.jpg', 'x/0/0.png', '3/0', '-1/0/0.png', `14/${WORLD_ZONES}/0.png`]) expect((await fetch(`${url}/${bad}`)).status, bad).toBe(404);
 });
 

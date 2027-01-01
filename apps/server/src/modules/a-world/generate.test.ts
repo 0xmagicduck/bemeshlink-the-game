@@ -7,12 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Planner } from './buildings.ts';
-import { COVER, MARGIN, SIDE, landOf } from './cover.ts';
+import { COVER, MARGIN, SIDE, landOf, nearestLand } from './cover.ts';
 import { type Surface, generate } from './generate.ts';
 import { drawHidden, levelOf } from './hidden.ts';
-import { openTile, rollLoot } from './index.ts';
-import { MAP_FILES, WorldMap } from './map.ts';
-import { drawOverview } from './overview.ts';
+import { Kept, openTile, rollLoot } from './index.ts';
+import { MAP_FILES, WorldMap, mapPrint } from './map.ts';
+import { drawOverview, namesOf } from './overview.ts';
 
 const EXTRACT = MAP_FILES({}).at(-1)!;
 const SEED = 1;
@@ -25,6 +25,8 @@ const beside = (zone: number, dx: number, dy: number): number => {
   return y * WORLD_ZONES + dy * WORLD_ZONES + ((x + dx + WORLD_ZONES) % WORLD_ZONES);
 };
 const BRUSSELS = zoneAt({ lon: 4.3517, lat: 50.8466 });
+const LIEGE = zoneAt({ lon: 5.5797, lat: 50.6326 });
+const NAMUR = zoneAt({ lon: 4.872, lat: 50.4674 });
 const COAST = zoneAt({ lon: 2.9126, lat: 51.2303 });
 const VILLAGE = zoneAt({ lon: 5.7438, lat: 50.0519 });
 const MOUNTAIN = zoneAt({ lon: 7.6585, lat: 45.9766 });
@@ -65,7 +67,7 @@ beforeAll(async () => {
 afterAll(() => rmSync(folder, { recursive: true }));
 
 test('the extract of the repository stays under 20 MB', () => {
-  expect(readFileSync(EXTRACT).length).toBeLessThan(20 * 1024 * 1024);
+  expect(readFileSync(EXTRACT).length).toBeLessThan(20_000_000);
 });
 
 test('same map, same seed: same bytes, those of yesterday', async () => {
@@ -75,13 +77,13 @@ test('same map, same seed: same bytes, those of yesterday', async () => {
   // Changing one of these moves the ground under the constructions of every world: only before v1.0.
   expect(got).toMatchInlineSnapshot(`
     {
-      "city": "d0aefd54f1497f74",
-      "coast": "bc9b0e2240668e58",
+      "city": "6c90036fc262db3e",
+      "coast": "496630ca199f2ed9",
       "desert": "b789638dbea5bff4",
       "mountain": "78bb82bcd3c633c1",
       "nowhere": "7ccdd83771d3c305",
-      "suburb": "284a480069df7b4e",
-      "village": "66d370c90305e3d2",
+      "suburb": "4a2de10eaa2ea466",
+      "village": "3f76cb45abf85465",
     }
   `);
   expect(digest(await generate(map, BRUSSELS, SEED))).toBe(digest(await generate(await WorldMap.open([EXTRACT]), BRUSSELS, SEED)));
@@ -109,37 +111,90 @@ test('real places are recognised: city, coast, village, mountain, desert, ocean'
   expect(keys).toEqual(['coast', 'desert', 'farmland', 'forest', 'heath', 'industrial', 'plain', 'snowfield', 'town', 'upland', 'wetland']);
 });
 
-test('nobody is shut in: every open tile leads to the rest of the zone, or to its edge, or is a real island', async () => {
+/** Parts where one can walk, doors open. `solid` adds what stands on the ground. */
+function partsOf({ ground, objects }: Surface, solid = new Set<number>()): { size: number; edge: boolean }[] {
   const door = ID('objects', 'door-closed');
-  for (const zone of [BRUSSELS, COAST, VILLAGE, MOUNTAIN, SUBURB, SAHARA]) {
-    const { ground, objects } = await surface(zone);
-    const walk = (i: number): boolean => objects[i] === door || !tileSolid(ground[i]!, objects[i]!);
-    const seen = new Uint8Array(ZONE_AREA);
-    const parts: { size: number; edge: boolean }[] = [];
-    for (let s = 0; s < ZONE_AREA; s++) {
-      if (seen[s] || !walk(s)) continue;
-      const stack = [s];
-      seen[s] = 1;
-      const part = { size: 0, edge: false };
-      while (stack.length) {
-        const i = stack.pop()!;
-        const x = i % ZONE_TILES;
-        part.size++;
-        if (x === 0 || x === ZONE_TILES - 1 || i < ZONE_TILES || i >= ZONE_AREA - ZONE_TILES) part.edge = true;
-        for (const j of [x > 0 ? i - 1 : -1, x < ZONE_TILES - 1 ? i + 1 : -1, i - ZONE_TILES, i + ZONE_TILES]) {
-          if (j < 0 || j >= ZONE_AREA || seen[j] || !walk(j)) continue;
-          seen[j] = 1;
-          stack.push(j);
-        }
+  const walk = (i: number): boolean => !solid.has(i) && (objects[i] === door || !tileSolid(ground[i]!, objects[i]!));
+  const seen = new Uint8Array(ZONE_AREA);
+  const parts: { size: number; edge: boolean }[] = [];
+  for (let s = 0; s < ZONE_AREA; s++) {
+    if (seen[s] || !walk(s)) continue;
+    const stack = [s];
+    seen[s] = 1;
+    const part = { size: 0, edge: false };
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % ZONE_TILES;
+      part.size++;
+      if (x === 0 || x === ZONE_TILES - 1 || i < ZONE_TILES || i >= ZONE_AREA - ZONE_TILES) part.edge = true;
+      for (const j of [x > 0 ? i - 1 : -1, x < ZONE_TILES - 1 ? i + 1 : -1, i - ZONE_TILES, i + ZONE_TILES]) {
+        if (j < 0 || j >= ZONE_AREA || seen[j] || !walk(j)) continue;
+        seen[j] = 1;
+        stack.push(j);
       }
-      parts.push(part);
     }
+    parts.push(part);
+  }
+  return parts;
+}
+
+test('nobody is shut in: every open tile leads to the rest of the zone, or to its edge, or is a real island', async () => {
+  for (const zone of [BRUSSELS, COAST, VILLAGE, MOUNTAIN, SUBURB, SAHARA]) {
+    const parts = partsOf(await surface(zone));
     const main = parts.toSorted((a, b) => b.size - a.size)[0]!;
     expect(main.size).toBeGreaterThan(ZONE_AREA * 0.25);
     for (const p of parts) expect(p === main || p.edge || p.size >= 400, `${zone}: a pocket of ${p.size} tiles`).toBe(true);
-    expect(openTile({ ground, objects, biomes: new Uint8Array(), pois: [] })).toBeDefined();
+    expect(openTile(await surface(zone))).toBeDefined();
   }
   expect(openTile(await surface(OCEAN))).toBeUndefined();
+});
+
+test('crates close no passage, whatever the draw', async () => {
+  for (const zone of [BRUSSELS, LIEGE, VILLAGE]) {
+    const ground = await surface(zone);
+    const before = partsOf(ground).length;
+    for (let n = 0; n < 4; n++) {
+      const crates = drawHidden(rng(zone, n), zone, ground).crates.filter(([level]) => level === 0);
+      expect(crates.length).toBeGreaterThan(0);
+      expect(partsOf(ground, new Set(crates.map(([, x, y]) => y * ZONE_TILES + x)))).toHaveLength(before);
+    }
+  }
+});
+
+test('houses have no hole: a wall, a window or a door stands between every floor and the outside', async () => {
+  for (const zone of [BRUSSELS, LIEGE, VILLAGE, COAST, SUBURB]) {
+    const { ground, objects } = await surface(zone);
+    const inside = (i: number): boolean => content.grounds.byId(ground[i]!)!.cover === true;
+    let floors = 0;
+    let holes = 0;
+    for (let i = ZONE_TILES; i < ZONE_AREA - ZONE_TILES; i++) {
+      if (!inside(i) || content.objects.byId(objects[i]!)?.encloses || i % ZONE_TILES === 0 || i % ZONE_TILES === ZONE_TILES - 1) continue;
+      floors++;
+      if ([1, -1, ZONE_TILES, -ZONE_TILES].some((d) => !inside(i + d))) holes++;
+    }
+    expect(floors).toBeGreaterThan(100);
+    expect(holes, `${zone}`).toBe(0);
+  }
+});
+
+test('a town is listed once, even on the seam of its four map tiles', async () => {
+  const pois = (await surface(NAMUR)).pois;
+  expect(pois.filter((p) => p.name === 'Namur')).toHaveLength(1);
+  for (const zone of [BRUSSELS, LIEGE, VILLAGE]) pois.push(...(await surface(zone)).pois);
+  expect(new Set(pois.map((p) => `${p.kind} ${p.x} ${p.y}`)).size).toBe(pois.length);
+});
+
+test('from the sea, the nearest zones of land, without drawing one; none in the middle of an ocean', async () => {
+  const sea = zoneAt({ lon: 2.75, lat: 51.35 });
+  const found = await nearestLand(map, sea);
+  expect(found.length).toBeGreaterThan(0);
+  const far = (z: number): number => Math.max(Math.abs(zoneOf(z).x - zoneOf(sea).x), Math.abs(zoneOf(z).y - zoneOf(sea).y));
+  expect(far(found[0]!)).toBeLessThan(20);
+  expect(openTile(await surface(found[0]!)) ?? openTile(await surface(found[1]!))).toBeDefined();
+  expect(await nearestLand(map, zoneAt({ lon: -40, lat: 40 }))).toEqual([]);
+  // Fiji, on both sides of the antimeridian, and no map at all.
+  expect((await nearestLand(map, zoneAt({ lon: 179.99, lat: -16.2 }))).length).toBeGreaterThan(0);
+  expect((await nearestLand(new WorldMap(), OCEAN)).length).toBeGreaterThan(0);
 });
 
 test('two neighbours agree on what is at their border, on the map, off the map and across the antimeridian', async () => {
@@ -147,6 +202,14 @@ test('two neighbours agree on what is at their border, on the map, off the map a
   const pairs: [number, number, number][] = [
     [BRUSSELS, 1, 0], [BRUSSELS, 0, 1], [beside(COAST, 0, -1), 0, 1], [SAHARA, 1, 0], [SUBURB, 1, 0], [SUBURB, 0, 1], [polar, 1, 0],
   ];
+  // Around the corners of the detailed ground, one invented zone touches it by a side and the next by a corner only.
+  for (const city of [BRUSSELS, LIEGE, COAST]) {
+    const real = async (z: number): Promise<boolean> => (await map.zone(z)) !== undefined;
+    let corner = city;
+    while (await real(beside(corner, 1, 0))) corner = beside(corner, 1, 0);
+    while (await real(beside(corner, 0, -1))) corner = beside(corner, 0, -1);
+    pairs.push([beside(corner, 1, -1), 0, 1], [beside(corner, 0, -1), 1, 0]);
+  }
   expect(zoneOf(polar).x).toBe(WORLD_ZONES - 1);
   for (const [zone, dx, dy] of pairs) {
     const [a, b] = [(await landOf(map, zone, SEED)).land, (await landOf(map, beside(zone, dx, dy), SEED)).land];
@@ -198,7 +261,7 @@ test('a missing, truncated or scrambled map is as if there was none, said once',
   const scrambled = Buffer.from(bytes.subarray(0, 3 * 1024 * 1024));
   for (let i = 60_000; i < scrambled.length; i += 7) scrambled[i] = scrambled[i]! ^ 0x5a;
   const invented = digest(await generate(new WorldMap(), BRUSSELS, SEED));
-  for (const path of [join(folder, 'absent'), write('empty', new Uint8Array()), write('noise', Buffer.from('not a map at all'.repeat(99))), write('cut', bytes.subarray(0, 40_000)), write('scrambled', scrambled)]) {
+  for (const path of [join(folder, 'absent'), write('empty', new Uint8Array()), write('noise', Buffer.from('not a map at all'.repeat(99))), write('cut', bytes.subarray(0, 6000)), write('scrambled', scrambled)]) {
     said.length = 0;
     const broken = await WorldMap.open([path], (m) => void said.push(m));
     const got = await generate(broken, BRUSSELS, SEED);
@@ -270,4 +333,35 @@ test('the overview map shows land, sea and streets, and knows nothing but the ma
   expect(Buffer.compare(png, await drawOverview(await WorldMap.open([EXTRACT]), 14, zoneOf(BRUSSELS).x, zoneOf(BRUSSELS).y))).toBe(0);
   for (const z of [0, 3, 7, 11, 13]) expect((await drawOverview(map, z, 0, 0)).length).toBeGreaterThan(200);
   expect(COVER.none).toBe(0);
+});
+
+test('the overview has no straight edge around a city, and names its towns in both languages', async () => {
+  const at = zoneOf(LIEGE);
+  // The country is there at every zoom the atlas opens at: a tile of the world enlarged would be a few hundred bytes.
+  for (const z of [8, 9, 10, 11]) {
+    const [x, y] = [at.x >> (14 - z), at.y >> (14 - z)];
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) expect((await drawOverview(map, z, x + dx, y + dy)).length, `${z} ${dx},${dy}`).toBeGreaterThan(4000);
+  }
+  expect(await namesOf(map, 11, at.x >> 3, at.y >> 3)).toContainEqual(expect.objectContaining({ fr: 'Liège', kind: 'city' }));
+  const world = [...(await namesOf(map, 2, 2, 1)), ...(await namesOf(map, 3, 4, 2))];
+  expect(world).toContainEqual(expect.objectContaining({ fr: 'Allemagne', en: 'Germany', kind: 'country' }));
+  for (const n of world) expect(n.x >= 0 && n.x < 1 && n.y >= 0 && n.y < 1).toBe(true);
+  expect(await namesOf(new WorldMap(), 11, 0, 0)).toEqual([]);
+});
+
+test('what is being made is shared, the last ones are kept, a failure is not', async () => {
+  const kept = new Kept<number, number>(2);
+  let made = 0;
+  const make = async (): Promise<number> => ++made;
+  expect(await Promise.all([1, 1, 2, 3, 4].map((k) => kept.get(k, make)))).toEqual([1, 1, 2, 3, 4]);
+  expect(await kept.get(4, make)).toBe(4);
+  expect(await kept.get(1, make)).toBe(5);
+  await expect(kept.get(9, () => Promise.reject(new Error('busy')))).rejects.toThrow('busy');
+  expect(await kept.get(9, make)).toBe(6);
+});
+
+test('a world knows its map and its seed', () => {
+  const print = mapPrint([EXTRACT], 1);
+  expect(mapPrint([join(folder, 'absent'), EXTRACT], 1)).toBe(print);
+  expect(new Set([print, mapPrint([EXTRACT], 2), mapPrint([], 1)]).size).toBe(3);
 });

@@ -24,9 +24,13 @@ export class Generator {
     const started = performance.now();
     return this.#ask<Surface>(this.#zones, { zone }).finally(() => (this.lastMs = performance.now() - started));
   }
-  /** Undefined when too many are waiting. */
-  picture(z: number, x: number, y: number): Promise<Uint8Array> | undefined {
-    return this.#pictures.length >= MAX_PICTURES ? undefined : this.#ask<Uint8Array>(this.#pictures, { z, x, y });
+  /** The nearest zones out of the water, as the map of the world shows them. */
+  land(around: number): Promise<number[]> {
+    return this.#ask<number[]>(this.#zones, { around });
+  }
+  /** Picture of the overview, or the names to write on it. Fails when too many are waiting. */
+  picture(z: number, x: number, y: number, names: boolean): Promise<Uint8Array> {
+    return this.#pictures.length >= MAX_PICTURES ? Promise.reject(new Error('too many pictures asked')) : this.#ask<Uint8Array>(this.#pictures, { z, x, y, names });
   }
   #ask<T>(queue: Waiting[], job: Job): Promise<T> {
     return new Promise<T>((done, fail) => {

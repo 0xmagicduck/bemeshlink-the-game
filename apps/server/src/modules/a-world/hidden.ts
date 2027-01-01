@@ -109,19 +109,37 @@ export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
 
   // Crates left in the houses: against nothing that leads anywhere, out of sight of the street.
   const houses = new Set<number>();
+  // Furniture that blocks is built with the zone, and is not in the objects.
+  const filled = new Set(surface.furniture.filter((f) => f.level === 0).map((f) => at(f.x, f.y)));
   for (let n = 0; n < 900 && houses.size < 36; n++) {
     const [x, y] = [rng.int(2, ZONE_TILES - 3), rng.int(2, ZONE_TILES - 3)];
     const i = at(x, y);
     if (surface.ground[i] !== FLOORBOARDS || surface.objects[i]) continue;
     const beside = [i - 1, i + 1, i - ZONE_TILES, i + ZONE_TILES];
     if (beside.some((j) => content.objects.byId(surface.objects[j]!)?.toggles) || beside.filter((j) => surface.objects[j]).length < 2 || rng.chance(0.3)) continue;
+    if (!canBlock(i, (j) => !tileSolid(surface.ground[j]!, surface.objects[j]!) && !filled.has(j))) continue;
     const room = roomAround(x, y, { covered: (a, b) => surface.ground[at(a, b)] === FLOORBOARDS, encloses: (a, b) => !!content.objects.byId(surface.objects[at(a, b)]!)?.encloses });
     const key = room?.length ? Math.min(...room.map((t) => at(t.x, t.y))) : i;
     if (houses.has(key)) continue;
     houses.add(key);
+    filled.add(i);
     out.crates.push([0, x, y, 'crate-house']);
   }
   return out;
+}
+
+/** The eight tiles around one, in order: every other one is beside it, the rest are its corners. */
+const RING = [-ZONE_TILES, 1 - ZONE_TILES, 1, 1 + ZONE_TILES, ZONE_TILES, ZONE_TILES - 1, -1, -1 - ZONE_TILES];
+/** Whether those who stand beside a tile can still reach each other without it, by the tiles around. */
+function canBlock(i: number, open: (i: number) => boolean): boolean {
+  const ring = RING.map((d) => open(i + d));
+  const beside = [0, 2, 4, 6].filter((k) => ring[k]);
+  // Going round, each passage that is cut separates; one cut leaves the other way round.
+  return beside.length > 0 && beside.filter((k, n) => {
+    const next = beside[(n + 1) % beside.length]!;
+    for (let m = (k + 1) % 8; m !== next; m = (m + 1) % 8) if (!ring[m]) return true;
+    return false;
+  }).length <= 1;
 }
 
 /** A winding gallery from a ramp, wider in places. Returns its far end. */

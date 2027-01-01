@@ -88,13 +88,13 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 
 ## Lot A : carte et monde
 - **Une zone se lit dans quatre tuiles de zoom 15, pas dans sa tuile de zoom 14** : au zoom 14, Protomaps a déjà fondu les maisons en pâtés.
-- **L'extrait du dépôt pèse 18 Mo** : 163 zones détaillées autour des villes de départ et de quelques lieux (côte, village d'Ardenne, haute montagne), plus le monde entier en grossier (zoom 5). On n'y garde que les champs lus par le générateur. Hors de ces zones, la mer et la terre restent vraies ; routes et villages sont inventés.
+- **L'extrait du dépôt pèse 19 Mo** : 163 zones détaillées autour des villes de départ et de quelques lieux (côte, village d'Ardenne, haute montagne), le pays autour d'elles aux zooms 8 et 9 pour l'atlas, et le monde entier en grossier (zoom 5). On n'y garde que les champs lus par le générateur ; les maisons y perdent les décrochements de moins de deux mètres. Hors de ces zones, la mer et la terre restent vraies ; routes et villages sont inventés.
 - **La Belgique se découpe selon un contour simplifié, pas un rectangle** : 885 Mo au lieu de 1,26 Go.
-- **La carte se choisit avant d'ouvrir le monde** : en changer déplacerait les murs sous les bases. Le serveur ne mélange pas deux versions.
-- **Entre une zone détaillée et une zone inventée, la couverture se fond sur 72 tuiles**, en miroir depuis le côté détaillé, et les routes s'effilochent : pas de ligne droite au milieu d'un champ. Le côté détaillé ne change jamais.
+- **La carte se choisit avant d'ouvrir le monde** : en changer déplacerait les murs sous les bases. Le monde retient l'empreinte de sa carte et de sa graine ; si elle change, le serveur l'écrit en erreur à chaque démarrage, sans refuser de partir : un fichier perdu ne doit pas fermer le jeu.
+- **Entre une zone détaillée et une zone inventée, la couverture se fond sur 72 tuiles**, en miroir depuis le côté détaillé, coins compris, et les routes s'effilochent : pas de ligne droite au milieu d'un champ. Le côté détaillé ne change jamais.
 - **Ce qui est caché est tiré une fois par zone et enregistré** (`world_hidden`) : grottes, abris, filons, repaires, caisses. La graine est publique, le reste ne doit pas s'en déduire. Si deux processus tirent la même zone, la première ligne écrite fait foi.
 - **Une caisse est une structure, remplie à la première visite de la zone**, jamais de nouveau : sinon il suffirait de s'éloigner pour la regarnir. Le retour du butin appartient aux saisons et aux événements.
-- **Tout bâtiment a une sortie vers le reste de la zone** : après le dessin, une passe ouvre les espaces fermés. Un nouveau joueur dont le point tombe dans l'eau ou dans un mur est mené au sol libre le plus proche, même à des dizaines de kilomètres s'il est en mer.
+- **Tout bâtiment a une sortie vers le reste de la zone** : après le dessin, une passe ouvre les espaces fermés. Un nouveau joueur dont le point tombe dans l'eau ou dans un mur est mené au sol sec et libre le plus proche, même à des dizaines de kilomètres s'il est en mer ; en plein océan, il commence à Bruxelles. Le droit à ce secours reste noté sur le personnage jusqu'à ce qu'il ait touché terre : quitter le jeu ne le perd pas.
 - **Un îlot isolé par l'eau dans une zone est inondé** s'il est trop petit pour y vivre, sauf s'il touche un bord : son voisin peut le relier.
 - **Le relief reste une fonction de `shared`** : la carte n'a pas d'altitude. Pentes et sommets décident des éboulis, de la neige et des pins ; dans les Alpes, c'est la couverture réelle (roche, glacier) qui parle.
 - **Un sentier disparaît sur une place pavée** : la Grand-Place reste une place.
@@ -102,4 +102,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **La carte générale est dessinée par le serveur** dans les couleurs du jeu, du zoom 0 au zoom 14, dans le même fil que le terrain et après lui. Elle est publique et gardée en cache : elle ne dépend d'aucun joueur.
 - **Le crédit OpenStreetMap est toujours à l'écran**, en haut à gauche, et dans l'atlas : le sol lui-même vient de ces données.
 - **Les tests du cœur gardent un monde simple et fixe** (une clairière, une maison, une rampe) : ils ne dépendent ni de la carte ni du générateur.
-- **Limite connue** : dans un port, l'eau douce et l'eau de mer se touchent par une ligne droite, car la carte range les bassins à part.
+- **La terre la plus proche se cherche sur la carte du monde**, pas en générant des zones : un invité en plein océan ne fait plus travailler le serveur pour tout le monde.
+- **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
+- **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
+- **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.

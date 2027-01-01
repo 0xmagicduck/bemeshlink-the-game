@@ -22,6 +22,29 @@
   max-width: none;
   user-select: none;
 }
+.atlas-name {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: var(--text);
+  font: 15px var(--names);
+  white-space: nowrap;
+  text-shadow: var(--relief);
+  pointer-events: none;
+  user-select: none;
+}
+.atlas-city {
+  font-size: 19px;
+}
+.atlas-country {
+  font-size: 21px;
+  letter-spacing: 0.12em;
+}
+.atlas-water {
+  color: var(--muted);
+  font-size: 17px;
+  font-style: italic;
+}
 .atlas-tools {
   display: flex;
   gap: 8px;

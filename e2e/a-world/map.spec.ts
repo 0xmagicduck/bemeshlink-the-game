@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { content } from '../../packages/content/src/index.ts';
-import type { Vec } from '../../packages/shared/src/index.ts';
+import { type Vec, lonLatToTile } from '../../packages/shared/src/index.ts';
 import { Player } from '../game.ts';
 import { find } from './ground.ts';
 
@@ -64,6 +64,17 @@ for (const [name, options] of [
     // Turning the pages does not make one walk.
     expect(await p.position()).toEqual(before);
     await expect(credit.last()).toBeVisible();
+    // Another city of the list, at the scales where the versioned map has the least ground.
+    await p.teleport(lonLatToTile({ lon: 5.5797, lat: 50.6326 }));
+    await p.page.waitForTimeout(1000);
+    await p.page.getByRole('button', { name: 'Revenir ici' }).click();
+    for (const scale of [11, 10, 9, 8]) {
+      await p.page.getByRole('button', { name: 'Plus loin' }).click();
+      await expect(sheet.locator(`img[src^="/api/a-world/map/${scale}/"]`).first()).toBeAttached();
+      await expect.poll(loaded, { timeout: 30_000 }).toBe(true);
+      await expect(sheet.getByText('Liège', { exact: true })).toBeVisible();
+      await shot(`atlas-liege-${scale}`);
+    }
     expect(await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
     await context.close();

@@ -2,7 +2,8 @@ import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { ZONE_TILES, zoneOf } from '@bml/shared';
 import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
-import { existsSync, openSync, read } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, openSync, read, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Point } from './raster.ts';
@@ -14,6 +15,22 @@ const COVER_ZOOM = 7;
 const KEPT = 24;
 
 export const MAP_FILES = (env: NodeJS.ProcessEnv): string[] => [env.BML_MAP_FILE || join(import.meta.dirname, '../../../../../data/belgium.pmtiles'), join(import.meta.dirname, 'map.pmtiles')];
+
+/** What tells one map from another, and one seed: the sizes and the headers, which hold the place of everything. */
+export function mapPrint(files: string[], seed: number): string {
+  const digest = createHash('sha256').update(String(seed));
+  for (const path of files) {
+    const size = statSync(path, { throwIfNoEntry: false })?.size;
+    if (!size) continue;
+    const header = Buffer.alloc(HEADER);
+    const fd = openSync(path, 'r');
+    readSync(fd, header, 0, HEADER, 0);
+    closeSync(fd);
+    digest.update(String(size)).update(header);
+  }
+  return digest.digest('hex').slice(0, 16);
+}
+const HEADER = 127;
 
 const readAt = promisify(read);
 function openFile(path: string): PMTiles {
@@ -29,7 +46,7 @@ function openFile(path: string): PMTiles {
   });
 }
 
-export type Feature = { layer: string; kind: string; detail: string; name: string; tunnel: boolean; bridge: boolean; type: 1 | 2 | 3; /** In the square of the tile, 0..1 outside of its margins */ rings(): Point[][] };
+export type Feature = { layer: string; kind: string; detail: string; name: string; /** Names in the two languages of the game, or the local one */ fr: string; en: string; /** Places: the more people, the higher */ rank: number; tunnel: boolean; bridge: boolean; type: 1 | 2 | 3; /** In the square of the tile, 0..1 outside of its margins */ rings(): Point[][] };
 export type Tile = { z: number; x: number; y: number; features: Feature[] };
 
 /** The map files there are, in order. One that is missing or broken is as if there was none: the generator invents. */
@@ -113,9 +130,9 @@ function features(bytes: Uint8Array): Feature[] {
   for (const [layer, l] of Object.entries(new VectorTile(new PbfReader(bytes)).layers)) {
     for (let i = 0; i < l.length; i++) {
       const f: VectorTileFeature = l.feature(i);
-      const { kind, kind_detail, name, is_tunnel, is_bridge } = f.properties;
+      const { kind, kind_detail, name, 'name:fr': fr = name, 'name:en': en = name, population_rank, is_tunnel, is_bridge } = f.properties;
       if (kind === 'building_part' || f.type === 0) continue;
-      out.push({ layer, kind: text(kind), detail: text(kind_detail), name: text(name), tunnel: !!is_tunnel, bridge: !!is_bridge, type: f.type, rings: () => f.loadGeometry().map((ring) => ring.map((p) => ({ x: p.x / l.extent, y: p.y / l.extent }))) });
+      out.push({ layer, kind: text(kind), detail: text(kind_detail), name: text(name), fr: text(fr), en: text(en), rank: Number(population_rank ?? 0), tunnel: !!is_tunnel, bridge: !!is_bridge, type: f.type, rings: () => f.loadGeometry().map((ring) => ring.map((p) => ({ x: p.x / l.extent, y: p.y / l.extent }))) });
     }
   }
   return out;

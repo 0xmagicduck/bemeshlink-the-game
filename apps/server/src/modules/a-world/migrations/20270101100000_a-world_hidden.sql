@@ -3,3 +3,8 @@ CREATE TABLE world_hidden (
   zone_id bigint PRIMARY KEY,
   hidden jsonb NOT NULL
 );
+-- Digest of the map files and of the seed this world was drawn from. Changing them moves the ground under what players built.
+CREATE TABLE world_map (
+  id smallint PRIMARY KEY CHECK (id = 1),
+  print text NOT NULL
+);

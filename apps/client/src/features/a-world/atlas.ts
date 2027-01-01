@@ -20,3 +20,20 @@ export function tilesAround(centre: Vec, zoom: number): { key: string; src: stri
   }
   return out;
 }
+
+/** What the server answers for the names of a tile: see `namesOf` in the same file. */
+export type PlaceName = { fr: string; en: string; kind: 'country' | 'water' | 'city' | 'town' | 'village'; rank: number; x: number; y: number };
+export type Label = { key: string; text: string; kind: PlaceName['kind']; x: number; y: number };
+const ORDER: PlaceName['kind'][] = ['country', 'water', 'city', 'town', 'village'];
+/** Pixels of a letter and of a line, in the largest size. Wide on purpose: a printed map leaves air between its names. */
+const LETTER = 10;
+const LINE = 26;
+/** Names to write on the sheet, the important ones first; one that would touch another is left out. */
+export function lettering(tiles: { key: string; x: number; y: number }[], names: (key: string) => readonly PlaceName[], text: (name: PlaceName) => string): Label[] {
+  const all = tiles.flatMap((t) => names(t.key).map((n, i) => ({ key: `${t.key}/${i}`, text: text(n), kind: n.kind, rank: n.rank, x: Math.round(t.x + n.x * TILE), y: Math.round(t.y + n.y * TILE) })));
+  const out: Label[] = [];
+  for (const { rank: _, ...label } of all.toSorted((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.rank - a.rank)) {
+    if (out.every((o) => Math.abs(o.x - label.x) > ((o.text.length + label.text.length) * LETTER) / 2 || Math.abs(o.y - label.y) > LINE)) out.push(label);
+  }
+  return out;
+}

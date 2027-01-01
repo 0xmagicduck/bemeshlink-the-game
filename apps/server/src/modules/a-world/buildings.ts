@@ -226,7 +226,12 @@ export function openUp(terrain: { ground: Uint8Array; objects: Uint16Array }, so
       if (sizes[p]! < ISLAND && !open.has(p) && path.every((i) => !WALLS.has(terrain.objects[i]!))) flooded.add(p);
       continue;
     }
-    for (const i of path) if (!walk[i]) pierce(terrain, i, ford);
+    for (const i of path) {
+      if (walk[i]) continue;
+      pierce(terrain, i, ford);
+      // The next way through here takes the same door, and leaves it in its frame.
+      walk[i] = 1;
+    }
   }
   if (!flooded.size) return;
   for (let i = 0; i < ZONE_AREA; i++) {

@@ -1,13 +1,33 @@
 import { ZONE_TILES, clampY, wrapX } from '@bml/shared';
-import { useSignal } from '@preact/signals';
+import { signal, useSignal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import type { ClientFeature } from '../../core/api.ts';
 import { Button } from '../../core/kit.tsx';
-import { ATTRIBUTION, MAX_ZOOM, MIN_ZOOM, tilesAround } from './atlas.ts';
+import { ATTRIBUTION, MAX_ZOOM, MIN_ZOOM, type PlaceName, lettering, tilesAround } from './atlas.ts';
 import { drawing } from './sprites.ts';
 import './style.css';
 
 const ATLAS_ICON = 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14';
 const STEP_PX = 120;
+/** The server draws pictures after the ground, and refuses them when too many wait. */
+const TRIES = 4;
+const AGAIN_MS = 2000;
+
+/** One picture of the atlas, asked again when the server was too busy. */
+const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
+  const tries = useSignal(0);
+  return (
+    <img
+      src={tries.value ? `${src}?${tries.value}` : src}
+      alt=""
+      draggable={false}
+      width={256}
+      height={256}
+      style={{ transform: `translate(${x}px, ${y}px)` }}
+      onError={() => tries.value < TRIES && setTimeout(() => tries.value++, AGAIN_MS * (tries.value + 1))}
+    />
+  );
+};
 
 /** Drawings of the ground, and the printed atlas: the overview map, for whoever owns one. */
 export const feature: ClientFeature = {
@@ -25,6 +45,17 @@ export const feature: ClientFeature = {
       </a>
     );
 
+    /** Names of the tiles seen since the game was opened. */
+    const names = signal<Readonly<Record<string, readonly PlaceName[]>>>({});
+    const asked = new Set<string>();
+    const learn = async (key: string, src: string): Promise<void> => {
+      if (asked.has(key)) return;
+      asked.add(key);
+      const answer = await fetch(src.replace('.png', '.json')).catch(() => undefined);
+      if (answer?.ok) names.value = { ...names.value, [key]: (await answer.json()) as PlaceName[] };
+      else setTimeout(() => asked.delete(key), AGAIN_MS);
+    };
+
     /** The reader finds his cell, not his tile: an atlas has no needle. */
     const here = () => {
       const pos = ctx.state.me.peek()?.comps.pos ?? { x: 0, y: 0 };
@@ -40,6 +71,10 @@ export const feature: ClientFeature = {
       };
       const scale = (by: number): void => void (zoom.value = Math.min(Math.max(zoom.value + by, MIN_ZOOM), MAX_ZOOM));
       const keys: Record<string, () => void> = { ArrowLeft: () => pan(-STEP_PX, 0), ArrowRight: () => pan(STEP_PX, 0), ArrowUp: () => pan(0, -STEP_PX), ArrowDown: () => pan(0, STEP_PX), '+': () => scale(1), '-': () => scale(-1) };
+      const tiles = tilesAround(centre.value, zoom.value);
+      useEffect(() => {
+        for (const { key, src } of tiles) void learn(key, src);
+      });
       return (
         <>
           <div
@@ -67,8 +102,13 @@ export const feature: ClientFeature = {
             onPointerUp={() => (drag.value = undefined)}
             onPointerCancel={() => (drag.value = undefined)}
           >
-            {tilesAround(centre.value, zoom.value).map(({ key, src, x, y }) => (
-              <img key={key} src={src} alt="" draggable={false} width={256} height={256} style={{ transform: `translate(${x}px, ${y}px)` }} />
+            {tiles.map(({ key, ...picture }) => (
+              <Picture key={key} {...picture} />
+            ))}
+            {lettering(tiles, (key) => names.value[key] ?? [], (name) => name[ctx.lang.value]).map(({ key, text, kind, x, y }) => (
+              <span key={key} class={`atlas-name atlas-${kind}`} style={{ transform: `translate(${x}px, ${y}px) translate(-50%, -50%)` }}>
+                {text}
+              </span>
             ))}
           </div>
           <div class="atlas-tools">

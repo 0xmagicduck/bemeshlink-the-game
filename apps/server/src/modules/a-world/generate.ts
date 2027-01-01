@@ -71,7 +71,6 @@ export async function generate(map: WorldMap, zone: number, seed: number, plan?:
 }
 
 const windowAt = (i: number): number => (Math.floor(i / ZONE_TILES) + MARGIN) * SIDE + (i % ZONE_TILES) + MARGIN;
-const inZone = (p: Point): boolean => p.x >= 0 && p.y >= 0 && p.x < ZONE_TILES && p.y < ZONE_TILES;
 /** Shapes of one layer of a map tile, in tiles from the corner of the zone. */
 function placed(tile: Tile, origin: Point, layer: string): Point[][][] {
   const side = tileSide(tile.z);
@@ -81,11 +80,13 @@ function placed(tile: Tile, origin: Point, layer: string): Point[][][] {
 const pointsOf = (tiles: Tile[], origin: Point, layer: string) =>
   tiles.flatMap((t) => {
     const side = tileSide(t.z);
-    return t.features.filter((f) => f.layer === layer && f.type === 1).map((f) => {
+    return t.features.filter((f) => f.layer === layer && f.type === 1).flatMap((f) => {
       const p = f.rings()[0]![0]!;
-      return { kind: f.kind, detail: f.detail, name: f.name, x: Math.floor((t.x + p.x) * side - origin.x), y: Math.floor((t.y + p.y) * side - origin.y) };
+      // Each tile repeats the points of its neighbours near its edges.
+      if (p.x < 0 || p.y < 0 || p.x >= 1 || p.y >= 1) return [];
+      return [{ kind: f.kind, detail: f.detail, name: f.name, x: Math.floor((t.x + p.x) * side - origin.x), y: Math.floor((t.y + p.y) * side - origin.y) }];
     });
-  }).filter(inZone);
+  });
 
 const USES: Record<string, string> = { place_of_worship: 'church', station: 'station', school: 'school', hospital: 'hospital', townhall: 'townhall', fire_station: 'firestation', police: 'police', library: 'library' };
 /** What a building was, for its plan: from the points of the map, then from the ground around it. */
@@ -117,7 +118,7 @@ function paint(land: Land, units: Uint16Array, origin: Point, seed: number): Pic
   const out = { ground: new Uint8Array(ZONE_AREA), objects: new Uint16Array(ZONE_AREA), biomes: new Uint8Array(ZONE_CHUNKS * ZONE_CHUNKS) };
   const noise = (cell: number, n: number) => noiseField(origin.x, origin.y, ZONE_TILES, cell, seed + n);
   const [broad, patch, fine] = [noise(64, 1), noise(16, 2), noise(8, 3)];
-  const [shore, bank] = [distances(land, (c) => c !== COVER.sea && c !== COVER.water), distances(land, (c) => c === COVER.sea)];
+  const [shore, bank, basin] = [distances(land, (c) => c !== COVER.sea && c !== COVER.water), distances(land, (c) => c === COVER.sea), distances(land, (c) => c === COVER.water)];
   const row = origin.y / WORLD_TILES;
   // Distance to the nearer pole, and how cold it is: the snow thickens over some hundred zones.
   const north = Math.min(row, 1 - row);
@@ -133,10 +134,14 @@ function paint(land: Land, units: Uint16Array, origin: Point, seed: number): Pic
     for (let x = 0; x < ZONE_TILES; x++) {
       const i = y * ZONE_TILES + x;
       const w = (y + MARGIN) * SIDE + x + MARGIN;
-      const c = land.cover[w]!;
+      const mapped = land.cover[w]!;
       const way = land.way[w]!;
       const draw = hash(seed, origin.x + x, origin.y + y) / 2 ** 32;
       const pick = hash(seed, origin.x + x, origin.y + y, 7) / 2 ** 32;
+      // The map keeps the basins of a harbour apart from the sea, along a straight line: the two waters mix there.
+      const salt = (basin[w]! - bank[w]! + MARGIN + 1) / (2 * MARGIN + 2);
+      const mixed = (mapped === COVER.sea || mapped === COVER.water) && basin[w]! <= MARGIN && bank[w]! <= MARGIN;
+      const c = mixed ? (fine(x, y) * 0.5 + draw * 0.5 < salt ? COVER.sea : COVER.water) : mapped;
       const h = ((y >> 2) + 1) * n + (x >> 2) + 1;
       const [ex, ey] = [heights[h + 1]! - heights[h - 1]!, heights[h + n]! - heights[h - n]!];
       const steep = Math.sqrt(ex * ex + ey * ey) + (fine(x, y) - 0.5) * 0.9;
@@ -319,7 +324,10 @@ function inventTowns(land: Land, zone: number, seed: number): { houses: Point[][
   for (const [a, b] of [[west, east], [north, south]] as const) road([a, bend(a, centre), centre, bend(centre, b), b], 1.6, WAY.path, firm);
   if (hamlet) {
     const edge = noiseField(origin.x, origin.y, ZONE_TILES, 16, seed + 15);
-    for (let y = -radius; y <= radius; y++) for (let x = -radius; x <= radius; x++) if (x * x + y * y < (radius * (0.75 + edge(centre.x + x, centre.y + y) * 0.5)) ** 2 && dryLand(centre.x + x, centre.y + y)) land.cover[at(centre.x + x, centre.y + y)] = COVER.town;
+    for (let y = -radius; y <= radius; y++) for (let x = -radius; x <= radius; x++) {
+      const reach = radius * (0.75 + edge(centre.x + x, centre.y + y) * 0.5);
+      if (x * x + y * y < reach * reach && dryLand(centre.x + x, centre.y + y)) land.cover[at(centre.x + x, centre.y + y)] = COVER.town;
+    }
     pois.push({ kind: 'village', x: origin.x + centre.x, y: origin.y + centre.y, level: 0, radius });
   }
   // Blocks on a grid of the world, so that the streets of a town go on across a border.

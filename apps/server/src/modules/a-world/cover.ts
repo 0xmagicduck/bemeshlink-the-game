@@ -1,4 +1,4 @@
-import { WORLD_TILES, ZONE_TILES, hash, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { WORLD_TILES, WORLD_ZONES, ZONE_TILES, hash, zoneIdAt, zoneOf, zoneOrigin } from '@bml/shared';
 import { type Tile, type WorldMap, tileSide } from './map.ts';
 import { type Grid, type Point, fill, noiseField, stroke } from './raster.ts';
 
@@ -36,13 +36,13 @@ const LANDUSE: Record<string, number> = {
 /** Large areas that others lie on, whatever the order of the map. */
 const UNDER = new Set<number>([COVER.town, COVER.works]);
 const SALT = new Set(['ocean', 'bay', 'strait', 'fjord', 'sea']);
-const SMALL_WATER = new Set(['fountain', 'swimming_pool']);
+export const SMALL_WATER = new Set(['fountain', 'swimming_pool']);
 /** Width in tiles; a street and its two gutters are three. */
 const ROADS: Record<string, [way: number, width: number]> = { highway: [WAY.street, 4.2], major_road: [WAY.street, 3.2], minor_road: [WAY.street, 2.4], other: [WAY.street, 2], path: [WAY.path, 1.3], rail: [WAY.rail, 2.2] };
 const NARROW = new Set(['service', 'alley', 'driveway', 'parking_aisle', 'track', 'footway', 'sidewalk', 'crossing', 'steps', 'path']);
-const SKIPPED = new Set(['subway', 'light_rail_proposed', 'sidewalk', 'crossing']);
+export const SKIPPED = new Set(['subway', 'light_rail_proposed', 'sidewalk', 'crossing']);
 
-const landuse = (kind: string): number => LANDUSE[kind] ?? COVER.none;
+export const landuse = (kind: string): number => LANDUSE[kind] ?? COVER.none;
 
 /** Areas of a map tile with what covers them, those that lie under others first. */
 export function areasOf(tile: Tile): { rings: Point[][]; value: number }[] {
@@ -140,37 +140,39 @@ function inventedCover(origin: Point, seed: number): (i: number) => number {
 /** Next to a zone of the map, the invented land mirrors it over a few dozen tiles, then lets go: no river or town ends on a straight line. */
 async function takeAfter(map: WorldMap, zone: number, seed: number, land: Land): Promise<void> {
   const origin = zoneOrigin(zone);
-  const sides = await Promise.all(
-    [[-1, 0], [1, 0], [0, -1], [0, 1]].map(async ([dx, dy]) => {
-      const y = origin.y + dy! * ZONE_TILES;
-      if (y < 0 || y >= WORLD_TILES) return undefined;
-      const x = (origin.x + dx! * ZONE_TILES + WORLD_TILES) % WORLD_TILES;
+  // Those that touch by a corner too: along a border, both sides must take after the same one.
+  const around = await Promise.all(
+    [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map(async (dx) => {
+      const y = origin.y + dy * ZONE_TILES;
+      if ((!dx && !dy) || y < 0 || y >= WORLD_TILES) return undefined;
+      const x = (origin.x + dx * ZONE_TILES + WORLD_TILES) % WORLD_TILES;
       const tiles = await map.zone(zoneIdAt(x, y));
       if (!tiles) return undefined;
       const near: Land = { real: true, cover: new Uint8Array(SIDE * SIDE), way: new Uint8Array(SIDE * SIDE) };
       for (const tile of tiles) drawTile(tile, { x, y }, near);
-      return { dx: dx!, dy: dy!, near };
-    }),
+      return { dx, dy, near };
+    })),
   );
-  const known = sides.filter((s) => s !== undefined);
+  const known = around.filter((s) => s !== undefined);
   if (!known.length) return;
   const ragged = noiseField(origin.x - MARGIN, origin.y - MARGIN, SIDE, 16, seed + 13);
+  const [first, end] = [MARGIN, MARGIN + ZONE_TILES];
+  /** Tiles from a zone along one axis, -1 inside. */
+  const away = (v: number): number => (v < first ? first - 1 - v : v >= end ? v - end : -1);
+  /** Mirror on the border: the tile just outside answers to the tile just inside. */
+  const mirror = (v: number): number => (v < first ? 2 * first - 1 - v : v >= end ? 2 * end - 1 - v : v);
   for (let y = 0; y < SIDE; y++) {
     for (let x = 0; x < SIDE; x++) {
       let best: (typeof known)[number] | undefined;
-      let gap = BLEND;
+      let [gap, sum] = [BLEND, 0];
       for (const s of known) {
-        // Tiles from the border, negative in the margin, which is the neighbour itself.
-        const d = s.dx < 0 ? x - MARGIN : s.dx > 0 ? ZONE_TILES + MARGIN - 1 - x : s.dy < 0 ? y - MARGIN : ZONE_TILES + MARGIN - 1 - y;
-        if (d < gap) [best, gap] = [s, d];
+        const [ax, ay] = [away(x - s.dx * ZONE_TILES), away(y - s.dy * ZONE_TILES)];
+        const d = Math.max(ax, ay);
+        // At equal distance, the one in front rather than the one across the corner.
+        if (d < gap || (d === gap && best && ax + ay < sum)) [best, gap, sum] = [s, d, ax + ay];
       }
       if (!best || gap > (ragged(x, y) * 0.8 + 0.2) * BLEND) continue;
-      // Mirror on the border: the tile just outside answers to the tile just inside.
-      const m = (v: number, d: number): number => (d < 0 ? 2 * MARGIN - 1 - v + ZONE_TILES : d > 0 ? 2 * (ZONE_TILES + MARGIN) - 1 - v - ZONE_TILES : v);
-      // In the margin the neighbour is known as it is.
-      const inside = (v: number, d: number): number => (d < 0 ? v + ZONE_TILES : v - ZONE_TILES);
-      const [nx, ny] = gap < 0 ? [best.dx ? inside(x, best.dx) : x, best.dy ? inside(y, best.dy) : y] : [m(x, best.dx), m(y, best.dy)];
-      const from = ny * SIDE + nx;
+      const from = mirror(y - best.dy * ZONE_TILES) * SIDE + mirror(x - best.dx * ZONE_TILES);
       const to = y * SIDE + x;
       if (best.near.cover[from] !== COVER.none) land.cover[to] = best.near.cover[from]!;
       const way = best.near.way[from]!;
@@ -178,4 +180,30 @@ async function takeAfter(map: WorldMap, zone: number, seed: number, land: Land):
       if (way !== WAY.none && hash(seed, origin.x + x, origin.y + y, 14) / 2 ** 32 > gap / BLEND) land.way[to] = way;
     }
   }
+}
+
+/** Zones looked at on each side, some 100 km in Belgium: half the width of the smallest map tile that tells the cover. */
+const SHORE = 64;
+const LANDINGS = 6;
+/** The zones nearest to this one that the map of the world does not show in the water, this one left out. */
+export async function nearestLand(map: WorldMap, zone: number): Promise<number[]> {
+  const { x, y } = zoneOf(zone);
+  const n = 2 * SHORE + 1;
+  const grid: Grid = { data: new Uint8Array(n * n), width: n, x0: 0, y0: 0, x1: n, y1: n };
+  const seen = new Set<string>();
+  for (const dy of [-SHORE, SHORE]) for (const dx of [-SHORE, SHORE]) {
+    const column = (x + dx + WORLD_ZONES) % WORLD_ZONES;
+    const tile = await map.cover(zoneIdAt(column * ZONE_TILES, Math.min(Math.max(y + dy, 0), WORLD_ZONES - 1) * ZONE_TILES));
+    if (!tile || seen.has(`${tile.x}/${tile.y}`)) continue;
+    seen.add(`${tile.x}/${tile.y}`);
+    const side = tileSide(tile.z) / ZONE_TILES;
+    const [ox, oy] = [tile.x * side - column + dx + SHORE, tile.y * side - y + SHORE];
+    for (const { rings, value } of areasOf(tile)) if (value === COVER.sea || value === COVER.water) fill(grid, rings.map((r) => r.map((p) => ({ x: p.x * side + ox, y: p.y * side + oy }))), 1);
+  }
+  const found: { zone: number; far: number }[] = [];
+  for (let dy = -SHORE; dy <= SHORE; dy++) for (let dx = -SHORE; dx <= SHORE; dx++) {
+    if ((!dx && !dy) || y + dy < 0 || y + dy >= WORLD_ZONES || grid.data[(dy + SHORE) * n + dx + SHORE]) continue;
+    found.push({ zone: zoneIdAt(((x + dx + WORLD_ZONES) % WORLD_ZONES) * ZONE_TILES, (y + dy) * ZONE_TILES), far: dx * dx + dy * dy });
+  }
+  return found.toSorted((a, b) => a.far - b.far).slice(0, LANDINGS).map((f) => f.zone);
 }
