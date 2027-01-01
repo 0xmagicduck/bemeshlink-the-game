@@ -21,6 +21,8 @@ export function model(ctx: ClientContext) {
   const here = (): Pos | undefined => state.entities.get(state.me.peek()?.id ?? -1)?.shown;
   /** The part of the crate that is open, while one arranges. */
   const arranging = signal<string | undefined>(undefined);
+  /** Where a roof hides what is under it. */
+  const shut = { tiles: new Set<string>() };
   let covers = { revision: -1, by: new Map<string, ClientEntity[]>() };
   function at(x: number, y: number): readonly ClientEntity[] {
     const revision = state.revision.peek();
@@ -79,7 +81,13 @@ export function model(ctx: ClientContext) {
   const doorOpen = (me: Pos): boolean => (roomAround(Math.floor(me.x), Math.floor(me.y), probe) ?? []).some((t) => SIDES.some(([dx, dy]) => at(t.x + dx, t.y + dy).some((e) => defOf(e)?.opens && e.comps.open)));
   /** Body first, then what hangs, then the rug, then the roof: what a finger means. */
   const ORDER = ['body', 'wall', 'rug', 'roof'] as const;
-  const touched = (x: number, y: number): ClientEntity | undefined => at(x, y).toSorted((a, b) => rank(a) - rank(b))[0];
+  const touched = (x: number, y: number): ClientEntity | undefined => {
+    const all = at(x, y).toSorted((a, b) => rank(a) - rank(b));
+    const roof = all.find((e) => defOf(e)!.roof);
+    // A roof that is lifted is not under the finger, except for who works on the walls.
+    if (arranging.peek() === 'walls') return all[0];
+    return roof && shut.tiles.has(spot(x, y)) && !all.some((e) => defOf(e)!.encloses) ? roof : all.find((e) => e !== roof);
+  };
   const rank = (e: ClientEntity): number => ORDER.indexOf(layerOf(defOf(e)!)) + (defOf(e)!.encloses ? 1.5 : 0);
   const count = (item: string): number => {
     const id = content.items.get(item)?.id;
@@ -95,6 +103,6 @@ export function model(ctx: ClientContext) {
     const cost = costOf(def);
     return cost.length ? Math.min(...cost.map((c) => Math.floor(count(c.item) / c.qty))) : 0;
   };
-  return { here, arranging, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
+  return { here, arranging, shut, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
 }
 const PIECE = new Map(content.items.list.flatMap((i) => (i.places ? [[i.places, i.key] as const] : [])));

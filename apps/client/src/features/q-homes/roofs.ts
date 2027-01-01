@@ -101,14 +101,16 @@ export function roofs(ctx: ClientContext, m: Model): void {
     }
     let changed = false;
     for (const t of tiles) {
-      const now = !!m.arranging.peek() || open.has(spot(t.x, t.y));
+      // From outside, one paints the roof: that part of the crate leaves it on.
+      const now = (!!m.arranging.peek() && m.arranging.peek() !== 'colours') || open.has(spot(t.x, t.y));
       if (now !== t.lifted) changed = true;
       t.lifted = now;
     }
     if (!changed && !fresh) return;
     fresh = false;
     moving = true;
-    ctx.scene.roofed(new Set(tiles.flatMap((t) => (t.lifted ? [] : [spot(t.x, t.y)]))), tiles.filter((t) => t.lifted));
+    m.shut.tiles = new Set(tiles.flatMap((t) => (t.lifted ? [] : [spot(t.x, t.y)])));
+    ctx.scene.roofed(m.shut.tiles, tiles.filter((t) => t.lifted));
   }
   m.arranging.subscribe(() => void (looked = 0, moving = true));
   ctx.scene.onFrame((ms, view) => {

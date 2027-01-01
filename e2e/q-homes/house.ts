@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import { content } from '../../packages/content/src/index.ts';
 import type { Vec } from '../../packages/shared/src/index.ts';
 import type { Player } from '../game.ts';
@@ -40,20 +41,23 @@ export class Builder {
     }
     throw new Error(`${key} is not at ${x}, ${y}: ${await this.p.page.locator('.toasts').innerText()}`);
   }
+  /** Several at once: one waits for the last to be there, not for each. */
+  private async row(list: readonly (readonly [string, number, number])[]): Promise<void> {
+    const cost = new Map<string, number>();
+    for (const [key] of list) for (const { item, qty } of content.structures.need(key).cost) cost.set(item, (cost.get(item) ?? 0) + qty);
+    for (const [item, qty] of cost) await give(this.p, item, qty);
+    for (const [key, x, y] of list) await this.p.send('build.place', { structure: structure(key), x, y, rot: 0 });
+    for (const [key, x, y] of list) await expect.poll(() => this.there(key, x, y), { message: `${key} at ${x}, ${y}` }).toBeTruthy();
+  }
   /** Walls of `w` by `h` tiles, a door in the south, windows, and a roof. Built by parts, from inside. */
   async house(x: number, y: number, w: number, h: number, o: { wall?: string; roof?: string; door?: number; windows?: readonly number[] } = {}): Promise<void> {
     const { wall = 'plank-wall', roof = 'plank-roof', door = 1, windows = [] } = o;
-    const level = await this.p.position().then((p) => p.level);
-    for (let part = 0; part < w; part += 4) {
-      await this.stand(Math.min(x + part + 2, x + w - 2), y + Math.floor(h / 2), level);
-      for (let dx = part; dx < Math.min(part + 4, w); dx++) for (let dy = 0; dy < h; dy++) {
-        const south = dy === h - 1;
-        if (!dx || !dy || dx === w - 1 || south) await this.put(south && dx === door ? 'plank-door' : south && windows.includes(dx) ? 'shutter-window' : wall, x + dx, y + dy);
-      }
-    }
-    for (let part = 0; part < w; part += 4) {
-      await this.stand(Math.min(x + part + 2, x + w - 2), y + Math.floor(h / 2), level);
-      for (let dx = part; dx < Math.min(part + 4, w); dx++) for (let dy = 0; dy < h; dy++) await this.put(roof, x + dx, y + dy);
+    const { level } = await this.p.position();
+    const parts = Array.from({ length: Math.ceil(w / 4) }, (_, i) => Array.from({ length: Math.min(4, w - i * 4) }, (_, k) => i * 4 + k).flatMap((dx) => Array.from({ length: h }, (_, dy) => [dx, dy] as const)));
+    for (const roofs of [false, true]) for (const [i, part] of parts.entries()) {
+      await this.stand(Math.min(x + i * 4 + 2, x + w - 2), y + Math.floor(h / 2), level);
+      await this.row(part.filter(([dx, dy]) => roofs || !dx || !dy || dx === w - 1 || dy === h - 1)
+        .map(([dx, dy]) => [roofs ? roof : dy < h - 1 ? wall : dx === door ? 'plank-door' : windows.includes(dx) ? 'shutter-window' : wall, x + dx, y + dy]));
     }
   }
   page = (at: Vec): Promise<Vec> => this.p.page.evaluate((a) => bml.scene.toPage(a), at);

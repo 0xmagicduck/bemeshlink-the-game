@@ -232,3 +232,24 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot Q : maisons
+- **Le plan d'un bâtiment est une règle pure** (`rules/q-homes`), tirée de la graine du bâtiment : mêmes octets partout, et un chemin à pied de la rue à chaque pièce de chaque étage. Un test le refait sur des centaines d'emprises, meubles posés.
+- **Un étage n'est pas un autre monde** : c'est le niveau au-dessus de la même carte. Un toit en est le plancher, un escalier sous ce toit l'ouvre, et on y bâtit comme en bas, jusqu'à trois étages. Un toit qui porte quelque chose ne se démonte pas ; brûlé, son plancher tient tant que quelque chose y est posé.
+- **Une trappe de cave creuse une petite pièce de trois cases sur trois**, sans autre matériau que la trappe. Agrandir demande une pioche, donc le lot P.
+- **Un toit ne cache que ce qu'on ne doit pas voir** : il se lève au-dessus de la pièce où l'on est, et de celle dont on voit les occupants par une porte ouverte. Le serveur, lui, n'envoie jamais ce qu'une pièce fermée contient ; un toit opaque n'est pas une protection, c'est une politesse.
+- **Aménager se fait par une caisse posée au bord de l'écran**, et non par un menu : on prend, on touche la place, on pose. La place touchée s'annonce d'abord (le doigt cache ce qu'il touche) ; la souris, qui montre déjà sa place, pose au premier clic.
+- **Un refus se dit en une phrase avant de poser**, avec la case barrée. Le navigateur applique la même règle que le serveur (`placing`), et le serveur a le dernier mot.
+- **Rien ne se pose qui fermerait le passage** : ni devant une porte, ni de façon à isoler un coin ou quelqu'un. C'est la seule règle qui refuse une place libre.
+- **Un mur ne se déplace pas, il se démonte** : il rend ses matériaux. Un meuble se déplace avec ce qu'il contient, sans passer par le sac.
+- **Défaire repasse par les mêmes portes que faire** : chaque pas reprend ou repaie ce que l'action avait pris. Cinquante pas, oubliés quand on ferme la caisse. Ce qu'un pillage a détruit ne revient pas.
+- **Une teinture sèche n'est pas rendue** quand on reprend un meuble peint ; elle l'est quand on défait.
+- **Un plan copie ce qu'on a le droit de refaire là**, quatre niveaux, 24 cases de côté, et reste à son auteur. Il se paie comme le reste : ce qui manque au sac reste à faire, et on revient avec le reste des planches.
+- **Le confort est une somme de douze envies plafonnées** (dormir, se chauffer, s'éclairer, une table, de la compagnie…), cent au plus : une petite pièce où rien ne manque vaut un palais, et dix lits n'en valent qu'un. Une pièce de moins de quatre cases compte pour moitié.
+- **Un poêle chauffe tant qu'il brûle et jamais au-delà de 22 degrés** : on l'ouvre moins quand il fait bon. Les murs seuls prennent la moitié du froid, et une porte ouverte en rend une partie.
+- **On donne une clé à quelqu'un, pas à un nom** : il faut l'avoir devant soi, à portée de voix. Les groupes (clan, alliés, tout le monde) se choisissent chez soi. Ranger ou aménager suppose d'entrer.
+- **On ne visite qu'en venant.** Aucune liste de maisons, aucun classement ; un mot laissé chez quelqu'un se lit sur place.
+- **Ce qu'on accroche est à soi** : une carte reçue, une bête abattue, une feuille de carte où l'on a marché, une page qu'on sait lire. Le serveur le vérifie. Une lettre reçue par radio s'encadre en la recopiant.
+- **Un texte encadré se lit sur la carte par qui voit le cadre**, et passe par le filtre des textes de joueurs.
+- **Huit styles, seize meubles chacun** (ferme, récupération, atelier, salon d’avant, bord de mer, refuge, transmissions, serre) : chaque style suffit à une maison entière. Un meuble sans usage réel n'existe pas.
+- **Les ruines gardent des pages** : dix-huit notes courtes, posées là où quelqu’un les a laissées, choisies d’après le lieu, les mêmes pour tous. Elles ne donnent ni objet ni position.

@@ -185,6 +185,42 @@ test('editing moves with what it holds, turns, and undoes each step; nothing is 
   expect(total(long)).toEqual(withTable);
 });
 
+test('a raid and the years take what stands; going back never brings it twice, and a fallen claim keeps no key', async () => {
+  const { c, x, y } = await settler();
+  const claim = await put(c, 'claim-post', x + 1, y - 2);
+  await house(c, x, y, 7, 5);
+  c.send('home.edit', { on: true });
+  await c.next('home.edit');
+  const store = content.structures.list.find((s) => s.furniture?.use === 'store' && s.size.w === 1)!.key;
+  const seat = content.structures.list.find((s) => s.furniture?.use === 'sit' && s.size.w === 1 && !s.slots)!.key;
+  const chest = await put(c, store, x + 2, y + 1);
+  game.cores[0]!.inventory.api.add(chest.containers[0]!, { item: item('stone'), qty: 9 });
+  c.send('home.move', { entity: chest.id, x: x + 4, y: y + 1, rot: 0 });
+  await c.next('home.edit', (d) => d.undo === 2);
+  const chair = await put(c, seat, x + 2, y + 3);
+  const before = total('stone', store, seat);
+  // Burst open: what it held lies there, the piece itself is lost.
+  game.cores[0]!.emit('structure.destroyed', { entity: chest.id, structure: store });
+  game.cores[0]!.emit('structure.destroyed', { entity: chair.id, structure: seat });
+  await c.until('burst', () => !world().entities.has(chest.id) && !world().entities.has(chair.id));
+  const after = { stone: before.stone!, [store]: before[store]! - 1, [seat]: before[seat]! - 1 };
+  expect(total('stone', store, seat)).toEqual(after);
+  for (const left of [2, 1, 0]) {
+    c.send('home.undo', {});
+    expect(await toast(c)).toBe('error.gone');
+    await c.next('home.edit', (d) => d.undo === left);
+  }
+  expect(total('stone', store, seat)).toEqual(after);
+  const other = await guest({ x: x - 2, y: y + 1 }, 'Voisin');
+  await go(c, x - 2, y + 2);
+  c.send('home.rights', { claim: claim.id, who: { t: 'player', id: other.id }, rights: 15 });
+  await c.next('home.rights', (d) => d.list.length > 0);
+  await settle(1200);
+  game.cores[0]!.emit('structure.destroyed', { entity: claim.id, structure: 'claim-post' });
+  await settle(1500);
+  expect((await game.cores[0]!.db.query('SELECT 1 FROM home_rights WHERE claim_id = $1', [claim.id])).rowCount).toBe(0);
+});
+
 test('nobody touches the home of another; a right given in person opens, and is taken back', async () => {
   const { c, x, y } = await settler('Hote');
   await go(c, x + 2, y - 1);

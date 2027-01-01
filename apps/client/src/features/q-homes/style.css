@@ -19,8 +19,8 @@
 .crate-word { flex: none; min-height: 3.5rem; max-width: 11rem; padding: 0.25rem 0.75rem; border: 0; border-radius: 2px; background: var(--ink); text-align: start; line-height: 1.25; cursor: pointer; }
 .crate-word small { display: block; font-size: 0.8125rem; color: var(--muted); }
 .crate-gap { flex: none; width: 0.5rem; }
-.crate-empty { flex: 1 0 14rem; min-height: 4.25rem; display: flex; align-items: center; color: var(--muted); font-size: 0.875rem; }
-.crate-tray .crate-empty { padding-inline-start: 0.5rem; }
+.crate-empty { flex: 1 0 14rem; display: flex; align-items: center; color: var(--muted); font-size: 0.875rem; }
+.crate-tray > * + .crate-empty { padding-inline-start: 0.5rem; }
 .crate-hand { display: flex; align-items: flex-end; gap: 0.5rem; min-height: 3.75rem; }
 .crate-hand .more { min-height: 3rem; padding-inline: 0.625rem; white-space: nowrap; }
 .crate-hand [aria-disabled='true'] { color: var(--muted); }

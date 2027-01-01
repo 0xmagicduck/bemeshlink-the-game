@@ -78,10 +78,12 @@ export function edit(ctx: ClientContext, m: Model) {
     if (on.peek()) on.value = id;
     tool.value = { do: 'none' };
   });
+  /** The world slides up to make room for the crate: the scene only measures it again when told. */
+  const measure = (): void => void dispatchEvent(new Event('resize'));
+  const height = new ResizeObserver(measure);
   on.subscribe((open) => {
     document.documentElement.classList.toggle('is-homing', !!open);
-    // The world slides up to make room for the crate: the scene only measures it again when told.
-    setTimeout(() => dispatchEvent(new Event('resize')));
+    if (!open) setTimeout(measure);
   });
   ctx.state.playing.subscribe((playing) => void (playing || stop()));
   ctx.state.connection.subscribe((c) => void (c === 'online' || stop()));
@@ -173,6 +175,9 @@ export function edit(ctx: ClientContext, m: Model) {
     e.stopImmediatePropagation();
     if (!e.repeat) run();
   }, { capture: true });
+  /** A mouse shows its place before it clicks; a finger only once it has touched. */
+  let finger = false;
+  addEventListener('pointerdown', (e) => void (finger = e.pointerType !== 'mouse'), { capture: true });
   addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse' && e.target instanceof HTMLCanvasElement) [aimed, moved] = ['mouse', performance.now()];
   });
@@ -184,20 +189,20 @@ export function edit(ctx: ClientContext, m: Model) {
   };
   const around = (p: Vec): Vec => {
     const { w, h } = sizeOf(tool.peek());
-    return { x: Math.floor(p.x - (w - 1) / 2), y: Math.floor(p.y - (h - 1) / 2) };
+    return { x: Math.floor(p.x) - ((w - 1) >> 1), y: Math.floor(p.y) - ((h - 1) >> 1) };
   };
   const same = (a: Vec, b: Vec): boolean => a.x === b.x && a.y === b.y;
   ctx.onTap(60, (to) => {
     if (!on.peek()) return false;
     const now = tool.peek();
     const at = around(to);
-    const again = aimed === 'mouse' || same(at, aim.peek());
+    const again = !finger || same(at, aim.peek());
     aim.value = at;
     look();
     // What can be undone in one touch is done in one touch. What one carries is first shown in its place.
     if (now.do === 'none' || now.do === 'paint' || now.do === 'cover' || now.do === 'copy' || again) {
       act();
-      if (aimed !== 'mouse') aimed = 'finger';
+      if (finger) aimed = 'finger';
     } else aimed = 'finger';
     return true;
   });
@@ -323,7 +328,7 @@ export function edit(ctx: ClientContext, m: Model) {
     const n = m.times(def);
     return <Pick id={def.id} sprite={sprite} name={ctx.name(def)} end={n || undefined} faded={!n} chosen={now.do === 'piece' && now.def === def} run={() => hold({ do: 'piece', def, rot: 0 })} />;
   };
-  const Tray = ({ empty, children }: { empty?: string | false | undefined; children?: ComponentChildren }) => (empty ? <p class="crate-empty">{empty}</p> : <div class="crate-tray">{children}</div>);
+  const Tray = ({ empty, children }: { empty?: string | false | undefined; children?: ComponentChildren }) => <div class="crate-tray">{empty ? <p class="crate-empty">{empty}</p> : children}</div>;
   const Pieces = () => {
     void ctx.state.containers.value;
     const list = content.items.list.flatMap((i) => (i.places && m.count(i.key) ? [[content.structures.get(i.places)!, `items.${i.key}`] as const] : []));
@@ -404,6 +409,10 @@ export function edit(ctx: ClientContext, m: Model) {
     if (now.do === 'cover') return !now.from ? 'home.start' : now.item ? 'home.lay' : 'home.takeUp';
     return now.do === 'copy' ? (now.to ? undefined : now.from ? 'home.copyIt' : 'home.start') : 'home.put';
   };
+  const measured = (section: HTMLElement | null): void => {
+    height.disconnect();
+    if (section) height.observe(section);
+  };
   const Crate = () => {
     if (!on.value) return null;
     void ctx.state.revision.value;
@@ -414,7 +423,7 @@ export function edit(ctx: ClientContext, m: Model) {
     const go = label(now);
     const key = (k: string) => !touch && <kbd>{k}</kbd>;
     return (
-      <section class="crate" aria-label={t('home.edit')}>
+      <section class="crate" aria-label={t('home.edit')} ref={measured}>
         <div class="crate-head">
           <p class={why ? 'crate-say crate-no' : 'crate-say'} role="status">
             {name && <b>{name}</b>}

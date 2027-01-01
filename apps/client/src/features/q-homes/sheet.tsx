@@ -22,6 +22,8 @@ type ContactCard = ServerMessages['radio.cards']['cards'][number];
 type Guest = ServerMessages['home.rights']['list'][number];
 
 /** The room, the guests, and what hangs on the walls. */
+/** One does not play a clock. */
+const VERB: Record<string, string> = { 'longcase-clock': 'home.wind', 'horn-gramophone': 'home.wind', 'tea-set': 'home.pour', 'wind-chime': 'home.ring', 'morse-trainer': 'home.tap' };
 export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof edit>): void {
   const { t } = ctx;
   const room = signal<ServerMessages['home.room']['room']>(undefined);
@@ -238,7 +240,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     };
     const list: Action[] = [];
     if (!def.power && !def.warmth && def.light && (use === 'light' || def.category === 'light')) list.push({ label: on ? 'home.unlight' : 'home.light', run: flip(!on) });
-    if (use === 'play' && !def.power) list.push({ label: on ? 'home.stop' : 'home.play', run: flip(!on) });
+    if (use === 'play' && !def.power) list.push({ label: on ? 'home.stop' : VERB[def.key] ?? 'home.play', run: flip(!on) });
     if (use === 'grow' && e.comps.stage) list.push({ label: 'home.pick', run: flip(true) });
     if (use === 'sit') list.push({ label: 'home.sit', run: () => ctx.send('rest', { on: true }) });
     if (use === 'radio') list.push({ label: 'home.desk', run: () => ctx.ui.open('radio') });
