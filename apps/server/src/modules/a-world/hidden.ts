@@ -22,23 +22,31 @@ const BUILT = new Set(['asphalt', 'pavement', 'deck', 'rails', 'ballast', 'floor
 const WET = new Set(content.grounds.list.filter((g) => g.water).map((g) => g.id));
 const at = (x: number, y: number): number => y * ZONE_TILES + x;
 
-/** Ores that break the surface, by biome. A prospector reads the ground: galena on dark slopes, clay by the water. */
+/**
+ * Outcrops of each ore in a zone that would be all of one landscape. Each ore has its country, two to four minutes apart there;
+ * galena is a little everywhere, because the first receiver needs it. A prospector reads the ground. Lot E counts on these
+ * figures (`every` in `packages/content/src/e-content/sources.ts`): `tools/e-content/distances.test.ts` compares.
+ */
 const OUTCROPS: Record<string, Record<string, number>> = {
-  plain: { 'ore-flint': 3, 'ore-clay': 3, 'ore-copper': 1, 'ore-galena': 1 },
-  forest: { 'ore-flint': 2, 'ore-coal': 3, 'ore-iron': 2, 'ore-copper': 1, 'ore-galena': 1 },
-  upland: { 'ore-galena': 4, 'ore-iron': 3, 'ore-copper': 3, 'ore-tin': 2, 'ore-quartz': 2, 'ore-silver': 1 },
-  farmland: { 'ore-flint': 4, 'ore-clay': 4, 'ore-galena': 1 },
-  heath: { 'ore-iron': 3, 'ore-flint': 2, 'ore-tin': 2, 'ore-galena': 1 },
-  wetland: { 'ore-clay': 5, 'ore-iron': 2, 'ore-coal': 1 },
-  coast: { 'ore-clay': 2, 'ore-flint': 3, 'ore-quartz': 2, 'ore-galena': 1 },
-  town: { 'ore-clay': 2, 'ore-flint': 1, 'ore-galena': 1 },
-  industrial: { 'ore-coal': 4, 'ore-iron': 2, 'ore-copper': 1 },
-  desert: { 'ore-copper': 3, 'ore-quartz': 3, 'ore-galena': 2, 'ore-silver': 1 },
-  snowfield: { 'ore-iron': 3, 'ore-quartz': 2, 'ore-galena': 2, 'ore-silver': 1 },
+  plain: { 'ore-flint': 16, 'ore-clay': 16, 'ore-galena': 10 },
+  forest: { 'ore-coal': 18, 'ore-iron': 14, 'ore-galena': 10 },
+  upland: { 'ore-copper': 18, 'ore-galena': 18, 'ore-tin': 14, 'ore-quartz': 14, 'ore-iron': 14, 'ore-silver': 8 },
+  farmland: { 'ore-flint': 16, 'ore-clay': 16, 'ore-galena': 10 },
+  heath: { 'ore-iron': 18, 'ore-tin': 14, 'ore-galena': 10 },
+  wetland: { 'ore-clay': 20, 'ore-iron': 14, 'ore-galena': 10 },
+  coast: { 'ore-flint': 16, 'ore-quartz': 14, 'ore-clay': 12 },
+  town: { 'ore-galena': 18, 'ore-clay': 10 },
+  industrial: { 'ore-coal': 18, 'ore-copper': 14, 'ore-galena': 10 },
+  desert: { 'ore-copper': 18, 'ore-quartz': 18, 'ore-silver': 10, 'ore-galena': 10 },
+  snowfield: { 'ore-iron': 18, 'ore-quartz': 18, 'ore-silver': 10, 'ore-galena': 10 },
 };
+const totalOf = (of: Record<string, number>): number => Object.values(of).reduce((a, b) => a + b, 0);
+const RICHEST = Math.max(...Object.values(OUTCROPS).map(totalOf));
 const DEEP: Record<string, number> = { 'ore-coal': 4, 'ore-iron': 4, 'ore-copper': 3, 'ore-galena': 3, 'ore-tin': 2, 'ore-quartz': 2, 'ore-silver': 1, stalagmite: 6 };
 
 const MARGIN = 24;
+/** Blocks of an outcrop lie up to five tiles from its middle, and keep a free tile around them. */
+const EDGE = 6;
 /** Attempts are cheap, and a zone of sea has no place to offer. */
 const TRIES = 60;
 
@@ -68,16 +76,24 @@ export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
     if (level === 0) taken.add(at(x, y));
   };
 
-  // Outcrops: a few blocks of the same ore, never touching, so that they shut nobody in.
-  for (let n = rng.int(10, 16); n > 0; n--) {
-    const spot = find(1, (x, y) => !!OUTCROPS[biomeAt(x, y)]);
-    if (!spot) break;
-    const key = rng.weighted(OUTCROPS[biomeAt(spot.x, spot.y)]!)!;
-    for (let k = rng.int(2, 5); k > 0; k--) {
-      const [x, y] = [spot.x + 2 * rng.int(-2, 2), spot.y + 2 * rng.int(-2, 2)];
-      if (free(x, y, 1)) put(x, y, key);
+  // Outcrops: a few blocks of the same ore, never touching, so that they shut nobody in. The place decides of the ore, then
+  // the blocks look for bare ground around it: a street or a wood does not send them all to the next meadow.
+  const outcrop = (cx: number, cy: number, key: string): void => {
+    for (let k = rng.int(2, 4), tries = 40; k > 0 && tries > 0; tries--) {
+      const [x, y] = [cx + rng.int(-5, 5), cy + rng.int(-5, 5)];
+      if (!free(x, y, 1)) continue;
+      put(x, y, key);
+      k--;
     }
+  };
+  for (let n = 0; n < RICHEST; n++) {
+    const [cx, cy] = [rng.int(EDGE, ZONE_TILES - 1 - EDGE), rng.int(EDGE, ZONE_TILES - 1 - EDGE)];
+    const ores = OUTCROPS[biomeAt(cx, cy)];
+    if (ores && rng.chance(totalOf(ores) / RICHEST)) outcrop(cx, cy, rng.weighted(ores)!);
   }
+  // Wherever one wakes up, there is what makes the first receiver.
+  const spot = out.objects.some(([, , , key]) => key === 'ore-galena') ? undefined : find(1);
+  if (spot) outcrop(spot.x, spot.y, 'ore-galena');
 
   // Caves open in the sides of hills: the chance follows the slope.
   for (let n = 0; n < 2; n++) {
