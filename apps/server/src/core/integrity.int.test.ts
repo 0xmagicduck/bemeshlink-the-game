@@ -343,8 +343,8 @@ test('a process that was cut from the others forgets what is gone, and learns wh
   await c.until('seen', () => c.entities.has(horse.id));
   let publish: ((key: number, value: never) => void) | undefined;
   createContext(west, 'j-director').defineService('probe' as never, { methods: {}, stop: () => undefined, start: async (handle: ServiceHandle) => {
-    handle.reset('clan', []);
-    publish = (key, value) => handle.publish('clan', key, value);
+    handle.reset('probe' as 'clan', []);
+    publish = (key, value) => handle.publish('probe' as 'clan', key, value);
   } } as never);
   await c.until('elected', () => publish && west.services.held().includes('probe'));
   const { valkey } = west.bus;
@@ -354,10 +354,10 @@ test('a process that was cut from the others forgets what is gone, and learns wh
   publish!(7, { name: 'late' } as never);
   await pause(500);
   valkey.publish = send;
-  expect([c.entities.has(horse.id), east.services.topic('clan').has('7')]).toEqual([true, false]);
+  expect([c.entities.has(horse.id), east.services.topic('probe' as 'clan').has('7')]).toEqual([true, false]);
   await east.restart('messages lost');
   await c.until('gone', () => !c.entities.has(horse.id));
-  await c.until('known', () => east.services.topic('clan').has('7'));
+  await c.until('known', () => east.services.topic('probe' as 'clan').has('7'));
   await c.alive();
 });
 
