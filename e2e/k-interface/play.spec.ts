@@ -57,8 +57,13 @@ for (const [name, options] of [
     await page.getByRole('button', { name: 'Jeter' }).click();
     await expect(page.getByRole('button', { name: 'Bois, 5' })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    // The action key picks up the nearest thing.
-    await expect(page.getByRole('button', { name: 'Ramasser' })).toBeVisible();
+    // The action key takes the nearest thing ahead: next to a door, one turns round to what lies on the ground.
+    const pick = page.getByRole('button', { name: 'Ramasser' });
+    for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']) {
+      if (await pick.waitFor({ timeout: 1000 }).then(() => true, () => false)) break;
+      await page.keyboard.press(key, { delay: 80 });
+    }
+    await expect(pick).toBeVisible();
     await page.keyboard.press('e');
     // The dial is there because the character owns a receiver: tuned from the keyboard, opened by its reading.
     const dial = page.getByRole('slider', { name: 'Fréquence' });
