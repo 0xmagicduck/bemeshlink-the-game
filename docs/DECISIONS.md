@@ -237,3 +237,26 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot R : animaux
+- **Apprivoiser, c'est revenir** : chaque repas de la main donne un peu de confiance, une seule fois par délai propre à l'espèce. Le hasard n'y est pour rien. À 30, l'animal a un gardien ; à 45, il accepte la selle, la reproduction ; chaque monture fixe ensuite son propre seuil pour porter quelqu'un.
+- **Une bête sauvage du lot H devient un animal au premier repas** : même endroit, même part de santé, sans gardien. Un animal est à tous les gestes d'une même personne, ou recommence à zéro.
+- **La faim, l'eau, l'âge et la production se calculent par dates**, en une fois, quelle que soit l'absence. Les bêtes qui partagent une mangeoire la partagent aussi pendant l'absence. Le froid d'une longue absence est celui du jour, divisé par deux.
+- **Une bête négligée part, elle ne meurt pas** : elle redevient sauvage sur place et laisse ce qu'elle portait. La vieillesse n'emporte un animal qu'en présence de son gardien.
+- **Une seule récolte à la fois** : ce qu'on n'a pas pris ne s'accumule pas, et un jour de faim ne donne rien. Revenir après une semaine vaut autant que revenir après un jour.
+- **L'hérédité tient en une phrase** : la moyenne des parents, souvent un peu mieux, moins on est loin du plafond de 95 plus le gain est petit ; entre proches, toujours un peu moins bien. Une robe sur huit surprend.
+- **La limite par base est une limite par espèce dans 24 tuiles**, avec ou sans territoire : elle tient même pour qui n'a pas de borne, et ne dépend d'aucun autre lot.
+- **La pâture est un carré de 8 tuiles** qui porte 24 brassées. Presque vide, il montre la terre nue (10 tuiles au plus) ; l'herbe revient selon la saison, sauf là où quelqu'un a construit ou creusé.
+- **L'espèce née après le Silence est la veilleuse**, un papillon de nuit qui a grandi depuis que les lampadaires sont éteints. Elle donne du fil et un peu de lumière.
+- **La monture rare est le chameau**, dans les déserts seulement. Le cerf de selle se trouve en forêt et dans la neige.
+- **Sacoches, selle et harnais sont des objets posés sur la bête**, dessinés à part et superposés. Sans selle, on va moins vite ; sans harnais, une charrette pèse deux fois plus.
+- **Une caravane va au pas de la plus lente** : plusieurs bêtes suivent la même main, à pied ou en selle. Elles passent une frontière juste avant celui qui les mène.
+- **Un animal se donne de la main à la main** : l'autre demande la corde, le gardien la lâche. La confiance est divisée par deux.
+- **Protection** : sur un territoire, celle de la base. Sur la route, celle de la personne qui le monte ou le mène. Seul dans la nature, sans son gardien à moins de 64 tuiles, il est intouchable pour un joueur ; les bêtes sauvages n'en tiennent pas compte.
+- **Un chien dit d'où cela vient, pas qui c'est.** Il suit la piste de ce qu'on lui fait sentir, à pas d'humain, sur 96 tuiles.
+- **Une souris visite une réserve en bois sur huit par heure**, et en prend 3 % au plus. Un chat dans les 16 tuiles suffit à l'en empêcher.
+- **Un pigeon connaît un seul pigeonnier**, celui où il grandit ou celui où il passe un jour entier. La lettre est pour qui l'a élevé là, et se lève sur place. On écrit seulement à un pigeonnier où l'on est allé.
+- **Qui envoie une lettre ne sait jamais si elle est arrivée**, sauf réponse. Un pigeon qui perd sa lettre rentre une fois sur deux. L'oiseau voyage dans la même ligne de la base que la lettre : il n'est nulle part ailleurs pendant le vol.
+- **On peut ne jamais abattre** : amadou pour la peau, noisettes pour le suif, ortie pour le tendon, selle de feutre, et chaque autre produit par récolte. L'amadou est volontairement plus lent que la chasse, pour que le rythme des premières heures reste celui du lot E.
+- **Le carnet parle en mots, pas en pourcentages**, et sa première phrase dit ce qui presse. Il ne s'ouvre que pour le gardien et son clan.
+- **Le sifflet n'apparaît à l'écran que si une de vos bêtes est en vue et hors de portée** ; au clavier, H.

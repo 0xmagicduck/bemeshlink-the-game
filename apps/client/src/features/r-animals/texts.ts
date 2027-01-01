@@ -20,7 +20,7 @@ export const fr: Dictionary = {
   'animals.says.looking': 'Vous approchez la main.',
 
   'animals.need.trust': 'Confiance', 'animals.need.food': 'Ventre', 'animals.need.water': 'Eau', 'animals.need.warmth': 'Chaleur', 'animals.need.health': 'Santé', 'animals.need.breath': 'Souffle',
-  'animals.trust.0': 'garde ses distances', 'animals.trust.1': 'vous reconnaît', 'animals.trust.2': 'vous suit', 'animals.trust.3': 'dort tranquille',
+  'animals.trust.0': 'garde ses distances', 'animals.trust.1': 'vous reconnaît', 'animals.trust.2': 'vous suit', 'animals.trust.3': 'dort en paix',
   'animals.food.0': 'vide depuis des jours', 'animals.food.1': 'vide', 'animals.food.2': 'un creux', 'animals.food.3': 'plein',
   'animals.water.0': 'gorge sèche', 'animals.water.1': 'a soif', 'animals.water.2': 'boirait bien', 'animals.water.3': 'a bu',
   'animals.warmth.0': 'grelotte', 'animals.warmth.1': 'a froid', 'animals.warmth.2': 'au frais', 'animals.warmth.3': 'au chaud',

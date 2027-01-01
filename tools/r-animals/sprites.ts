@@ -284,7 +284,7 @@ const ANIMALS: Scenery = {
 };
 
 // ---- What they wear -----------------------------------------------------------------------------------------------------------
-type Body = { long: number; leg: number; rump: number; chest: number; neck: readonly [number, number]; size: readonly [number, number] };
+type Body = { long: number; leg: number; rump: number; chest: number; neck: readonly [number, number]; head: number; snout: number; size: readonly [number, number] };
 const WEARERS: Record<string, Body> = { horse: HORSE, donkey: DONKEY, stag: STAG, ox: OX, camel: CAMEL };
 const side: Record<string, (g: Pic, o: Body) => void> = {
   saddle: (g, { rump, chest }) => {
@@ -307,9 +307,11 @@ const facingGear: Record<string, (g: Pic, o: Body, way: Way) => void> = {
     g.over((g) => g.p([[-r * 0.95, -3], [r * 0.95, -3], [r * 1.05, r * 0.5], [-r * 1.05, r * 0.5]], 'verdi', 3)).over((g) => g.p([[-4, -r * 0.5 - 4], [4, -r * 0.5 - 4], [5, -1], [-5, -1]], 'wood', 3));
     for (const s of [-1, 1]) g.l(s * r * 0.98, 0, s * r * 1.02, r * 0.7, 1, 'wood', 1);
   },
-  harness: (g, { chest, rump }, way) => {
+  harness: (g, { long, chest, rump, neck, head, snout }, way) => {
     const r = way === 'down' ? chest : rump;
-    if (way === 'down') g.over((g) => g.o(0, -1, r * 0.74, r * 0.9, 3, 'straw', 4));
+    // It hangs under the chin: nothing crosses a muzzle.
+    const low = Math.max(r * 0.95, long * 0.15 + neck[1] * 0.8 + neck[0] * 0.1 + head * 0.3 + snout * 0.45 + 3);
+    if (way === 'down') g.over((g) => g.c([[-r * 0.82, low - r * 1.1], [-r * 0.62, low - r * 0.4], [0, low], [r * 0.62, low - r * 0.4], [r * 0.82, low - r * 1.1]], 3, 'straw', 4));
     else for (const s of [-1, 1]) g.l(s * r * 0.8, -r * 0.8, s * r * 0.96, r * 0.4, 1.6, 'wood', 2);
   },
   bags: (g, { chest, rump }, way) => {
