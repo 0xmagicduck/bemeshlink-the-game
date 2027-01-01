@@ -34,7 +34,6 @@ function Cells({ c, label, cells, chosen, onPick }: { c: Clans; label: string; c
 export function Stores({ c }: { c: Clans }) {
   const { t, send, state, name } = c.ctx;
   const clan = c.clan.value!;
-  const chest = c.chest();
   const chosen = useSignal<string | undefined>(undefined);
   const qty = useSignal(1);
   const tax = useSignal(clan.tax);
@@ -65,12 +64,12 @@ export function Stores({ c }: { c: Clans }) {
   );
   const owed = clan.owed.length > 0 && (
     <section class="clan-offer">
-      <p>{t(chest?.ours ? 'clan.store.owed' : 'clan.store.tribute')}</p>
+      <p>{t(clan.atTreasury ? 'clan.store.owed' : 'clan.store.tribute')}</p>
       <p><b>{goodsText(c, heaps(clan.owed))}</b></p>
-      <Button tone="primary" onClick={() => send('clan.collect', {})}>{t(chest?.ours ? 'clan.store.owed.take' : 'clan.store.tribute.take')}</Button>
+      <Button tone="primary" onClick={() => send('clan.collect', {})}>{t(clan.atTreasury ? 'clan.store.owed.take' : 'clan.store.tribute.take')}</Button>
     </section>
   );
-  if (!chest?.ours) return <>{owed}<Empty title={t('clan.store.away')} text={t('clan.store.away.text')} />{economy}</>;
+  if (!clan.atTreasury) return <>{owed}<Empty title={t('clan.store.away')} text={t('clan.store.away.text')} />{economy}</>;
 
   const inside: Cell[] = heaps(clan.treasury).map((stack) => ({ id: `in:${stack.item}`, stack }));
   const bags: Cell[] = [...state.containers.value.values()].filter((b) => b.entity === undefined && (b.kind === 'bag' || b.kind === 'hotbar')).flatMap((b) => b.slots.flatMap((stack, slot) => (stack ? [{ id: `${b.id}:${slot}`, stack }] : [])));

@@ -105,11 +105,10 @@ export function clansService(ctx: ServerContext): void {
   const stands = new Map<number, Stand & { seen: number }>();
   /** Clans whose members have something new to read. */
   const stale = new Set<number>();
-  /** Who waits for a first word: his presence may not be known here yet. */
-  const waiting = new Map<number, number>();
   /** Channels the radio does not know in their present state. */
   const channels = new Set<number>();
-  const lastKill = new Map<string, number>();
+  /** What counts once in half an hour: the same victim, the same offer. */
+  const lately = new Map<string, number>();
   const asked = new Map<string, number>();
   let handle: ServiceHandle;
   let tuning = false;
@@ -129,7 +128,7 @@ export function clansService(ctx: ServerContext): void {
   function clear(): void {
     running = false;
     rows.clear();
-    for (const m of [clans, memberOf, relations, proposals, wars, invites, letters, stands, stale, waiting, channels, lastKill, asked]) m.clear();
+    for (const m of [clans, memberOf, relations, proposals, wars, invites, letters, stands, stale, channels, lately, asked]) m.clear();
   }
   async function start(h: ServiceHandle): Promise<void> {
     clear();
@@ -209,6 +208,11 @@ export function clansService(ctx: ServerContext): void {
     const [at, text] = [now(), textOf(`${key}.${ctx.rng.int(1, ways)}`, params)];
     rows.mark('diplomatic_log', { id: ctx.newId() }, () => ({ at, a, b, text }));
   }
+  const fresh = (key: string): boolean => {
+    if (now() - (lately.get(key) ?? -Infinity) < SAME_VICTIM_MS) return false;
+    lately.set(key, now());
+    return true;
+  };
   const both = (w: War): Clan[] => [w.a, w.b].flatMap((id) => clans.get(id) ?? []);
 
   // ---- Who is who --------------------------------------------------------------------------------------------------
@@ -278,19 +282,18 @@ export function clansService(ctx: ServerContext): void {
     return { treasury: [], owed: full(due?.slots ?? []).slice(0, 32) };
   }
   const badge = (c: Clan): { clan: { id: number; tag: string; color: number }; name: string } => ({ clan: { id: c.id, tag: c.tag, color: c.color }, name: c.name });
-  function tell(player: number): boolean {
+  function tell(player: number): void {
     const c = memberOf.get(player);
     const m = c?.members.get(player);
     const side = (w: War): number | undefined => (c && (w.a === c.id || w.b === c.id) ? c.id : w.people.get(player));
-    const there = ctx.send(player, 'clan.state', {
+    ctx.send(player, 'clan.state', {
       ...(c && m && {
         clan: {
           id: c.id, name: c.name, tag: c.tag, color: c.color, motto: c.motto, leader: c.leader, role: m.role, permissions: c.roles.get(m.role)!.permissions, roles: [...c.roles.values()].toSorted((a, b) => a.rank - b.rank),
-          members: [...c.members.values()].toSorted((a, b) => c.roles.get(a.role)!.rank - c.roles.get(b.role)!.rank || a.joinedAt - b.joinedAt).map(({ player: id, name, role, share }) => ({ id, name, role, share })), ...treasuryFor(player, c), tax: c.tax, territory: [...c.land.keys()],
+          members: [...c.members.values()].toSorted((a, b) => c.roles.get(a.role)!.rank - c.roles.get(b.role)!.rank || a.joinedAt - b.joinedAt).map(({ player: id, name, role, share }) => ({ id, name, role, share })), ...treasuryFor(player, c), tax: c.tax, territory: [...c.land.keys()], atTreasury: c.kept.treasury !== undefined && stands.get(player)?.at === c.kept.treasury.entity,
         },
       }),
     });
-    if (!there) return false;
     ctx.send(player, 'diplomacy.state', {
       relations: !c ? [] : [...relations.values()].flatMap((r) => {
         const other = clans.get(r.a === c.id ? r.b : r.b === c.id ? r.a : -1);
@@ -308,7 +311,6 @@ export function clansService(ctx: ServerContext): void {
         return other ? [{ id: w.id, ...badge(other), attacker, goal: w.goal, ...(w.tribute.length && { tribute: w.tribute }), startsAt: w.startsAt, endsAt: w.endsAt, slot: w.slot, ourScore: attacker ? w.attackerScore : w.defenderScore, theirScore: attacker ? w.defenderScore : w.attackerScore, target: w.target }] : [];
       }).slice(0, 16),
     });
-    return true;
   }
   const tellInvite = (player: number, c: Clan, { by }: Invite): void => void ctx.send(player, 'clan.invited', { clan: c.id, name: c.name, tag: c.tag, by });
   const territories = (): ServerMessages['clan.territories'] => ({ list: [...clans.values()].filter((c) => c.land.size).slice(0, 512).map((c) => ({ ...badge(c), cells: [...c.land.keys()].slice(0, 256) })) });
@@ -765,7 +767,8 @@ export function clansService(ctx: ServerContext): void {
         proposals.set(p.id, p);
         rows.mark('clan_proposals', { id: p.id }, () => ({ from_clan: p.from, to_clan: p.to, kind, days, created_at: p.at }));
         stale.add(p.from).add(p.to);
-        chronicle(own.c.id, other.id, `diplo.${kind}.offered`, { a: own.c.name, b: other.name, who: name, days });
+        // Offered, taken back, offered again: their ledger is not a wall to write on.
+        if (fresh(`${p.from}:${p.to}:${kind}`)) chronicle(p.from, p.to, `diplo.${kind}.offered`, { a: own.c.name, b: other.name, who: name, days });
         return say(player, 'diplo.sent', { clan: other.name }, 'success');
       }
       case 'diplomacy.answer': {
@@ -846,7 +849,6 @@ export function clansService(ctx: ServerContext): void {
     if (t < next) return;
     next = t + TICK_MS;
     const at = now();
-    for (const [p, until] of waiting) if (greet(p) || t > until) waiting.delete(p);
     for (const [p, s] of stands) if (t - s.seen > STAND_MS) leaveStand(p);
     for (const [id, l] of letters) if (l.until < at) letters.delete(id);
     for (const [player, mine] of invites) for (const [clan, i] of mine) if (i.until < at) uninvite(player, clan);
@@ -867,13 +869,12 @@ export function clansService(ctx: ServerContext): void {
       touch(c);
     }
     for (const [key, when] of asked) if (t - when > TICK_MS) asked.delete(key);
-    for (const [key, when] of lastKill) if (at - when > SAME_VICTIM_MS) lastKill.delete(key);
+    for (const [key, when] of lately) if (at - when > SAME_VICTIM_MS) lately.delete(key);
   }
-  function greet(player: number): boolean {
-    if (!tell(player)) return false;
+  function greet(player: number): void {
+    tell(player);
     ctx.send(player, 'clan.territories', territories());
     for (const [id, i] of invites.get(player) ?? []) if (clans.has(id)) tellInvite(player, clans.get(id)!, i);
-    return true;
   }
   function leaveStand(player: number): void {
     stands.delete(player);
@@ -927,7 +928,7 @@ export function clansService(ctx: ServerContext): void {
         else stands.set(s.player, { ...s, seen: performance.now() });
         const m = memberOf.get(s.player)?.members.get(s.player);
         if (m) m.name = s.name;
-        if (hello) return void (greet(s.player) || waiting.set(s.player, performance.now() + 30_000));
+        if (hello) return greet(s.player);
         if (before?.at !== s.at && m) tell(s.player);
       },
       async invite({ player, name, ...to }) {
@@ -992,8 +993,7 @@ export function clansService(ctx: ServerContext): void {
           const by = w.people.get(fact.by)!;
           if ('victim' in fact) {
             const key = `${w.id}:${victim}`;
-            if (now() - (lastKill.get(key) ?? -Infinity) < SAME_VICTIM_MS) return;
-            lastKill.set(key, now());
+            if (!fresh(key)) return;
             return score(w, by, KILL_POINTS);
           }
           const def = content.structures.get(fact.structure);
@@ -1028,7 +1028,7 @@ export function clansService(ctx: ServerContext): void {
           publishSides(player);
         }
         for (const [clan] of invites.get(player) ?? []) uninvite(player, clan);
-        for (const m of [stands, waiting]) m.delete(player);
+        stands.delete(player);
         await ctx.flush();
         await ctx.db.query('DELETE FROM war_participants WHERE player_id = $1', [player]);
         // The ledgers keep the fact and lose the name. Names are unique: nobody else is erased.

@@ -137,8 +137,13 @@ export const module: ServerModule = {
       const [x, y] = [warSide.get(a), b === undefined ? undefined : warSide.get(b)];
       return x && y && opposed(war.values(), x, y, now());
     };
+    /** A treasury that holds goods answers for its clan, whoever built it: he may have left since, and it is not his to break. */
+    const keeper = (e: Entity): number | undefined => [...clan.values()].find((c) => c.treasury?.entity === e.id && !c.treasury.empty)?.leader;
     /** Who built it, and who the ground belongs to. */
-    const owners = (e: Entity): number[] => [...new Set([e.comps.build?.owner, ctx.ask('claim', e.pos)?.owner].filter((o) => o !== undefined))];
+    const owners = (e: Entity): number[] => {
+      const leader = keeper(e);
+      return leader === undefined ? [...new Set([e.comps.build?.owner, ctx.ask('claim', e.pos)?.owner].filter((o) => o !== undefined))] : [leader];
+    };
     /** The animals of the world are nobody's side: only what a player does is judged here. */
     ctx.guard('attack', ({ player }, target): Veto => {
       if (player === undefined || target.id === player) return undefined;
@@ -147,12 +152,13 @@ export const module: ServerModule = {
         // A ruin, a crate of the map: nobody answers for it.
         if (!of.length) return undefined;
         const fought = of.map((o) => front(player, o)).find((w) => w);
-        const builder = target.comps.build?.owner;
+        const leader = keeper(target);
+        const builder = leader ?? target.comps.build?.owner;
         const mine = clanOf(player);
         const ours = mine !== undefined && clanOf(builder) === mine;
         const ground = ctx.ask('claim', target.pos)?.owner;
-        // What a stranger put up on one's own ground is one's to take down.
-        const own = builder === player || (!ours && ground !== undefined && (ground === player || (mine !== undefined && clanOf(ground) === mine)));
+        // What a stranger put up on one's own ground is one's to take down, but not the goods of a clan.
+        const own = builder === player || (leader === undefined && !ours && ground !== undefined && (ground === player || (mine !== undefined && clanOf(ground) === mine)));
         return wallVeto(fought, now(), own, ours ? 'clan' : undefined);
       }
       const person = target.kind === 'player' ? target.id : (target.comps.animal?.keeper ?? (target.kind === 'vehicle' ? target.comps.build?.owner : undefined));

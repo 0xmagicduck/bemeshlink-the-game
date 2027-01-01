@@ -62,7 +62,7 @@ export const feature: ClientFeature = {
       );
     };
     const waiting = computed(() => (c.clan.value ? c.ties.value.proposals.filter((p) => !p.mine).length : c.invites.value.length));
-    ctx.ui.panel({ id: 'clan', title: 'clan.title', component: Panel, icon: FLAG_ICON, order: 40, key: 'KeyC', badge: waiting });
+    ctx.ui.panel({ id: 'clan', title: 'clan.title', component: Panel, icon: FLAG_ICON, order: 40, key: 'KeyK', badge: waiting });
     const show = (tab: string, page?: Page): void => {
       c.tab.value = tab;
       c.page.value = page;

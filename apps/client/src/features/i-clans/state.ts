@@ -1,4 +1,3 @@
-import { content } from '@bml/content';
 import { type ClanPermission, type ServerMessages, can, reaches, zoneIdAt } from '@bml/shared';
 import { VOICE_TILES, nextRaid } from '@bml/shared/rules/i-clans/index';
 import { computed, signal } from '@preact/signals';
@@ -13,7 +12,6 @@ type Entry = ServerMessages['clan.log']['entries'][number];
 export type Page = { is: 'invite' | 'roles' | 'flag' | 'talk' | 'found' } | { is: 'member' | 'clan' | 'war'; id: number } | { is: 'role'; id?: number };
 export type Clans = ReturnType<typeof createClans>;
 
-const HAND = 3;
 /** How long the name of a land stays on the map. */
 const LAND_MS = 6000;
 
@@ -66,17 +64,6 @@ export function createClans(ctx: ClientContext) {
     may: (what: ClanPermission): boolean => can(clan.value?.permissions ?? 0, what),
     mine: computed(() => clan.value?.roles.find((r) => r.id === clan.value!.role)),
     roleName: (r: Role | undefined): string => (r?.name.startsWith('clan.role.') ? ctx.t(r.name) : (r?.name ?? '')),
-    /** The chest at his feet, and whether it is the one of his clan. */
-    chest(): { id: number; ours: boolean } | undefined {
-      void beat.value;
-      void ctx.state.revision.value;
-      const at = me()?.shown;
-      const c = clan.value;
-      const all = at ? [...ctx.state.entities.values()].filter((e) => e.kind === 'structure' && content.structures.byId(e.def)?.category === 'treasury' && reaches(at, e.shown, HAND)) : [];
-      const ours = all.find((e) => c?.members.some((m) => m.id === e.comps.build?.owner));
-      const e = ours ?? all[0];
-      return e && { id: e.id, ours: e === ours || Boolean(c?.treasury.length) };
-    },
     /** People within voice. */
     near(): ClientEntity[] {
       void beat.value;

@@ -246,7 +246,12 @@ test('two clans become allies by voice, share a channel, and take their word bac
   // One does not sign for the other.
   const mine = (await ties(ada, 'her own offer', (s) => s.proposals.length)).proposals[0]!;
   expect(mine).toMatchObject({ id: offer.id, mine: true });
-  cara.send('diplomacy.answer', { proposal: offer.id, accept: true });
+  // Taken back and made again: their ledger keeps one line (read at the end).
+  ada.send('diplomacy.answer', { proposal: offer.id, accept: false });
+  await ties(cara, 'taken back', (s) => !s.proposals.length);
+  ada.send('diplomacy.propose', { clan: guild, kind: 'alliance', days: 0 });
+  const again = (await ties(cara, 'made again', (s) => s.proposals.length)).proposals[0]!;
+  cara.send('diplomacy.answer', { proposal: again.id, accept: true });
   await ties(ada, 'allied', (s) => s.relations[0]?.kind === 'alliance');
   await poll(async () => (await secret('CIE + GUE')).members.length).toBe(5);
   expect(strikes(ada, cara.id)).toBe('protection.ally');
@@ -394,10 +399,18 @@ test('deleting an account hands the clan over, and the ledgers forget the name',
   expect(rows.some((r) => r.text.includes('"Eve"'))).toBe(true);
   // The last one turns the light off.
   await go(eve, { x: ford!.x, y: ford!.y });
-  await clanOf(eve, 'one plank', (s) => held(s.treasury, 'plank') === 1);
+  await clanOf(eve, 'one plank', (s) => s.atTreasury && held(s.treasury, 'plank') === 1);
+  // Who built it is no longer one of them: it is theirs, and not hers to break, even on her own ground.
+  const chest = ctx.replica('clan').get(watch)!.treasury!.entity;
+  ground = ada.id;
+  expect(strikes(ada, chest)).toBe('protection.noWar');
+  ground = undefined;
   expect(await refused(eve, 'clan.disband', {})).toBe('clan.no.full');
   eve.send('clan.withdraw', { item: item('plank'), qty: 1 });
   await eve.until('the last plank', () => eve.count(item('plank')) === 1);
+  // Empty, it is a piece of furniture like any other, and she still knows where she stands.
+  await poll(() => strikes(ada, chest)).toBeUndefined();
+  await clanOf(eve, 'an empty chest', (s) => s.atTreasury && !s.treasury.length);
   eve.send('clan.disband', {});
   await eve.until('no clan', () => last(eve, 'clan.state')?.clan === undefined);
   eve.send('clan.create', { name: 'Veilleurs du Gué', tag: 'GUE', color: 0xded8bd });

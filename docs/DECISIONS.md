@@ -256,3 +256,6 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Sur son propre sol**, on abat sans guerre ce qu'un étranger y a construit.
 - **Murs sans clan** : la base de quelqu'un sans clan n'est jamais attaquable, faute de guerre possible. Une ruine sans propriétaire l'est toujours.
 - **L'attaquant choisit l'heure des raids**, une à quatre heures par jour, affichée à l'heure de chacun. À revoir si des clans choisissent quatre heures du matin.
+- **Une trésorerie pleine répond pour son clan, pas pour qui l'a bâtie** : exclu, on ne la casse pas sans guerre, même chez soi. Vide, c'est un meuble comme un autre.
+- **Une même proposition ne s'écrit qu'une fois par demi-heure** dans les registres : la retirer et la refaire ne remplit pas celui de l'autre clan.
+- **Touche K pour le clan** : C sert déjà à fabriquer et à s'accroupir dans d'autres lots.

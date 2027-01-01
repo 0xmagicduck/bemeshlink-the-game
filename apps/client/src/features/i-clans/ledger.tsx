@@ -10,7 +10,7 @@ export function Ledger({ c }: { c: Clans }) {
   const { t, text } = c.ctx;
   const lang = c.ctx.lang.value;
   const book = useSignal<(typeof BOOKS)[number]>('diplomacy.log');
-  const here = c.chest()?.ours ?? false;
+  const here = c.clan.value?.atTreasury;
   useEffect(() => BOOKS.forEach((b) => c.read(b)), [here]);
   const all = c.ledger.value;
   const open = all[book.value];

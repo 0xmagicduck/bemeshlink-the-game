@@ -4,14 +4,17 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { Button, Crease, Empty, Field, List } from '../../core/kit.tsx';
 import { Pennant, hex } from './pennant.tsx';
-import type { Clans, Role } from './state.ts';
+import type { Badge, Clans, Role } from './state.ts';
 
 /** A sheet laid over the tabs, and the way back. */
-export const Over = ({ c, title, children, to }: { c: Clans; title: string; children: ComponentChildren; to?: () => void }) => (
+export const Over = ({ c, title, children, to, sign }: { c: Clans; title: string; children: ComponentChildren; to?: () => void; /** Whose sheet it is */ sign?: Badge['clan'] }) => (
   <>
     <div class="clan-over">
       <button type="button" class="clan-back" onClick={() => (to ? to() : (c.page.value = undefined))}>{c.ctx.t('clan.back')}</button>
-      <h3 class="clan-name">{title}</h3>
+      <div class="clan-head">
+        {sign && <Pennant large tag={sign.tag} color={sign.color} />}
+        <h3 class="clan-name">{title}</h3>
+      </div>
     </div>
     {children}
   </>

@@ -211,22 +211,30 @@ export function Other({ c, id }: { c: Clans; id: number }) {
     }
   };
   return (
-    <Over c={c} title={b.name}>
-      <Sign b={b} />
+    <Over c={c} title={b.name} sign={b.clan}>
       {c.may('diplomacy') && !war && tie?.kind !== 'alliance' && (
-        <div class="clan-form">
-          <p class="clan-quiet">{t('clan.talk.alliance.text')}</p>
-          <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'alliance', days: 0 }), back())}>{t('clan.talk.alliance')}</Button>
-          <Field label={t('clan.talk.days', { n: days.value })}>
-            <input type="range" min={2} max={90} value={days.value} onInput={(e) => (days.value = e.currentTarget.valueAsNumber)} />
-          </Field>
-          <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'pact', days: days.value }), back())}>{t('clan.talk.pact')}</Button>
-        </div>
+        <>
+          <p class="clan-quiet">{t('clan.talk.reach')}</p>
+          <div class="clan-form">
+            <p>{t('clan.talk.alliance.text')}</p>
+            <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'alliance', days: 0 }), back())}>{t('clan.talk.alliance')}</Button>
+          </div>
+          <Crease>
+            <div class="clan-form">
+              <Field label={t('clan.talk.days', { n: days.value })}>
+                <input type="range" min={2} max={90} value={days.value} onInput={(e) => (days.value = e.currentTarget.valueAsNumber)} />
+              </Field>
+              <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'pact', days: days.value }), back())}>{t('clan.talk.pact')}</Button>
+            </div>
+          </Crease>
+        </>
       )}
-      <div class="clan-choice">
-        {tie && c.may('diplomacy') && <Button tone="danger" onClick={() => void lapse()}>{t('clan.tie.break')}</Button>}
-        {!war && c.may('war') && <Button onClick={() => (c.page.value = { is: 'war', id })}>{t('clan.talk.war')}</Button>}
-      </div>
+      <Crease>
+        <div class="clan-choice">
+          {tie && c.may('diplomacy') && <Button tone="danger" onClick={() => void lapse()}>{t('clan.tie.break')}</Button>}
+          {!war && c.may('war') && <Button onClick={() => (c.page.value = { is: 'war', id })}>{t('clan.talk.war')}</Button>}
+        </div>
+      </Crease>
     </Over>
   );
 }
@@ -252,7 +260,7 @@ export function Declare({ c, id }: { c: Clans; id: number }) {
     }
   };
   return (
-    <Over c={c} title={t('clan.war.with', { clan: b.name })} to={() => void (c.page.value = { is: 'clan', id })}>
+    <Over c={c} title={t('clan.war.with', { clan: b.name })} sign={b.clan} to={() => void (c.page.value = { is: 'clan', id })}>
       <form
         class="clan-form"
         onSubmit={(e) => {

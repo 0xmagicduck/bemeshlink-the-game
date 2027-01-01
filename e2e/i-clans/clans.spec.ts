@@ -167,6 +167,7 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   await expect.poll(() => ada.sees(chest)).toBe(false);
   await expect(sheet(ada).getByText('3 à 0, le premier à 30 gagne')).toBeVisible();
   await expect(sheet(cara).getByText('0 à 3, le premier à 30 gagne')).toBeVisible();
+  await sheet(ada).getByText('Guerre contre').scrollIntoViewIfNeeded();
   await picture(ada, info, '16-guerre');
   await picture(cara, info, '16-guerre');
 
@@ -203,21 +204,24 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   await picture(cara, info, '20-registre-absent');
   expect(caraName).toBeTruthy();
   expect(problems).toEqual([]);
+  await Promise.all(browser.contexts().map((c) => c.close()));
 });
 
 test('an invitation travels by radio, and is answered with the keyboard alone', async ({ browser }, info) => {
   const problems: string[] = [];
   const [ada, bob] = (await Promise.all([phone, computer].map((s) => person(browser, s, problems)))) as [Player, Player];
-  const at = await openNear(BRUSSELS, 6);
+  // Away from the first two clans, in the same world.
+  const at = await openNear({ x: BRUSSELS.x + 300, y: BRUSSELS.y }, 6);
+  const bobName = await bob.page.evaluate((id) => bml.world.entities.get(id)?.comps.name ?? '', await bob.id());
   await ada.command('weather', 'clear', 0);
   for (const p of [ada, bob]) await p.command('give', item('mesh-companion'), 1);
   await ada.teleport(at);
   // Beyond voice, within the reach of a small set.
   await bob.teleport(await openNear({ x: at.x + 60, y: at.y }, 2));
-  await ada.send('clan.create', { name: 'Veilleurs du Ru', tag: 'VDR', color: 0x86a656 });
+  await ada.send('clan.create', { name: 'Ceux du Pont', tag: 'PONT', color: 0x86a656 });
   await open(ada);
   await button(ada, 'Inviter').click();
-  await expect(sheet(ada).getByText('Personne sans clan à portée de voix.')).toBeVisible();
+  await expect(sheet(ada).getByRole('button', { name: new RegExp(bobName) })).toHaveCount(0);
   await expect(sheet(ada).getByText('Aucun contact sur le mesh. Entendez d’abord quelqu’un.')).toBeVisible();
 
   // His voice first: one invites somebody, not a name.
@@ -230,8 +234,8 @@ test('an invitation travels by radio, and is answered with the keyboard alone', 
   await button(ada, 'Émettre l’invitation').click();
   await expect(ada.page.getByText(/^L’invitation est partie vers/)).toBeVisible();
   await bob.page.keyboard.press('Escape');
-  await expect(bob.page.getByText(/vous invite : Veilleurs du Ru/)).toBeVisible({ timeout: 60_000 });
-  await bob.page.keyboard.press('KeyC');
+  await expect(bob.page.getByText(/vous invite : Ceux du Pont/)).toBeVisible({ timeout: 60_000 });
+  await bob.page.keyboard.press('KeyK');
   await expect(sheet(bob)).toBeVisible();
   const join = button(bob, 'Rejoindre');
   for (let i = 0; i < 4 && !(await join.evaluate((e) => e === document.activeElement)); i++) await bob.page.keyboard.press('Tab');
@@ -242,10 +246,11 @@ test('an invitation travels by radio, and is answered with the keyboard alone', 
   await bob.page.evaluate(() => localStorage.setItem('bml.lang', 'en'));
   await bob.page.reload();
   await bob.ready();
-  await bob.page.keyboard.press('KeyC');
+  await bob.page.keyboard.press('KeyK');
   await expect(sheet(bob).getByText('2 of 64')).toBeVisible();
   await bob.page.getByRole('tab', { name: 'Ledger' }).click();
   await expect(sheet(bob).getByText('The ledger stayed at the chest')).toBeVisible();
   await picture(bob, info, '31-english');
   expect(problems).toEqual([]);
+  await Promise.all(browser.contexts().map((c) => c.close()));
 });
