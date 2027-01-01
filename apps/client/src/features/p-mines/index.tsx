@@ -57,10 +57,10 @@ export const feature: ClientFeature = {
           <h3>{t('mines.echo')}</h3>
           {heard.readings.length === 0 && <p>{t('mines.echo.none')}</p>}
           <ul>
-            {heard.readings.map((r) => {
+            {heard.readings.map((r, n) => {
               const def = content.items.byId(r.ore);
               return (
-                <li key={r.ore}>
+                <li key={n}>
                   <canvas aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, `items.${def?.key}`))} />
                   <span>
                     <b>{ctx.name(def)}</b>

@@ -50,7 +50,9 @@ export function digging(ctx: ServerContext, store: Store) {
     const here = tileAt(p.pos);
     const no = (refused: string) => ({ refused });
     const ground = groundAt(ctx, at);
-    if (at.level !== here.level || !ground || !reaches(p.pos, centre(at), REACH)) return no('error.tooFar');
+    if (at.level !== here.level || !reaches(p.pos, centre(at), REACH)) return no('error.tooFar');
+    // At arm's length and unknown: the rock of a neighbouring process, which has not shown it yet.
+    if (!ground) return no('error.acrossBorder');
     let rock = ground.rock;
     let depth = at.level;
     if (way === 'side') {
@@ -83,7 +85,8 @@ export function digging(ctx: ServerContext, store: Store) {
     const seconds = quick ?? rock!.seconds * BARE_HANDS;
     const veto = mayDig(ctx, p, way === 'up' ? { ...at, level: at.level + 1 } : at);
     // Whoever is shut in digs his way out, on anybody's land: fallen rock, or a hole above his head.
-    if (veto && !((ground.id === FALLEN || way === 'up') && shutIn(here))) return no(veto);
+    const out = ground.id === FALLEN || (way === 'up' && at.x === here.x && at.y === here.y);
+    if (veto && !(out && shutIn(here))) return no(veto);
     return { seconds, ...(quick && pick && { tool: pick }) };
   };
   /** No way out on foot from here. */
@@ -95,7 +98,8 @@ export function digging(ctx: ServerContext, store: Store) {
       if (queue.length > 400) return false;
       for (const d of AROUND) {
         const n = { ...offset(t, d), level: t.level };
-        if (seen.has(`${n.x},${n.y}`) || !isOpen(ctx, n)) continue;
+        // Walls and closed doors somebody put around him shut him in as well as the rock does.
+        if (seen.has(`${n.x},${n.y}`) || !isOpen(ctx, n) || ctx.entities.structuresAt(n.x, n.y, n.level).some((s) => defOf(s)?.solid && !s.comps.open)) continue;
         seen.add(`${n.x},${n.y}`);
         queue.push(n);
       }
@@ -161,8 +165,11 @@ export function digging(ctx: ServerContext, store: Store) {
     ctx.effect(p.id, 'xp', { skill: 'mining', amount: vein ? XP * 2 : XP });
     ctx.events.emit('tile.dug', { player: p.id, ground: fallen ? 'fallen-rock' : stratum.rock, at: centre(dug) });
     if (!fallen) open(dug, vein && oreOf(vein.ore).item === 'coal' ? COAL_GAS : stratum.gas, stratum.water);
-    expose(dug);
-    test(dug, p.id);
+    // A hole upwards also widens the gallery it comes out in.
+    for (const t of way === 'up' && at.level < -1 ? [dug, { ...at, level: at.level + 1 }] : [dug]) {
+      expose(t);
+      test(t, p.id);
+    }
   };
   /** What the rock was holding back. */
   const open = (at: Tile, gas: number, water: number): void => {

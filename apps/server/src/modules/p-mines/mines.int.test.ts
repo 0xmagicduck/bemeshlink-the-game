@@ -199,6 +199,43 @@ test('on the land of another, no digging at any depth; a war opens its tunnels d
   for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
   expect(await dig(ada, o.x, o.y, 'up')).toBeUndefined();
   expect(key({ ...o, level: 0 })).toBe('shaft');
+  // Somebody has built a wall across the gallery: the rock above his own head, and no other.
+  await at(ada, { x: o.x + 20, y: o.y + 20, level: 0 });
+  const w = { x: o.x + 20, y: o.y };
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 3; x++) core(o).world.setTile({ x: w.x + x, y: w.y + y, level: 0, ground: ground('meadow'), object: 0 });
+  room(w.x, w.y, 3, 1, -1, 'weathered-floor');
+  core(o).world.setTile({ x: w.x + 2, y: w.y, level: -1, object: content.objects.need('footholds').id });
+  await at(ada, { x: w.x + 0.5, y: w.y + 0.5, level: -1 });
+  expect(await dig(ada, w.x, w.y, 'up')).toBe('claim.notYours');
+  await ada.command('mine.test', 'place', 'plank-wall', 1, 0);
+  expect(await dig(ada, w.x, w.y, 'up')).toBeUndefined();
+});
+
+test('a crash without a save takes the hole and its stone together, and whoever hangs up in the middle of a dig gets nothing', async () => {
+  const o = await gallery(ada, 0, -1, 340, 300);
+  // In reach of the three tiles to come.
+  await at(ada, { x: o.x + 2.5, y: o.y + 0.5, level: -1 });
+  const west = core(o);
+  await west.persistence.flush();
+  const before = ada.count(item('stone'));
+  for (const x of [1, 2, 3]) {
+    expect(await dig(ada, o.x + x, o.y - 1)).toBeUndefined();
+    west.reset('test');
+    await ada.next('welcome');
+    await ada.until('the mine again', () => groundKey({ x: o.x, y: o.y, level: -1 }) !== undefined);
+    await wait(300);
+    const holes = [1, 2, 3].filter((n) => groundKey({ x: o.x + n, y: o.y - 1, level: -1 }) === 'weathered-floor').length;
+    expect(ada.count(item('stone')) - before).toBe(holes);
+  }
+  const bob = await TestClient.guest(game.ports[0]!, { x: o.x + 3, y: o.y + 3 });
+  await at(bob, { x: o.x + 5.5, y: o.y + 0.5, level: -1 });
+  bob.send('dig.start', { x: o.x + 5, y: o.y + 1, way: 'side' });
+  const { startedAt, endsAt } = await bob.next('gather.state', (s) => s.active);
+  await bob.close();
+  await ada.command('clock', 8, 0);
+  await wait((endsAt - startedAt) / 8 + 500);
+  await ada.command('clock', 1, 0);
+  expect(groundKey({ x: o.x + 5, y: o.y + 1, level: -1 })).toBe('weathered-rock');
 });
 
 test('at the border of two processes: the neighbour’s rock waits for one more step, and nothing is given twice', async () => {

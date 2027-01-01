@@ -14,6 +14,11 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const rockAt = (ground: number | undefined): boolean => !!content.grounds.byId(ground ?? 0)?.solid;
 const colorOf = (ground: number | undefined): number => content.grounds.byId(ground ?? 0)?.color ?? DUST;
 const lighter = (c: number): number => [16, 8, 0].reduce((sum, s) => sum | (Math.min(((c >> s) & 255) + 60, 255) << s), 0);
+/** The hue of an ore, bright enough for the dark: as it is on its icon, where `lighter` would end in white. */
+const hue = (c: number): number => {
+  const parts = [16, 8, 0].map((s) => (c >> s) & 255);
+  return parts.reduce((sum, v) => (sum << 8) | Math.round((v * 216) / Math.max(...parts)), 0);
+};
 const railKey = (e: ClientEntity): string => `${Math.floor(e.shown.x)},${Math.floor(e.shown.y)}`;
 const isRail = (e: ClientEntity): boolean => e.kind === 'structure' && !!content.structures.byId(e.def)?.rail;
 
@@ -178,14 +183,15 @@ export function draw(m: Mine): void {
   const wedges = ({ readings, from }: NonNullable<typeof echo.value>): void => {
     const px = Math.max(Math.round(view.scale / ART), 1);
     const c = scene.toScreen(from);
-    readings.forEach(({ ore, dir, spread, richness }) => {
+    readings.forEach(({ ore, dir, spread, depth, richness }) => {
       const [mid, half] = [(dir / 128) * Math.PI, (spread / 128) * Math.PI];
       const dot = (angle: number, at: number, size: number): void => void marks.rect(Math.round((c.x + Math.cos(angle) * at) / px) * px, Math.round((c.y + Math.sin(angle) * at) / px) * px, px * size, px * size);
       const [near, far] = [view.scale * 0.9, view.scale * (1.7 + richness * 0.35)];
       // Both edges of what it may be, and as many rows between them as there is ore.
       for (let at = near; at <= far; at += px * 4) for (const side of [-half, half]) dot(mid + side, at, 2);
       for (let row = 0; row < richness; row++) for (let a = -half; a <= half; a += (px * 5) / (far - row * px * 6)) dot(mid + a, far - row * px * 6, row ? 1 : 2);
-      marks.fill(lighter(ORES.find((o) => content.items.get(o.item)?.id === ore)?.color ?? 0x9dbdb4));
+      // Fainter when it lies above or below.
+      marks.fill({ color: hue(ORES.find((o) => content.items.get(o.item)?.id === ore)?.color ?? 0x9dbdb4), alpha: depth === 'here' ? 1 : 0.55 });
     });
   };
 

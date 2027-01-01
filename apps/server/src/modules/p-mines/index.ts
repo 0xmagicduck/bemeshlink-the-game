@@ -61,7 +61,6 @@ function renewal(ctx: ServerContext, store: Store): void {
     if (!zone || !content.items.byId(ore)) return;
     const wealth = ctx.replica('region').get(regionOf(zone.id))?.resources ?? 1;
     for (let n = Math.floor(wealth) + Number(ctx.rng.chance(wealth % 1)); n > 0; n--) {
-      // Never under somebody: a vein opens in rock nobody has touched.
       store.of(zone, level);
       store.open(zone, level, ore);
     }

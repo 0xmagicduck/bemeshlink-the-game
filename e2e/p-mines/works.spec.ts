@@ -1,5 +1,6 @@
 import { type BrowserContextOptions, expect, test } from '@playwright/test';
 import { content } from '../../packages/content/src/index.ts';
+import { ZONE_TILES } from '../../packages/shared/src/index.ts';
 import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
@@ -36,8 +37,8 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   const cartX = (): Promise<number | undefined> => ada.page.evaluate(() => [...(globalThis as unknown as { bml: Bml }).bml.world.entities.values()].find((e) => e.kind === 'vehicle')?.shown.x);
 
   await ada.enter();
-  // Away from the other test: what one digs stays dug.
-  const open = await openNear({ x: BRUSSELS.x, y: BRUSSELS.y + (size === '390' ? 60 : 110) });
+  // In a zone of its own: open ground is rare in town, two places asked side by side may be the same, and what one digs stays dug.
+  const open = await openNear({ x: BRUSSELS.x, y: BRUSSELS.y + (size === '390' ? 1 : 2) * ZONE_TILES });
   const o = { x: Math.floor(open.x), y: Math.floor(open.y) };
   await ada.command('weather', 'clear', 0);
   await ada.command('give', item('headlamp'), 1);

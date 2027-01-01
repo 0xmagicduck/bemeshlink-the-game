@@ -3,6 +3,7 @@ import { content } from '@bml/content';
 import { type Pos, ZONE_TILES, distance, heightAt, tileKey, tileOf, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { type Vein, VEIN_REACH, inVein, oreWeight, veinContent, veinTiles } from '@bml/shared/rules/p-mines/index';
 import type { ServerContext, Zone } from '../../core/api.ts';
+import { isOpen } from './tools.ts';
 
 /**
  * What is known of one tile of a mine and is not in the ground itself: a roof about to fall, a pocket of gas, a spring. `gas` and
@@ -101,16 +102,19 @@ export class Store {
     }
     return list.filter((v) => v.level === level && v.remaining > 0);
   }
-  /** A new vein, where no one has dug. `ore` and `near` are for the tests and the director. */
+  /** A new vein, in full rock: neither in a cave nor where somebody has dug, as far as a few tries find some. `ore` and `near` are for the tests and the director. */
   open(zone: Zone, level: number, ore?: number, near?: { x: number; y: number }, richness?: number): Vein | undefined {
     const { rng } = this.#ctx;
     const origin = zoneOrigin(zone.id);
-    const [x, y] = near ? [near.x, near.y] : [origin.x + rng.int(MARGIN, ZONE_TILES - MARGIN), origin.y + rng.int(MARGIN, ZONE_TILES - MARGIN)];
+    const id = this.#ctx.newId();
+    const rich = richness ?? Math.min(1 + Math.floor(rng.next() * rng.next() * 5.5) + (level <= -4 ? 1 : 0), 5);
+    const places = Array.from({ length: 9 }, () => ({ x: origin.x + rng.int(MARGIN, ZONE_TILES - MARGIN), y: origin.y + rng.int(MARGIN, ZONE_TILES - MARGIN) }));
+    const { x, y } = near ?? places.find((at) => !veinTiles({ id, ...at, richness: rich }).some((t) => isOpen(this.#ctx, { ...t, level }))) ?? places[0]!;
     const biome = this.#ctx.ask('biome', { x, y, level: 0 }) ?? 'plain';
     const height = heightAt(x, y);
     const drawn = ore ?? ORE_ID.get(rng.weighted(Object.fromEntries(ORES.map((o) => [o.item, oreWeight(o, -level, biome, height)]))) ?? '');
     if (drawn === undefined) return undefined;
-    const vein = { id: this.#ctx.newId(), level, x, y, ore: drawn, richness: richness ?? Math.min(1 + Math.floor(rng.next() * rng.next() * 5.5) + (level <= -4 ? 1 : 0), 5), remaining: 0, zone: zone.id };
+    const vein = { id, level, x, y, ore: drawn, richness: rich, remaining: 0, zone: zone.id };
     vein.remaining = veinContent(vein);
     const list = this.veins.get(zone.id) ?? [];
     list.push(vein);
