@@ -380,7 +380,8 @@ test('a process says with its exit code whether all was saved', async () => {
   const core = game.cores[0]!;
   await enter(game, 0, off(-3));
   await core.db.query('UPDATE zones SET epoch = epoch + 1');
-  await expect(core.stop()).rejects.toThrow('belong to another process');
+  // Said by this save, or by the one the loop had already begun.
+  await expect(core.stop()).rejects.toThrow(/belong to another process|the state was dropped/);
 
   // Stopped as soon as it speaks, before it listens; then once it does.
   const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0' };
