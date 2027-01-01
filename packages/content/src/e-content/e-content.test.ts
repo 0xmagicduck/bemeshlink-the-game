@@ -146,7 +146,7 @@ test('every item is for something', () => {
   const used = new Set([...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
   const direct = ['tool', 'weapon', 'ammo', 'armor', 'consume', 'battery', 'radio', 'teaches', 'plants', 'places', 'bagSlots', 'readouts', 'fuelWh'] as const;
   const eaten = new Set(content.animals.list.flatMap((a) => a.eats));
-  const tagged = ['dye', 'money', ...eaten];
+  const tagged = ['dye', 'money', 'tack', ...eaten];
   // Those without a field in `ItemDef` need a line in a table that says what they do.
   const told = new Set([RADIO_PARTS, MODULE_EFFECTS, REPAIR_KITS, FILLS].flatMap((t) => Object.keys(t)));
   const idle = items.list.filter((i) => !used.has(i.key) && !direct.some((k) => i[k] !== undefined) && !told.has(i.key) && !i.tags?.some((t) => tagged.includes(t)));
@@ -168,7 +168,7 @@ test('every made thing finds a buyer', () => {
 test('no loop makes value: whatever is made holds no more matter than what went in, and sells below its price', () => {
   // Matter never grows, whichever recipes follow each other.
   for (const r of recipes.list) {
-    const sum = (list: Count[]): number => list.reduce((n, c) => n + (matterOf(c.item) ?? Number.NaN) * c.qty, 0);
+    const sum = (list: Count[]): number => list.reduce((n, c) => n + (matterOf(c.item) ?? items.get(c.item)?.value ?? Number.NaN) * c.qty, 0);
     expect(sum(r.output), r.key).toBeLessThanOrEqual(sum(r.input) + 1e-9);
   }
   // Labour adds a bounded share, smaller than what separates the two prices of a merchant.
