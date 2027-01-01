@@ -39,6 +39,7 @@ export async function people(ctx: ServerContext): Promise<{ refresh(player: numb
   const heard = new Map<number, Line[]>();
   const free = ctx.config.testMode;
   const speech = new Limit(6, 1500);
+  const blocks = new Limit(30, 2000);
   const reports = new Limit(6, 10 * 60_000);
 
   const isMuted = (player: number): boolean => (mutedUntil.get(player) ?? 0) > performance.now();
@@ -101,6 +102,7 @@ export async function people(ctx: ServerContext): Promise<{ refresh(player: numb
   const warn = (p: Player, key: string): void => ctx.toast(p.id, 'warning', key);
 
   ctx.intent('block.set', async (p, { who, on }) => {
+    if (!free && !blocks.take(p.id)) return warn(p, 'error.tooFast');
     if (!on) {
       // By the name he gave, so that it works for somebody who is far away or has changed callsign.
       if (who.t === 'near') await ctx.db.query("DELETE FROM blocks WHERE player_id = $1 AND blocked_id = $2 AND callsign = ''", [p.id, who.player]);
