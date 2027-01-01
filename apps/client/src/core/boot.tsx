@@ -21,7 +21,7 @@ const HAND_TILES = 2.5;
 const FACING = 0.5;
 const KEPT = 0.35;
 const AWAY_MS = 2500;
-type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; name: string | undefined; actions: Action[] };
+type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; /** When it is not square */ high?: number; name: string | undefined; actions: Action[] };
 
 const modules = import.meta.glob<{ feature: ClientFeature }>('../features/*/index.{ts,tsx}', { eager: true });
 
@@ -47,8 +47,8 @@ export async function boot(): Promise<void> {
   const entityTarget = (e: ClientEntity): Target => {
     const def = defOf(e);
     const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
-    const tiles = size ? Math.max(size.w, size.h) : 1;
-    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (tiles - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+    const [tiles, high] = !size ? [1, 1] : (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
   };
   const tileTarget = (x: number, y: number): Target => {
     const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
