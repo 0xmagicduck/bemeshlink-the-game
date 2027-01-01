@@ -46,6 +46,8 @@ test('a refusal leads to a manual choice', async ({ browser }) => {
 });
 
 test('the map chooses a cell, by finger or by key, and only a random point of it is sent', async ({ browser }) => {
+  // The game is loaded twice, and its map pictures are drawn on demand by one thread of the server.
+  test.setTimeout(240_000);
   for (const [width, height] of [[390, 844], [1440, 900]] as const) {
     const page = await (await browser.newContext({ permissions: [], viewport: { width, height } })).newPage();
     const sent: ClientMessages['spawn.choose'][] = [];
@@ -65,7 +67,7 @@ test('the map chooses a cell, by finger or by key, and only a random point of it
     // Two cells to the east at the closest scale: a cell is 128 pixels wide there, a step 64.
     await map.focus();
     for (const key of ['+', '+', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
-    await expect.poll(() => map.locator('img').evaluateAll((all) => all.length > 3 && all.every((i) => (i as HTMLImageElement).naturalWidth > 0)), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => map.locator('img').evaluateAll((all) => all.length > 3 && all.every((i) => (i as HTMLImageElement).naturalWidth > 0)), { timeout: 90_000 }).toBe(true);
     if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/map-${width}.png` });
     await page.getByRole('button', { name: 'Apparaître ici' }).click();
     await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
