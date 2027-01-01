@@ -204,3 +204,4 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **L'azimut 0 veut dire « jamais tournée »** : régler sa puissance n'oriente pas une Yagi vers l'est par accident.
 - **Événements du monde** : `radioNoise` est un bruit en dB et `hfBlackout` une part de 0 à 1, tous deux à pleine puissance de l'événement (255) ; `radius` est lu en tuiles.
 - **Un message sans nouvelles pendant trois minutes est dit perdu**, à renvoyer : un processus tué avant sa sauvegarde n'a plus rien à en dire. Un message déjà sauvegardé, lui, repart (test qui tue le processus).
+- **Les nouvelles d'un message attendent leur auteur une minute** quand sa zone change de processus : pendant ce temps, aucun processus ne sait le joindre. Un poste rangé avant d'avoir parlé, lui, se tait : le message échoue et se renvoie.

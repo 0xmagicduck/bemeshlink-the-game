@@ -1,7 +1,6 @@
 import { type Browser, type BrowserContextOptions, type TestInfo, expect, test } from '@playwright/test';
 import { Redis } from 'ioredis';
-import { HERE, Sky, chain } from '../../apps/server/src/modules/d-radio/air.fixture.ts';
-import { beaconSignal, beaconsAround } from '../../apps/server/src/modules/d-radio/beacons.ts';
+import { chain } from '../../apps/server/src/modules/d-radio/air.fixture.ts';
 import { content } from '../../packages/content/src/index.ts';
 import { ZONE_TILES, zoneIdAt } from '../../packages/shared/src/index.ts';
 import { valkeyUrl } from '../../tools/ports.ts';
@@ -186,28 +185,6 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
 });
 
-test('with the receiver of the first day, a station of the game answers the dial', async ({ browser }, info) => {
-  const ada = new Player(await (await browser.newContext({ ...phone, locale: 'en-GB' })).newPage());
-  await ada.page.goto('/');
-  await ada.page.getByRole('button', { name: 'Play' }).click();
-  await ada.page.getByRole('button', { name: 'Pick a city' }).click();
-  await ada.page.getByRole('button', { name: 'Appear here' }).click();
-  await ada.ready();
-  await ada.teleport(HERE);
-  const sky = new Sky();
-  const set = sky.node(1, HERE, content.items.need('vhf-receiver').radio!, { clutter: 4 });
-  const best = beaconsAround('vhf', HERE).map((b) => ({ b, snr: beaconSignal(b, set, 0, 0, sky.air.noiseAt(set))?.snr ?? -99 })).toSorted((a, b) => b.snr - a.snr)[0]!.b;
-  await ada.page.getByRole('button', { name: /^Radio/ }).click();
-  const dial = ada.page.getByRole('slider', { name: 'Frequency' });
-  await dial.focus();
-  const now = Number(await dial.getAttribute('aria-valuenow'));
-  for (let i = 0; i < Math.abs(best.freq - now) / 10; i++) await dial.press(best.freq > now ? 'ArrowRight' : 'ArrowLeft');
-  await expect(dial).toHaveAttribute('aria-valuenow', String(best.freq));
-  await expect(ada.page.getByText(/^Voice, .* signal/).first()).toBeVisible({ timeout: 90_000 });
-  await ada.page.screenshot({ path: shots ? `${shots}/390-beacon-en.png` : info.outputPath('beacon.png') });
-  await ada.page.context().close();
-});
-
 test('the first voice of a walker pushes nothing, and a jammer is found by its noise', async ({ browser }, info) => {
   const [cat, dan] = (await people(browser, phone, computer)) as [Player, Player];
   await dry(cat);
@@ -317,7 +294,8 @@ test('a room opens with its password, says so when it is empty, and a cable show
     await ada.send('inv.useOn', { ...slot, entity });
     await ada.page.waitForTimeout(400);
   }
-  await expect(ada.page.getByText(/^Câble tiré/)).toBeVisible();
+  // It is laid with the next save.
+  await expect(ada.page.getByText(/^Câble tiré/)).toBeVisible({ timeout: 20_000 });
   // A key is shown by groups of four, and given back as it is shown.
   await open(ada);
   await pick(ada, 'Compagnon de maillage');

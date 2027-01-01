@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type ServerMessageName, type ServerMessages, type Spoken, type Vec, zoneIdAt } from '@bml/shared';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
@@ -54,6 +54,9 @@ async function useOn(c: TestClient, key: string, entity: number): Promise<void> 
 }
 const flush = async (): Promise<void> => void (await Promise.all(game.cores.map((core) => core.persistence.flush())));
 const cables = async (): Promise<unknown[]> => (await game.cores[1]!.db.query('SELECT 1 FROM radio_cables')).rows;
+/** After a restart, zones go home one at a time, and their players with them. */
+const settled = (): Promise<boolean> =>
+  ada!.until('every zone is home', () => game.cores.every((c) => [...c.world.zones.keys()].every((z) => c.zones.assigned(z) === c.config.id)) && [ada, bob].every((c) => game.cores.some((core) => core.world.players.has(c!.id))), 40_000);
 /** The radio starts again from the database, in one process or the other. */
 async function restart(): Promise<void> {
   await flush();
@@ -65,7 +68,7 @@ async function restart(): Promise<void> {
 
 beforeAll(async () => {
   [west, ridge, east] = chain(1, 1);
-  game = await startGame('radio', 2, { BML_ZONE_IDLE_MS: '1000', BML_LINGER_MS: '0' });
+  game = await startGame('radio', 2, { BML_ZONE_IDLE_MS: '1000', BML_LINGER_MS: '0', BML_REBALANCE_MS: '500' });
   ctx = createContext(game.cores[1]!, 'l-accounts');
   ada = await person(ridge!, 'mesh-companion');
   // Rain takes some dB off: here the distance and the relief alone decide.
@@ -122,12 +125,17 @@ test('a relay under way survives the stop of the process that runs the network',
   expect((await steps(ada!, mine)).at(-1)?.result).toBe('delivered');
   expect(said((await bob!.next('radio.message', (m) => said(m.text) === 'le relais meurt')).text)).toBeTruthy();
   await game.start(0);
+  await ada!.until('both know each other', () => game.cores.every((c) => c.bus.peers.length === 2));
+  await settled();
 }, 90_000);
 
 test('what the limits and the blocks of lot L refuse never leaves', async () => {
   let blocked = 0;
-  ctx.guard('radio.send', (_p, text) => (text.includes('interdit') ? 'radio.tooFast' : undefined));
-  ctx.guard('hear', (listener) => (listener === blocked ? 'blocked' : undefined));
+  for (const core of game.cores) {
+    const lot = createContext(core, 'l-accounts');
+    lot.guard('radio.send', (_p, text) => (text.includes('interdit') ? 'radio.tooFast' : undefined));
+    lot.guard('hear', (listener) => (listener === blocked ? 'blocked' : undefined));
+  }
   ada!.send('radio.send', { node: (await lora(ada!)).id, ref: 900, to: { t: 'channel', channel: 1 }, text: 'interdit' });
   expect((await ada!.next('toast')).text.key).toBe('radio.tooFast');
   blocked = bob!.id;
@@ -169,6 +177,36 @@ test('a channel is its key: who does not have it sees that somebody transmits, a
   await wait(1500);
   for (const text of ['secret un', 'secret trois']) expect(JSON.stringify(bob!.log)).not.toContain(text);
 }, 120_000);
+
+test('whoever changes process while his message travels still learns what became of it', async () => {
+  await wait(1600);
+  const zone = zoneIdAt(west!.x, west!.y);
+  const home = game.cores.find((core) => core.world.players.has(ada!.id))!;
+  const other = game.cores.find((core) => core !== home)!;
+  // Her zone goes to the other process, as after a restart, and takes its time: meanwhile nobody knows her.
+  const ensure = other.zones.ensure.bind(other.zones);
+  const slow = vi.spyOn(other.zones, 'ensure').mockImplementation(async (id) => {
+    if (id === zone) await wait(3000);
+    return ensure(id);
+  });
+  let gone = 0;
+  createContext(home, 'l-accounts').events.on('player.left', ({ player }) => void (player === ada!.id && (gone = Date.now())));
+  const mine = ++ref;
+  const news = (): { at: number; result: string }[] => ada!.log.filter((m) => m.name === 'radio.progress' && (m.data as { ref: number }).ref === mine).map((m) => m.data as { at: number; result: string });
+  ada!.send('radio.send', { node: (await lora(ada!)).id, ref: mine, to: { t: 'channel', channel: 1 }, text: 'je change de main '.repeat(8).trim() });
+  await ada!.until('on its way', () => news().length);
+  // On the air, and for more than a second: a set that is put away before it speaks says nothing.
+  await wait(200);
+  const moved = game.cores.map(({ zones }) => {
+    const assigned = zones.assigned.bind(zones);
+    return vi.spyOn(zones, 'assigned').mockImplementation((id) => (id === zone ? other.config.id : assigned(id)));
+  });
+  await ada!.until('the relay', () => news().some((p) => p.result === 'relayed'), 30_000);
+  expect(gone).toBeGreaterThan(0);
+  expect(news().find((p) => p.result === 'relayed')!.at).toBeGreaterThan(gone);
+  for (const spy of [slow, ...moved]) spy.mockRestore();
+  await settled();
+}, 60_000);
 
 test('a room keeps what was said for who comes back, and its password keeps the others out', async () => {
   const room = await build(bob!, 'room-server', 1, 1);

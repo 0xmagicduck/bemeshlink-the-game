@@ -45,6 +45,7 @@ declare module '@bml/shared/registry' {
 const PUBLIC = 1;
 /** Real time. */
 const GONE_MS = 15_000;
+const NEWS_MS = 60_000;
 const KEPT = { contacts: 256, channels: 64, posts: 200, edges: 20_000, senders: 5000, heard: 200 };
 const HEARD_MS = 10 * 60_000;
 const ADVERT_MS = DAY_MS / 4;
@@ -82,6 +83,8 @@ export function radioService(ctx: ServerContext): void {
   let heard = new Map<number, Heard>();
   let quiet = new Map<string, number>();
   let ways = new Map<number, Way>();
+  /** News of their messages for those who are changing process: for a moment, nobody can reach them. */
+  let news = new Map<number, ServerMessages['radio.progress'][]>();
   let turns = new Map<number, Set<number>>();
   let salt = 0;
   let next = 0;
@@ -115,7 +118,7 @@ export function radioService(ctx: ServerContext): void {
   };
   const reset = (): void => {
     rows.clear();
-    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, ways, turns]) m.clear();
+    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, ways, news, turns]) m.clear();
     air = new Air({
       now, rng: ctx.rng, newId: ctx.newId, weather, storm, extra: (zone) => events('radioNoise', zone).level,
       attended: (id) => (ears.get(id)?.size ?? 0) > 0 || air.nodes.get(id)?.beacon !== undefined,
@@ -281,6 +284,8 @@ export function radioService(ctx: ServerContext): void {
     if (!fresh) return show(p);
     p.shown = '';
     show(p);
+    for (const m of news.get(player) ?? []) if (now() - m.at < NEWS_MS) ctx.send(player, 'radio.progress', m);
+    news.delete(player);
     tellChannels(player);
     p.stale = true;
     // Back after an absence: the rooms kept what was said.
@@ -455,12 +460,15 @@ export function radioService(ctx: ServerContext): void {
     const at = hop.node === undefined ? undefined : air.nodes.get(hop.node);
     const found = hop.result === 'failed' && hop.why === 'nobody' && hop.hop === 1 && hop.of === undefined ? nearestRepeater(p) : undefined;
     const shown = at ?? found?.node;
-    ctx.send(p.player!, 'radio.progress', {
+    const m: ServerMessages['radio.progress'] = {
       ref: p.ref!, hop: hop.hop, at: hop.at ?? now(), result: hop.result, ...(hop.of !== undefined && { of: hop.of }), ...(hop.why && { why: found?.why ?? hop.why }), ...(hop.signal && { signal: hop.signal }),
       ...(shown?.radio.role === 'repeater' && { callsign: shown.callsign, cell: cellOf(shown) }),
       // A failure that bears the name of the room itself, without a place: it does not know him.
       ...(hop.refused && at && { callsign: at.callsign }),
-    });
+    };
+    if (people.has(p.player!)) return ctx.send(p.player!, 'radio.progress', m);
+    news.set(p.player!, [...(news.get(p.player!) ?? []), m].slice(-64));
+    trim(news, KEPT.senders);
   }
   /** Nothing took the message up: why not the repeater he knows best? It is public, so he may be told. */
   function nearestRepeater(p: Packet): { node: Node; why: HopFailure } | undefined {
