@@ -68,6 +68,8 @@ beforeAll(async () => {
   game = await startGame('radio', 2, { BML_ZONE_IDLE_MS: '1000', BML_LINGER_MS: '0' });
   ctx = createContext(game.cores[1]!, 'l-accounts');
   ada = await person(ridge!, 'mesh-companion');
+  // Rain takes some dB off: here the distance and the relief alone decide.
+  await ada.command('weather', 'clear', 0);
   repeater = await build(ada, 'repeater');
   await set(ada, (n) => n.id === repeater);
   await ada.command('tp', west!.x, west!.y);

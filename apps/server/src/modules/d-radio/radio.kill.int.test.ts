@@ -50,6 +50,7 @@ test('a message on its way arrives although the process that carried it was kill
   const [west, ridge, east] = chain(1, 1);
   let port = await start();
   const ada = await person(port, ridge!);
+  await ada.command('weather', 'clear', 0);
   await ada.command('radio.test', 'place', 'repeater');
   await ada.until('the repeater', () => views(ada).some((n) => n.role === 'repeater'));
   await ada.command('tp', west!.x, west!.y);

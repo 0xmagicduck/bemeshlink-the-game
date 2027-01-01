@@ -180,13 +180,16 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { center, me, span,
       from = s.place;
     }
     // Where it stopped, and where it is about to try again.
-    const stop = way.last?.why && way.state !== 'delivered' ? way.last : undefined;
+    // A place is missing when it was lost after the last relay. One that bears a name without a place is a room that refuses.
+    const { last } = way;
+    const stop = last?.why && (last.cell !== undefined || (way.state === 'failed' && !last.callsign)) ? last : undefined;
     if (stop) {
       const place = stop.cell === undefined ? from : at(middle(stop.cell));
       if (stop.cell !== undefined) arc(c, from, place, 1, [3, 6]);
       const note = t(`radio.short.${stop.why!}`);
-      if (stop.callsign) notes.set(stop.callsign, note);
-      crosses.push({ place, ...(!stop.callsign && { note }) });
+      const name = stop.callsign ?? stops.at(-1)?.name;
+      if (name) notes.set(name, note);
+      crosses.push({ place, ...(!name && { note }) });
     }
   }
   c.font = '13px B612, sans-serif';

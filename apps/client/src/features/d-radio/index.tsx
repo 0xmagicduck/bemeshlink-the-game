@@ -84,11 +84,11 @@ export const feature: ClientFeature = {
     // For those who keep the set closed: the way of his last message, and the last thing heard.
     const Glance = () => {
       void r.beat.value;
-      // The open conversation announces itself. The region stays: one that appears with its text is not read.
-      if (ctx.ui.opened.value === 'radio') return <p class="radio-live" aria-live="polite" />;
-      const f = r.followed.value;
+      // The open conversation announces itself.
+      const closed = ctx.ui.opened.value !== 'radio';
+      const f = closed ? r.followed.value : undefined;
       const mine = f && performance.now() < f.until ? r.threads.value[f.thread]?.find((l) => l.ref === f.ref) : undefined;
-      const [key] = Object.entries(r.unread.value).findLast(([, n]) => n > 0) ?? [];
+      const [key] = (closed && Object.entries(r.unread.value).findLast(([, n]) => n > 0)) || [];
       const latest = key === undefined ? undefined : r.threads.value[key]?.findLast((l) => l.from ?? l.signal);
       const show = (thread: string): void => {
         r.open.value = thread;
@@ -96,10 +96,9 @@ export const feature: ClientFeature = {
         ctx.ui.open('radio');
       };
       const end = mine && ['delivered', 'failed'].includes(wayOf(mine.steps).state) ? wayText(r, mine, f!.thread) : '';
-      const said = latest && `${latest.from ?? t('radio.station')}. ${read(r, latest).map((p) => (p.t === 'said' ? p.v : '…')).join(' ')}`;
       return (
         <div class="radio-glance">
-          <p class="radio-live" aria-live="polite">{said}</p>
+          {/* Both regions stay: one that appears with its text is not read. */}
           <p class="radio-live" aria-live="polite">{end}</p>
           {mine && (
             <button type="button" class="radio-heard" onClick={() => show(f!.thread)}>
@@ -107,12 +106,14 @@ export const feature: ClientFeature = {
               <WayLine r={r} line={mine} id={f!.thread} />
             </button>
           )}
-          {latest && (
-            <button type="button" class="radio-heard" onClick={() => show(key!)}>
-              <b>{latest.from ?? t('radio.station')}</b>
-              <Said r={r} text={read(r, latest)} />
-            </button>
-          )}
+          <div aria-live="polite">
+            {latest && (
+              <button type="button" class="radio-heard" onClick={() => show(key!)}>
+                <b>{latest.from ?? t('radio.station')}</b>
+                <Said r={r} text={read(r, latest)} />
+              </button>
+            )}
+          </div>
         </div>
       );
     };

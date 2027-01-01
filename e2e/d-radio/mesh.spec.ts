@@ -26,6 +26,8 @@ async function people(browser: Browser, ...sizes: Size[]): Promise<Player[]> {
     return p;
   }));
 }
+/** Rain takes some dB off: here the distance and the relief alone decide. */
+const dry = (p: Player): Promise<void> => p.command('weather', 'clear', 0);
 const picture = async (p: Player, info: TestInfo, name: string): Promise<void> => {
   await p.page.waitForTimeout(350);
   await p.page.screenshot({ path: shots ? `${shots}/${name}.png` : info.outputPath(`${name}.png`) });
@@ -55,6 +57,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
     await p.page.getByRole('button', { name: 'Émettre' }).click();
   };
   await Promise.all([ada.enter(), bob.enter()]);
+  await dry(ada);
 
   // The first voices: a receiver, a dial, a station of the game.
   await ada.teleport(west);
@@ -102,7 +105,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await expect(ada.page.locator('.way-hops li')).toHaveText(/signal (bon|correct|faible), en [\d,]+ s/);
   await shot(ada, '5-way');
   // He has not walked yet: his first message covers neither the hint nor the credits. And it is announced.
-  await expect(bob.page.locator('.radio-live').first()).toHaveText(/Le pont tient encore/);
+  await expect(bob.page.locator('.radio-glance > [aria-live]').last()).toContainText(/Le pont tient encore/);
   await shot(bob, '5-received');
 
   // He answers her alone, by the way the message came.
@@ -136,6 +139,10 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await expect(ada.page.getByText(/^(Pas arrivé|Arrêté devant)/)).toBeVisible();
   await shot(ada, '9-out-of-reach');
   await expect(bob.page.getByText('Quelqu’un m’entend d’ici ?')).toHaveCount(0);
+  // He writes to her by the way he knows, and nobody answers any more: he sees his set try again, not fail.
+  await say(bob, 'Tu es toujours là ?');
+  await expect(bob.page.getByText(/^Nouvel essai, 2 sur 5/).last()).toBeVisible({ timeout: 20_000 });
+  await shot(bob, '10-again');
 
   // Closed, opened again: what was said is still there.
   await ada.page.reload();
@@ -152,6 +159,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
 test('a voice loses words with distance, and the keyboard is enough', async ({ browser }, info) => {
   const [ada, bob] = (await Promise.all([computer, phone].map(async (o) => new Player(await (await browser.newContext({ ...o, locale: 'fr-BE' })).newPage())))) as [Player, Player];
   await Promise.all([ada.enter(), bob.enter()]);
+  await dry(ada);
   const { x, y } = chain(1)[0]!;
   await ada.teleport({ x, y });
   await ada.command('give', item('vhf-handheld'), 1);
@@ -202,6 +210,7 @@ test('with the receiver of the first day, a station of the game answers the dial
 
 test('the first voice of a walker pushes nothing, and a jammer is found by its noise', async ({ browser }, info) => {
   const [cat, dan] = (await people(browser, phone, computer)) as [Player, Player];
+  await dry(cat);
   const { x, y } = chain(1)[0]!;
   await cat.teleport({ x, y });
   await dan.teleport({ x: x - 2 * ZONE_TILES, y: y + 120 });
@@ -248,6 +257,7 @@ test('the first voice of a walker pushes nothing, and a jammer is found by its n
 
 test('a room opens with its password, says so when it is empty, and a cable shows on the map', async ({ browser }, info) => {
   const [ada, bob] = (await people(browser, phone, computer)) as [Player, Player];
+  await dry(ada);
   const { x, y } = chain(1)[1]!;
   for (const p of [ada, bob]) {
     await p.teleport({ x, y });
