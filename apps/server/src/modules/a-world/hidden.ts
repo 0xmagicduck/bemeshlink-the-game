@@ -1,0 +1,211 @@
+import { content, tileSolid } from '@bml/content';
+import { type Poi, type Rng, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, emptyTerrain, heightAt, roomAround, zoneOrigin } from '@bml/shared';
+import type { Surface } from './generate.ts';
+
+/**
+ * What nobody can guess from the map or from the seed: ores, caves, old shelters, lairs, forgotten crates. Drawn once with
+ * `ctx.rng`, saved, and read by every process. Places are in tiles from the corner of the zone.
+ */
+export type Hidden = {
+  objects: [level: number, x: number, y: number, key: string][];
+  /** Discs dug in the rock. */
+  caves: [level: number, x: number, y: number, r: number][];
+  /** Rooms and corridors of a shelter, walls not included. */
+  rooms: [level: number, x0: number, y0: number, x1: number, y1: number][];
+  crates: [level: number, x: number, y: number, loot: string][];
+  pois: (Omit<Poi, 'x' | 'y'> & { x: number; y: number })[];
+};
+
+const ground = (key: string): number => content.grounds.need(key).id;
+const [BEDROCK, GALLERY, SHELTER, FLOORBOARDS] = ['bedrock', 'gallery', 'bunker-floor', 'floorboards'].map(ground) as [number, number, number, number];
+const BUILT = new Set(['asphalt', 'pavement', 'deck', 'rails', 'ballast', 'floorboards', 'track', 'concrete'].map(ground));
+const WET = new Set(content.grounds.list.filter((g) => g.water).map((g) => g.id));
+const at = (x: number, y: number): number => y * ZONE_TILES + x;
+
+/** Ores that break the surface, by biome. A prospector reads the ground: galena on dark slopes, clay by the water. */
+const OUTCROPS: Record<string, Record<string, number>> = {
+  plain: { 'ore-flint': 3, 'ore-clay': 3, 'ore-copper': 1, 'ore-galena': 1 },
+  forest: { 'ore-flint': 2, 'ore-coal': 3, 'ore-iron': 2, 'ore-copper': 1, 'ore-galena': 1 },
+  upland: { 'ore-galena': 4, 'ore-iron': 3, 'ore-copper': 3, 'ore-tin': 2, 'ore-quartz': 2, 'ore-silver': 1 },
+  farmland: { 'ore-flint': 4, 'ore-clay': 4, 'ore-galena': 1 },
+  heath: { 'ore-iron': 3, 'ore-flint': 2, 'ore-tin': 2, 'ore-galena': 1 },
+  wetland: { 'ore-clay': 5, 'ore-iron': 2, 'ore-coal': 1 },
+  coast: { 'ore-clay': 2, 'ore-flint': 3, 'ore-quartz': 2, 'ore-galena': 1 },
+  town: { 'ore-clay': 2, 'ore-flint': 1, 'ore-galena': 1 },
+  industrial: { 'ore-coal': 4, 'ore-iron': 2, 'ore-copper': 1 },
+  desert: { 'ore-copper': 3, 'ore-quartz': 3, 'ore-galena': 2, 'ore-silver': 1 },
+  snowfield: { 'ore-iron': 3, 'ore-quartz': 2, 'ore-galena': 2, 'ore-silver': 1 },
+};
+const DEEP: Record<string, number> = { 'ore-coal': 4, 'ore-iron': 4, 'ore-copper': 3, 'ore-galena': 3, 'ore-tin': 2, 'ore-quartz': 2, 'ore-silver': 1, stalagmite: 6 };
+
+const MARGIN = 24;
+/** Attempts are cheap, and a zone of sea has no place to offer. */
+const TRIES = 60;
+
+/** Draws what a zone hides. Runs once in the life of the world. */
+export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
+  const out: Hidden = { objects: [], caves: [], rooms: [], crates: [], pois: [] };
+  const origin = zoneOrigin(zone);
+  const biomeAt = (x: number, y: number): string => content.biomes.byId(surface.biomes[(y >> 5) * ZONE_CHUNKS + (x >> 5)]!)!.key;
+  const taken = new Set<number>();
+  /** Bare ground all around: what is put there neither blocks a way nor stands on a road. */
+  const free = (x: number, y: number, r: number): boolean => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const i = at(x + dx, y + dy);
+      if (tileSolid(surface.ground[i]!, surface.objects[i]!) || BUILT.has(surface.ground[i]!) || WET.has(surface.ground[i]!) || taken.has(i)) return false;
+    }
+    return true;
+  };
+  const find = (r: number, fits = (_x: number, _y: number): boolean => true): { x: number; y: number } | undefined => {
+    for (let n = 0; n < TRIES; n++) {
+      const [x, y] = [rng.int(MARGIN, ZONE_TILES - MARGIN), rng.int(MARGIN, ZONE_TILES - MARGIN)];
+      if (free(x, y, r) && fits(x, y)) return { x, y };
+    }
+    return undefined;
+  };
+  const put = (x: number, y: number, key: string, level = 0): void => {
+    out.objects.push([level, x, y, key]);
+    if (level === 0) taken.add(at(x, y));
+  };
+
+  // Outcrops: a few blocks of the same ore, never touching, so that they shut nobody in.
+  for (let n = rng.int(10, 16); n > 0; n--) {
+    const spot = find(1, (x, y) => !!OUTCROPS[biomeAt(x, y)]);
+    if (!spot) break;
+    const key = rng.weighted(OUTCROPS[biomeAt(spot.x, spot.y)]!)!;
+    for (let k = rng.int(2, 5); k > 0; k--) {
+      const [x, y] = [spot.x + 2 * rng.int(-2, 2), spot.y + 2 * rng.int(-2, 2)];
+      if (free(x, y, 1)) put(x, y, key);
+    }
+  }
+
+  // Caves open in the sides of hills: the chance follows the slope.
+  for (let n = 0; n < 2; n++) {
+    const mouth = find(2, (x, y) => {
+      const h = heightAt(origin.x + x, origin.y + y);
+      return biomeAt(x, y) !== 'town' && rng.chance(0.15 + Math.abs(h - heightAt(origin.x + x + 8, origin.y + y)) / 4);
+    });
+    if (!mouth || rng.chance(0.35)) continue;
+    const end = digCave(out, rng, mouth, -1);
+    if (rng.chance(0.4) && end.x > 60 && end.y > 60 && end.x < ZONE_TILES - 60 && end.y < ZONE_TILES - 60) {
+      const bottom = digCave(out, rng, end, -2);
+      out.pois.push({ kind: 'boss', level: -2, x: bottom.x, y: bottom.y, radius: 9 });
+      out.crates.push([-2, bottom.x + 1, bottom.y, 'crate-cave']);
+    } else out.crates.push([-1, end.x + 1, end.y, 'crate-cave']);
+  }
+
+  // A shelter from before the Silence, under one zone out of six.
+  if (rng.chance(0.17)) {
+    const door = find(2, (x, y) => x > 90 && y > 90 && x < ZONE_TILES - 90 && y < ZONE_TILES - 90 && !out.caves.some(([, cx, cy, r]) => Math.abs(cx - x) < r + 50 && Math.abs(cy - y) < r + 50));
+    if (door) digShelter(out, rng, door);
+  }
+
+  const camp = rng.chance(0.3) ? find(4, (x, y) => biomeAt(x, y) !== 'town') : undefined;
+  if (camp) {
+    out.pois.push({ kind: 'camp', level: 0, x: camp.x, y: camp.y, radius: 10 });
+    out.crates.push([0, camp.x, camp.y, 'crate-house']);
+    taken.add(at(camp.x, camp.y));
+  }
+
+  // Crates left in the houses: against nothing that leads anywhere, out of sight of the street.
+  const houses = new Set<number>();
+  for (let n = 0; n < 900 && houses.size < 36; n++) {
+    const [x, y] = [rng.int(2, ZONE_TILES - 3), rng.int(2, ZONE_TILES - 3)];
+    const i = at(x, y);
+    if (surface.ground[i] !== FLOORBOARDS || surface.objects[i]) continue;
+    const beside = [i - 1, i + 1, i - ZONE_TILES, i + ZONE_TILES];
+    if (beside.some((j) => content.objects.byId(surface.objects[j]!)?.toggles) || beside.filter((j) => surface.objects[j]).length < 2 || rng.chance(0.3)) continue;
+    const room = roomAround(x, y, { covered: (a, b) => surface.ground[at(a, b)] === FLOORBOARDS, encloses: (a, b) => !!content.objects.byId(surface.objects[at(a, b)]!)?.encloses });
+    const key = room?.length ? Math.min(...room.map((t) => at(t.x, t.y))) : i;
+    if (houses.has(key)) continue;
+    houses.add(key);
+    out.crates.push([0, x, y, 'crate-house']);
+  }
+  return out;
+}
+
+/** A winding gallery from a ramp, wider in places. Returns its far end. */
+function digCave(out: Hidden, rng: Rng, mouth: { x: number; y: number }, level: number): { x: number; y: number } {
+  out.objects.push([level + 1, mouth.x, mouth.y, 'stair-down'], [level, mouth.x, mouth.y, 'stair-up']);
+  out.pois.push({ kind: 'cave', level, x: mouth.x, y: mouth.y, radius: 20 });
+  const turns = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const;
+  let heading = rng.int(0, 7);
+  let [x, y] = [mouth.x, mouth.y];
+  const dug: [number, number, number][] = [[x, y, 3]];
+  for (let n = rng.int(14, 34); n > 0; n--) {
+    heading = (heading + rng.int(-1, 1) + 8) % 8;
+    const [dx, dy] = turns[heading]!;
+    const [nx, ny] = [x + dx * 3, y + dy * 3];
+    if (nx < 12 || ny < 12 || nx > ZONE_TILES - 12 || ny > ZONE_TILES - 12) {
+      heading = (heading + 4) % 8;
+      continue;
+    }
+    [x, y] = [nx, ny];
+    dug.push([x, y, rng.chance(0.15) ? rng.int(5, 7) : rng.int(2, 3)]);
+  }
+  for (const [cx, cy, r] of dug) {
+    out.caves.push([level, cx, cy, r]);
+    // In the walls, in reach of whoever walks along.
+    if (rng.chance(0.55)) {
+      const [wx, wy] = [cx + rng.pick([-r, r]), cy + rng.int(-1, 1)];
+      const key = rng.weighted(DEEP)!;
+      if (Math.abs(wx - mouth.x) > 2 || Math.abs(wy - mouth.y) > 2) out.objects.push([level, wx, wy, key]);
+    }
+  }
+  return { x, y };
+}
+
+/** Rooms off one corridor, and somebody, or something, at the end of it. */
+function digShelter(out: Hidden, rng: Rng, door: { x: number; y: number }): void {
+  const east = rng.chance(0.5) ? 1 : -1;
+  const length = rng.int(34, 60);
+  out.objects.push([0, door.x, door.y, 'stair-down'], [-1, door.x, door.y, 'stair-up']);
+  const span = (a: number, b: number): [number, number] => [Math.min(a, b), Math.max(a, b)];
+  const [x0, x1] = span(door.x - east * 2, door.x + east * length);
+  out.rooms.push([-1, x0, door.y - 1, x1, door.y + 1]);
+  for (let d = 6; d + 9 < length; d += 11) {
+    for (const side of [-1, 1]) {
+      if (rng.chance(0.25)) continue;
+      const [a, b] = span(door.x + east * d, door.x + east * (d + rng.int(5, 8)));
+      const [t, u] = span(door.y + side * 3, door.y + side * (3 + rng.int(4, 7)));
+      out.rooms.push([-1, a, t, b, u]);
+      const gap = Math.floor((a + b) / 2);
+      out.rooms.push([-1, gap, door.y + side * 2, gap, door.y + side * 2]);
+      if (rng.chance(0.6)) out.crates.push([-1, rng.pick([a, b]), side < 0 ? t : u, 'crate-shelter']);
+    }
+  }
+  const end = door.x + east * (length + 7);
+  const [ex0, ex1] = span(end - 7, end + 7);
+  out.rooms.push([-1, ex0, door.y - 6, ex1, door.y + 6]);
+  out.pois.push({ kind: 'dungeon', level: -1, x: door.x, y: door.y, radius: 12 }, { kind: 'boss', level: -1, x: end, y: door.y, radius: 8 });
+}
+
+/** Terrain of one level: the surface with what it hides, or the rock with what is dug in it. */
+export function levelOf(zone: number, level: number, surface: Surface, hidden: Hidden): ZoneTerrain {
+  const origin = zoneOrigin(zone);
+  const pois = [...(level === 0 ? surface.pois : []), ...hidden.pois.filter((p) => p.level === level).map((p) => ({ ...p, x: origin.x + p.x, y: origin.y + p.y }))];
+  const out: ZoneTerrain = level === 0 ? { ground: surface.ground.slice(), objects: surface.objects.slice(), biomes: surface.biomes, pois } : { ...emptyTerrain(), pois };
+  if (level > 0) out.biomes = surface.biomes;
+  if (level < 0) {
+    out.ground.fill(BEDROCK);
+    out.biomes.fill(content.biomes.need('underground').id);
+    for (const [l, cx, cy, r] of hidden.caves) {
+      if (l !== level) continue;
+      for (let y = Math.max(cy - r, 1); y <= Math.min(cy + r, ZONE_TILES - 2); y++) for (let x = Math.max(cx - r, 1); x <= Math.min(cx + r, ZONE_TILES - 2); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) out.ground[at(x, y)] = GALLERY;
+    }
+    for (const [l, x0, y0, x1, y1] of hidden.rooms) if (l === level) for (let y = Math.max(y0, 1); y <= Math.min(y1, ZONE_TILES - 2); y++) out.ground.fill(SHELTER, at(Math.max(x0, 1), y), at(Math.min(x1, ZONE_TILES - 2), y) + 1);
+  }
+  for (const p of surface.floors) if (p.level === level) [out.ground[p.at], out.objects[p.at]] = [p.ground, p.object];
+  for (const f of surface.furniture) {
+    const def = content.objects.get(f.key);
+    if (def && f.level === level && level !== 0) out.objects[at(f.x, f.y)] = def.id;
+  }
+  for (const [l, x, y, key] of hidden.objects) {
+    const def = content.objects.get(key);
+    const i = at(x, y);
+    // The map may have changed since the draw: what would stand in water, in a house or on a road stays out.
+    if (l !== level || !def || (level === 0 && (BUILT.has(out.ground[i]!) || WET.has(out.ground[i]!)))) continue;
+    out.objects[i] = def.id;
+  }
+  return out;
+}

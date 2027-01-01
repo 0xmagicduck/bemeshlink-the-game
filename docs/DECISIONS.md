@@ -85,3 +85,21 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **L'histoire est commune à tous et avance avec le réseau** (lot O, `docs/STORY.md`) : relier des villes ouvre les chapitres. Les quêtes viennent d'une voix, d'un lieu ou d'une personne, sans marqueur ni quête quotidienne.
 - **Ordre de la phase 3, mis à jour** : G, H, I, J, puis N, L et O, puis K.
 - **Logo** : deux sommets en courbes de niveau, reliés par une liaison radio, forment un B (`docs/BRAND.md`). L'icône d'origine `assets/icon.svg` est conservée, mais le jeu utilise `assets/brand/`.
+
+## Lot A : carte et monde
+- **Une zone se lit dans quatre tuiles de zoom 15, pas dans sa tuile de zoom 14** : au zoom 14, Protomaps a déjà fondu les maisons en pâtés.
+- **L'extrait du dépôt pèse 18 Mo** : 163 zones détaillées autour des villes de départ et de quelques lieux (côte, village d'Ardenne, haute montagne), plus le monde entier en grossier (zoom 5). On n'y garde que les champs lus par le générateur. Hors de ces zones, la mer et la terre restent vraies ; routes et villages sont inventés.
+- **La Belgique se découpe selon un contour simplifié, pas un rectangle** : 885 Mo au lieu de 1,26 Go.
+- **La carte se choisit avant d'ouvrir le monde** : en changer déplacerait les murs sous les bases. Le serveur ne mélange pas deux versions.
+- **Entre une zone détaillée et une zone inventée, la couverture se fond sur 72 tuiles**, en miroir depuis le côté détaillé, et les routes s'effilochent : pas de ligne droite au milieu d'un champ. Le côté détaillé ne change jamais.
+- **Ce qui est caché est tiré une fois par zone et enregistré** (`world_hidden`) : grottes, abris, filons, repaires, caisses. La graine est publique, le reste ne doit pas s'en déduire. Si deux processus tirent la même zone, la première ligne écrite fait foi.
+- **Une caisse est une structure, remplie à la première visite de la zone**, jamais de nouveau : sinon il suffirait de s'éloigner pour la regarnir. Le retour du butin appartient aux saisons et aux événements.
+- **Tout bâtiment a une sortie vers le reste de la zone** : après le dessin, une passe ouvre les espaces fermés. Un nouveau joueur dont le point tombe dans l'eau ou dans un mur est mené au sol libre le plus proche, même à des dizaines de kilomètres s'il est en mer.
+- **Un îlot isolé par l'eau dans une zone est inondé** s'il est trop petit pour y vivre, sauf s'il touche un bord : son voisin peut le relier.
+- **Le relief reste une fonction de `shared`** : la carte n'a pas d'altitude. Pentes et sommets décident des éboulis, de la neige et des pins ; dans les Alpes, c'est la couverture réelle (roche, glacier) qui parle.
+- **Un sentier disparaît sur une place pavée** : la Grand-Place reste une place.
+- **L'atlas est un objet** (`printed-atlas`), trouvé dans les caisses : sans lui, pas de carte. Il montre le pays d'avant, centré sur la cellule du joueur, sans point « vous êtes ici », sans joueur ni base.
+- **La carte générale est dessinée par le serveur** dans les couleurs du jeu, du zoom 0 au zoom 14, dans le même fil que le terrain et après lui. Elle est publique et gardée en cache : elle ne dépend d'aucun joueur.
+- **Le crédit OpenStreetMap est toujours à l'écran**, en haut à gauche, et dans l'atlas : le sol lui-même vient de ces données.
+- **Les tests du cœur gardent un monde simple et fixe** (une clairière, une maison, une rampe) : ils ne dépendent ni de la carte ni du générateur.
+- **Limite connue** : dans un port, l'eau douce et l'eau de mer se touchent par une ligne droite, car la carte range les bassins à part.

@@ -5,7 +5,10 @@ import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, emptyTerrain, h
 const ground = (key: string): number => content.grounds.need(key).id;
 const object = (key: string): number => content.objects.need(key).id;
 
-/** Provisional generator, without map data. Lot A replaces it; the rule that stays is: same zone, same bytes. */
+/**
+ * The world of the tests of the core (`startGame`): every zone alike, with a house, a ramp and a gallery at known places.
+ * The game itself uses `generate.ts`, with or without map data.
+ */
 export async function proceduralTerrain(zone: number, seed: number, level: number): Promise<ZoneTerrain> {
   const out = emptyTerrain();
   // Above: nothing to stand on, ground 0.

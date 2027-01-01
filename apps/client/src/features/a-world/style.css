@@ -1,0 +1,36 @@
+.osm {
+  color: var(--text);
+  font-size: 13px;
+  text-shadow: var(--relief);
+  pointer-events: auto;
+}
+.atlas {
+  position: relative;
+  height: min(52vh, 460px);
+  overflow: hidden;
+  background: var(--deep);
+  cursor: grab;
+  touch-action: none;
+}
+.atlas:active {
+  cursor: grabbing;
+}
+.atlas img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  user-select: none;
+}
+.atlas-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.atlas-tools .btn {
+  min-width: 48px;
+}
+.atlas-note {
+  margin-top: 12px;
+  color: var(--muted);
+}

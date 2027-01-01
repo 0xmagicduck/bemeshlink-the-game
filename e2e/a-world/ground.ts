@@ -1,0 +1,50 @@
+import { type Surface, generate } from '../../apps/server/src/modules/a-world/generate.ts';
+import { MAP_FILES, WorldMap } from '../../apps/server/src/modules/a-world/map.ts';
+import { content, tileSolid } from '../../packages/content/src/index.ts';
+import { type Vec, indexInZone, lonLatToTile, zoneIdAt, zoneOrigin } from '../../packages/shared/src/index.ts';
+import type { Player } from '../game.ts';
+
+export const BRUSSELS = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
+
+const map = WorldMap.open(MAP_FILES(process.env));
+const drawn = new Map<number, Promise<Surface>>();
+/** The ground the server has around a place: same map, same seed as `npm run dev -- --test`. */
+export function groundAt(x: number, y: number): Promise<Surface> {
+  const zone = zoneIdAt(x, y);
+  if (!drawn.has(zone)) drawn.set(zone, map.then((m) => generate(m, zone, Number(process.env.BML_SEED ?? 1))));
+  return drawn.get(zone)!;
+}
+
+/** A shut door on the south of a house, nearest to a place: free ground in front of it, two free tiles behind. */
+export async function doorNear(at: Vec): Promise<Vec> {
+  const surface = await groundAt(at.x, at.y);
+  const origin = zoneOrigin(zoneIdAt(at.x, at.y));
+  const taken = new Set(surface.furniture.filter((f) => f.level === 0).map((f) => `${f.x},${f.y}`));
+  const shut = content.objects.need('door-closed').id;
+  const tile = (x: number, y: number) => ({ ground: surface.ground[indexInZone(x, y)]!, object: surface.objects[indexInZone(x, y)]! });
+  const free = (x: number, y: number): boolean => !tileSolid(tile(x, y).ground, tile(x, y).object) && !tile(x, y).object && !taken.has(`${x},${y}`);
+  const indoors = (x: number, y: number): boolean => content.grounds.byId(tile(x, y).ground)?.cover === true;
+  let best: Vec | undefined;
+  const far = (d: Vec): number => Math.hypot(d.x + origin.x - at.x, d.y + origin.y - at.y);
+  for (let y = 8; y < 504; y++) {
+    for (let x = 8; x < 504; x++) {
+      if (tile(x, y).object !== shut || (best && far({ x, y }) >= far(best))) continue;
+      if ([1, 2, 3].every((d) => free(x, y + d) && !indoors(x, y + d)) && [1, 2].every((d) => free(x, y - d) && indoors(x, y - d))) best = { x, y };
+    }
+  }
+  if (!best) throw new Error('no door on the south of a house');
+  return { x: origin.x + best.x, y: origin.y + best.y };
+}
+
+/** Nearest hidden place of a kind, from the server: it is drawn by chance, no test can compute it. */
+export const find = (p: Player, kind: string, level: number, from: Vec): Promise<Vec> =>
+  p.page.evaluate(
+    (args) => {
+      const { bml } = globalThis as unknown as { bml: { net: { on(name: string, then: (r: { ok: boolean; lines: string[] }) => void): void }; send(name: string, data: unknown): void } };
+      return new Promise<{ x: number; y: number }>((resolve, reject) => {
+        bml.net.on('admin.result', ({ ok, lines }) => (ok && lines.length === 2 ? resolve({ x: Number(lines[0]), y: Number(lines[1]) }) : ok || reject(new Error(lines[0]))));
+        bml.send('admin.command', { name: 'find', args });
+      });
+    },
+    [kind, level, from.x, from.y].map(String),
+  );
