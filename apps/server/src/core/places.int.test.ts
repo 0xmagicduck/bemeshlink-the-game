@@ -43,16 +43,18 @@ afterAll(async () => {
 });
 
 test('two players at the same x, y on two levels never learn about each other, across a process border either', async () => {
+  // Those who go down arrive on the ground first: nobody must be there yet to see them.
   const below = await join(0, { ...border, x: border.x - 5.5, level: -1 });
+  const eastBelow = await join(1, { ...border, x: border.x + 5.5, level: -1 });
+  await eastBelow.until('see along the gallery', () => eastBelow.entities.has(below.id));
+  await below.until('see along the gallery', () => below.entities.get(eastBelow.id)?.comps.pos?.level === -1);
   const above = await join(0, { ...below.pos, level: 0 });
   // The map may have put a tree there.
   await above.command('tp', below.pos.x, below.pos.y, 0);
   const world = game.cores[0]!.world;
   world.setTile({ x: Math.floor(below.pos.x), y: Math.floor(below.pos.y), level: 0, ground: content.grounds.need('meadow').id, object: 0 });
   world.place(world.players.get(above.id)!, { ...below.pos, level: 0 });
-  const eastBelow = await join(1, { ...border, x: border.x + 5.5, level: -1 });
   const eastAbove = await join(1, { ...border, x: border.x + 5.5, level: 0 });
-  await eastBelow.until('see along the gallery', () => eastBelow.entities.has(below.id));
   await eastAbove.until('see on the ground', () => eastAbove.entities.has(above.id));
   below.send('talk', { text: 'ohe' });
   await eastBelow.next('talk');
