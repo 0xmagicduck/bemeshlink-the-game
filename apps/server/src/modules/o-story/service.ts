@@ -69,6 +69,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   /** `shortcut: a change of process starts the night again`, keep it in the table if nights are lost. */
   let holds: { since: number; storm: boolean } | undefined;
   let looked = 0;
+  let countedAt = 0;
 
   // ---- Chapters -----------------------------------------------------------------------------------------------------------
   const show = ({ key, state: s, openedAt, outcome }: Chapter): void => handle?.publish('chapter', key, { key, state: s, ...(openedAt !== undefined && { openedAt }), ...(outcome && { outcome }) });
@@ -81,6 +82,8 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   function open(def: ChapterDef): void {
     const before = chapters[chapters.indexOf(def) - 1];
     if (before && state.get(before.key)?.state !== 'done') change({ ...state.get(before.key)!, state: 'done' });
+    // A question comes with its count: nobody sees one without the other.
+    countedAt = 0;
     change({ key: def.key, state: 'open', openedAt: now(), ...(def.choice && { voteUntil: now() + def.choice.days * DAY_MS }) });
     if (before) tell('story.chronicle.opened', 'chapter', `chapter.${def.key}.name`);
   }
@@ -192,6 +195,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
       for (const m of [state, relays, ears, spoke]) m.clear();
       dirty = new Set();
       holds = undefined;
+      countedAt = 0;
     },
     tick() {
       // Real time for the pace, game time for what is said.
@@ -202,7 +206,10 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
       lookAtChapters();
       for (const r of relays.values()) speak(r, t);
       for (const [id, e] of ears) if (e.until < t) ears.delete(id);
-      if (Math.floor(real / 1000) % 10 === 0) void count().catch((e: Error) => ctx.log('warn', 'votes not counted', { error: e.message }));
+      if (real - countedAt >= 10_000) {
+        countedAt = real;
+        void count().catch((e: Error) => ctx.log('warn', 'votes not counted', { error: e.message }));
+      }
       for (const r of relays.values()) if (ctx.replica('storyRelay').get(r.zone)?.dry !== dry(r)) declare(r);
     },
     methods: {

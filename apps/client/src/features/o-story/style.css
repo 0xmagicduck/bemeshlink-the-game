@@ -44,6 +44,6 @@
 .story-chapter + .story-chapter { margin-top: 0.5rem; }
 .story-done h3, .story-done p { color: var(--muted); }
 .story-option { display: grid; gap: 0.375rem; justify-items: start; padding-block: 0.625rem; }
-.story-option h4 { font-size: 1rem; font-weight: 700; }
+.story-option h4 { margin: 0; font-size: 1rem; font-weight: 700; }
 .story-option .progress { width: 100%; }
 .story-talk { display: grid; gap: 0.5rem; }

@@ -63,7 +63,9 @@ function* spots({ at, zone }: Terrain, from: Vec, [min, max]: readonly [number, 
       return false;
     });
     const row = held.indexOf(false) < 0 ? held.length : held.indexOf(false);
-    return 1 + (row ? row * 10 : held.includes(true) ? 9 - Math.min(held.indexOf(true), 8) : 0);
+    // Between equals, the most open: a yard between four walls may have no door.
+    const open = [...ring2(p, 4)];
+    return 1 + (row ? row * 10 : held.includes(true) ? 9 - Math.min(held.indexOf(true), 8) : 0) + (0.9 * open.filter(dry).length) / open.length;
   };
   function* ring2(p: Vec, r: number): Generator<Vec> {
     for (let dy = -r; dy <= r; dy += Math.max(1, r >> 1)) for (let dx = -r; dx <= r; dx += Math.max(1, r >> 1)) yield { x: p.x + dx, y: p.y + dy };

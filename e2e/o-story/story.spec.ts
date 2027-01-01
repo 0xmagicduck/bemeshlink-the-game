@@ -47,6 +47,16 @@ const tune = async (p: Player, freq: number): Promise<void> => {
   await expect(dial).toHaveAttribute('aria-valuenow', String(freq));
 };
 
+/** Right in front of it, so that it is what the hand finds first. */
+async function goBeside(p: Player, structure: string): Promise<void> {
+  const seen = await p.page.waitForFunction((d) => {
+    const { world } = (globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string; def: number; shown: { x: number; y: number } }> } } }).bml;
+    return [...world.entities.values()].find((e) => e.kind === 'structure' && e.def === d)?.shown;
+  }, content.structures.need(structure).id, { timeout: 60_000 });
+  const { x, y } = (await seen.jsonValue())!;
+  await p.teleport({ x: x + 0.5, y: y + 1.5 });
+}
+
 test('the first hour: from nothing in the hands to the first answer', async ({ browser }) => {
   const ada = await someone(browser);
   const { page } = ada;
@@ -76,7 +86,9 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await expect(page.getByText(start('story.first-night.relay'))).toBeVisible({ timeout: 90_000 });
   await shot(ada, '390-3-odile');
   await ada.command('story', 'go', 'first-night');
-  await page.getByRole('button', { name: 'Décrocher' }).click({ timeout: 60_000 });
+  await goBeside(ada, 'watch-relay');
+  await expect(page.getByText(start('story.first-night.answer'))).toBeVisible();
+  await page.getByRole('button', { name: 'Décrocher' }).click();
   await expect(page.getByRole('heading', { name: 'À moi de répondre' })).toBeVisible();
   await shot(ada, '390-4-handset');
   await page.getByRole('button', { name: words('story.first-night.knock.say') }).click();
@@ -99,7 +111,8 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await page.reload();
   await ada.ready();
   await notebook(page);
-  await expect(page.getByText(start('story.first-night.dusk'))).toBeVisible();
+  // Twice if the survival lot was slower to fill his bag than the story to begin.
+  await expect(page.getByText(start('story.first-night.dusk')).last()).toBeVisible();
   await page.context().close();
 });
 
@@ -149,13 +162,7 @@ test('what one decides, another finds on his way', async ({ browser }) => {
   await expect(dan.page.getByText(words('story.bus-stop.bench.end'))).toBeVisible();
   const at = await dan.position();
   await eve.teleport({ x: at.x, y: at.y });
-  const def = content.structures.need('road-bench').id;
-  const seat = await eve.page.waitForFunction((d) => {
-    const { world } = (globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string; def: number; shown: { x: number; y: number } }> } } }).bml;
-    return [...world.entities.values()].find((e) => e.kind === 'structure' && e.def === d)?.shown;
-  }, def);
-  const { x, y } = (await seat.jsonValue())!;
-  await eve.teleport({ x: x + 0.5, y: y + 1.5 });
+  await goBeside(eve, 'road-bench');
   await eve.page.getByRole('button', { name: 'Regarder' }).click();
   await expect(eve.page.getByText(content.structures.need('road-bench').desc!.fr)).toBeVisible();
   await shot(eve, '390-bench');
@@ -212,7 +219,7 @@ test('a chapter opens for everybody once cities are linked, and the last is a qu
   await notebook(hana.page);
   await hana.page.getByRole('tab', { name: 'Le monde' }).click();
   await hana.page.getByRole('button', { name: 'Donner la voix de ma station' }).last().click();
-  await hana.page.getByRole('dialog').getByRole('button', { name: 'Donner la voix de ma station' }).click();
+  await hana.page.getByRole('dialog', { name: 'Donner la voix de cette station ?' }).getByRole('button', { name: 'Donner la voix de ma station' }).click();
   await expect(hana.page.getByText('Ce que votre station a dit')).toBeVisible();
   await shot(gil, '390-vote');
   await shot(hana, '1440-vote');
