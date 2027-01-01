@@ -50,7 +50,10 @@ export function edit(ctx: ClientContext, m: Model) {
   let aimed: 'walk' | 'mouse' | 'finger' = 'walk';
   let heading: Vec = { x: 0, y: 1 };
   let [moved, before] = [0, undefined as Vec | undefined];
-  ctx.on('home.edit', (e) => void (undo.value = e.undo));
+  ctx.on('home.edit', (e) => {
+    undo.value = e.undo;
+    if (!e.on && on.peek()) ctx.send('home.edit', { on: true });
+  });
   ctx.on('home.plans', ({ list }) => void (plans.value = list));
 
   // ---- In and out ------------------------------------------------------------------------------------------------------

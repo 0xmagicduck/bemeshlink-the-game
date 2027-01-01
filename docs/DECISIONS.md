@@ -258,3 +258,8 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un texte encadré se lit sur la carte par qui voit le cadre**, et passe par le filtre des textes de joueurs.
 - **Huit styles, seize meubles chacun** (ferme, récupération, atelier, salon d’avant, bord de mer, refuge, transmissions, serre) : chaque style suffit à une maison entière. Un meuble sans usage réel n'existe pas.
 - **Les ruines gardent des pages** : dix-huit notes courtes, posées là où quelqu’un les a laissées, choisies d’après le lieu, les mêmes pour tous. Elles ne donnent ni objet ni position.
+- **Un rideau se pend devant une fenêtre, du côté de la pièce**, et la referme : tiré, personne ne voit du dehors ; on l'écarte d'un geste. Sans rideau, une fenêtre laisse voir, et se dessine ouverte.
+- **Une cloison peut se refermer autour de sa porte** : le passage passe par la porte, même fermée. La règle du passage ne refuse que ce qui n'en laisse plus aucun.
+- **Pendant qu'on aménage, seule la pièce où l'on est se découvre.** Les autres gardent leur toit : vides à l'écran parce que le serveur en tait le contenu, elles mentiraient. L'onglet « Murs » les découvre toutes, puisqu'on y bâtit.
+- **La caisse reste ouverte quand on change de processus**, mais ce qui était à défaire est oublié : les pas vivent dans la mémoire du serveur quitté.
+- **Un plan se pose par tranches de huit millisecondes** : quatre cents pièces d'un coup arrêtaient le monde des autres un tiers de seconde. Si l'on part en chemin, ce qui est debout le reste.

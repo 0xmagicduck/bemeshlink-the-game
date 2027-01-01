@@ -38,8 +38,12 @@ test('a key given on one side of a border opens a door on the other, and is take
     host.send('build.place', { structure: content.structures.need(key).id, x: at.x, y: at.y, rot: 0 });
     return host.until(key, () => world!.structuresAt(at.x, at.y, 0).find((e) => e.def === content.structures.need(key).id && !e.ghost));
   };
+  host.send('home.edit', { on: true });
+  await host.next('home.edit', (d) => d.on);
   const claim = await put('claim-post', { x: x - 3, y: y + 1 }, west);
   await go(host, { x: x + 2, y });
+  // The crate is open in his browser, not here: he is told, and opens it again.
+  await host.next('home.edit', (d) => !d.on && d.undo === 0);
   const door = await put('plank-door', { x: x + 1, y }, east);
   await go(host, { x: x - 5, y });
   host.send('home.rights', { claim: claim.id, who: { t: 'player', id: guest.id }, rights: 1 });

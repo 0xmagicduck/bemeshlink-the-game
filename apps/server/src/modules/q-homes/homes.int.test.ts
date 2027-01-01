@@ -131,7 +131,7 @@ test('editing moves with what it holds, turns, and undoes each step; nothing is 
   const { c, x, y } = await settler();
   await house(c, x, y, 7, 5);
   c.send('home.edit', { on: true });
-  expect(await c.next('home.edit')).toEqual({ on: true, undo: 0 });
+  expect(await c.next('home.edit', (d) => d.on)).toEqual({ on: true, undo: 0 });
   give(c, 'madder-dye', 2);
   give(c, 'parquet', 5);
   const watched = ['farm-chest', 'parquet', 'madder-dye', 'stone', 'plank'];
@@ -193,7 +193,7 @@ test('a raid and the years take what stands; going back never brings it twice, a
   const claim = await put(c, 'claim-post', x + 1, y - 2);
   await house(c, x, y, 7, 5);
   c.send('home.edit', { on: true });
-  await c.next('home.edit');
+  await c.next('home.edit', (d) => d.on);
   const store = content.structures.list.find((s) => s.furniture?.use === 'store' && s.size.w === 1)!.key;
   const seat = content.structures.list.find((s) => s.furniture?.use === 'sit' && s.size.w === 1 && !s.slots)!.key;
   const chest = await put(c, store, x + 2, y + 1);

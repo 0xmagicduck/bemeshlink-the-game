@@ -244,7 +244,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     if (use === 'play' && !def.power) list.push({ label: on ? 'home.stop' : VERB[def.key] ?? 'home.play', run: flip(!on) });
     if (use === 'grow' && e.comps.stage) list.push({ label: 'home.pick', run: flip(true) });
     if (use === 'sit') list.push({ label: 'home.sit', run: () => ctx.send('rest', { on: true }) });
-    if (use === 'radio') list.push({ label: 'home.desk', run: () => ctx.ui.open('radio') });
+    if (use === 'radio' && ctx.state.readouts.peek().has('dial')) list.push({ label: 'home.desk', run: () => ctx.ui.open('radio') });
     if (use && WRITES.has(use) && def.category !== 'floor') list.push({ label: use === 'display' ? 'home.look' : 'home.book', run: () => look(e) });
     // One stands on a rug: it would be proposed at every step. The crate takes it.
     if (def.furniture && def.category !== 'floor' && e.comps.build.owner === ctx.state.me.peek()?.id) list.push({ label: 'home.edit', run: () => crate.take(e) });

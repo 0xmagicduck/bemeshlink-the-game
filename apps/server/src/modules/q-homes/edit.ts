@@ -49,6 +49,8 @@ export function edit(h: Home): void {
     if (steps.length) done(p, steps.length === 1 ? steps[0]! : { do: 'all', steps });
   };
   for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => void editing.delete(player));
+  // Another process holds him now, and knows nothing of his crate: the browser opens it again.
+  for (const here of ['player.arrived', 'player.connected'] as const) ctx.events.on(here, ({ player }) => tell(player));
   ctx.onReset(() => editing.clear());
   ctx.intent('home.edit', (p, { on }) => {
     if (on && !editing.has(p.id)) {
@@ -351,9 +353,12 @@ export function edit(h: Home): void {
     await ctx.db.query('DELETE FROM home_plans WHERE id = $1 AND player_id = $2', [plan, p.id]);
     await tellPlans(p.id);
   });
+  const applying = new Set<number>();
   ctx.intent('home.plan.apply', async (p, { plan: id, x, y, rot }) => {
     const row = (await ctx.db.query<Row>('SELECT id, name, plan FROM home_plans WHERE id = $1 AND player_id = $2', [id, p.id])).rows[0];
-    if (!row || ctx.players.get(p.id) !== p || p.frozen) return;
+    if (!row || ctx.players.get(p.id) !== p || p.frozen || applying.has(p.id)) return;
+    // He may climb a stair meanwhile.
+    const origin = p.pos.level;
     const plan = turned(row.plan, rot % 4, (def) => content.structures.byId(def)?.size);
     const middle = { x: x + plan.w / 2, y: y + plan.h / 2, level: p.pos.level };
     if (p.pos.level < 0) return h.warn(p, 'home.no.planUnder');
@@ -361,48 +366,54 @@ export function edit(h: Home): void {
     let [put, missing] = [0, 0];
     let why: string | undefined;
     // What holds the rest comes first: walls, doors, then roofs, then the stairs that open the floor above.
-    together(p.id, () => {
-      const dry = new Set<number>();
-      for (const [def, dx, dy, level, r, tint, pattern] of ORDER(plan)) {
-        const s = content.structures.byId(def);
-        if (!s) continue;
-        const at = { x: wrapX(x + dx), y: y + dy, level: p.pos.level + level };
-        // Already there: one comes back with the rest of the planks and goes on.
-        if (ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => e.def === def)) continue;
-        if (dry.has(def)) {
-          missing++;
-          continue;
-        }
-        const no = h.refusal(p, s, at, r);
-        if (no) {
-          why ??= no;
-          missing++;
-          continue;
-        }
-        const made = ctx.ask('structure.place', { player: p.id, structure: def, at, rot: r });
-        if (!made || 'why' in made) {
-          dry.add(def);
-          missing++;
-          continue;
-        }
-        put++;
-        // A plan says the colours; the dye has to be there.
-        const dye = tint ? TINTS[tint]?.item : undefined;
-        const e = ctx.entities.get(made.entity);
-        if (e && tint !== undefined && (!dye || ctx.inventory.take(p, [{ item: content.items.need(dye).id, qty: 1 }]))) {
-          ctx.entities.set(e, { paint: { tint, pattern: pattern ?? 0 } });
-          if (dye) done(p.id, { do: 'paint', id: e.id, paint: undefined, dye: content.items.need(dye).id });
-        }
+    const dry = new Set<number>();
+    function raise([def, dx, dy, level, r, tint, pattern]: Blueprint['pieces'][number]): void {
+      const s = content.structures.byId(def);
+      if (!s) return;
+      const at = { x: wrapX(x + dx), y: y + dy, level: origin + level };
+      // Already there: one comes back with the rest of the planks and goes on.
+      if (ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => e.def === def)) return;
+      const no = dry.has(def) ? '' : h.refusal(p, s, at, r);
+      const made = no === undefined ? ctx.ask('structure.place', { player: p.id, structure: def, at, rot: r }) : undefined;
+      if (!made || 'why' in made) {
+        if (no) why ??= no;
+        else dry.add(def);
+        missing++;
+        return;
       }
-      for (const [dx, dy, level, item] of plan.floors) {
-        if (ctx.inventory.count(p, item) < 1) {
-          missing++;
-          continue;
-        }
-        const r = coverAny(p, item, { x: wrapX(x + dx), y: y + dy, level: p.pos.level + level });
-        if (r) done(p.id, r);
+      put++;
+      // A plan says the colours; the dye has to be there.
+      const dye = tint ? TINTS[tint]?.item : undefined;
+      const e = ctx.entities.get(made.entity);
+      if (e && tint !== undefined && (!dye || ctx.inventory.take(p, [{ item: content.items.need(dye).id, qty: 1 }]))) {
+        ctx.entities.set(e, { paint: { tint, pattern: pattern ?? 0 } });
+        if (dye) done(p.id, { do: 'paint', id: e.id, paint: undefined, dye: content.items.need(dye).id });
       }
-    });
+    }
+    function lay([dx, dy, level, item]: Blueprint['floors'][number]): void {
+      const r = ctx.inventory.count(p, item) ? coverAny(p, item, { x: wrapX(x + dx), y: y + dy, level: origin + level }) : void missing++;
+      if (r) done(p.id, r);
+    }
+    applying.add(p.id);
+    const steps: Step[] = [];
+    try {
+      const todo = [...ORDER(plan).map((piece) => () => raise(piece)), ...plan.floors.map((floor) => () => lay(floor))];
+      // A large house is a few hundred walls, each looked at: the others must not wait for it.
+      for (let i = 0; i < todo.length; ) {
+        batch = steps;
+        try {
+          for (const end = performance.now() + SLICE_MS; i < todo.length && performance.now() < end; i++) todo[i]!();
+        } finally {
+          batch = undefined;
+        }
+        await new Promise((r) => setTimeout(r, SLICE_MS));
+        // Gone, or on the other side of a border: what stands, stands.
+        if (ctx.players.get(p.id) !== p || p.frozen) return;
+      }
+    } finally {
+      applying.delete(p.id);
+      if (steps.length) done(p.id, { do: 'all', steps });
+    }
     if (!put) return h.warn(p, why ?? 'home.no.planShort');
     ctx.toast(p.id, missing ? 'info' : 'success', missing ? 'home.plan.part' : 'home.plan.built', { n: put, left: missing });
   });
@@ -423,6 +434,8 @@ export function edit(h: Home): void {
   }
 }
 const MAX_SHEETS = 200;
+/** Of work, then as much for the others. */
+const SLICE_MS = 8;
 const RANK: Partial<Record<StructureDef['category'], number>> = { wall: 0, window: 0, door: 1, roof: 2, stair: 3, floor: 6 };
 /** Walls before what hangs on them, roofs before the stairs they need, each floor before the one above. */
 const ORDER = (plan: Blueprint): Blueprint['pieces'] => plan.pieces.toSorted((a, b) => a[3] - b[3] || rank(a[0]) - rank(b[0]));
