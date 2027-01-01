@@ -58,7 +58,9 @@ test('a suspended guest who presses Play keeps the key of his character', async 
     }),
   );
   await page.goto('/');
-  await expect(page.getByText('Ce compte est suspendu').first()).toBeVisible();
+  await page.waitForTimeout(5000);
+  // Still there once a toast would have gone.
+  await expect(page.getByRole('alert')).toContainText('Ce compte est suspendu');
   await page.getByRole('button', { name: 'Jouer' }).click();
   await expect.poll(() => asked.length).toBe(3);
   expect(asked).toEqual(['hello', 'session.resume', 'session.resume']);
