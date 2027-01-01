@@ -174,12 +174,18 @@ export function edit(h: Home): void {
 
   // ---- On the walls --------------------------------------------------------------------------------------------------
   const memory = (p: Player): Memory => ctx.data<Memory>(p, () => ({ bosses: [], sheets: [] }));
+  const tellMemory = (p: Player): void => void ctx.send(p.id, 'home.memories', { bosses: memory(p).bosses.slice(-64), sheets: memory(p).sheets });
+  ctx.events.on('player.connected', ({ player }) => {
+    const p = ctx.players.get(player);
+    if (p) tellMemory(p);
+  });
   ctx.events.on('mob.killed', ({ mob, boss, killer }) => {
     const p = boss && killer !== undefined ? ctx.players.get(killer) : undefined;
-    const id = content.mobs.get(mob)?.id;
+    const id = (content.bosses.get(mob) ?? content.mobs.get(mob))?.id;
     if (!p || id === undefined || memory(p).bosses.includes(id)) return;
     memory(p).bosses.push(id);
     ctx.touch(p);
+    tellMemory(p);
   });
   let walked = 0;
   ctx.system(950, () => {
@@ -195,6 +201,7 @@ export function edit(h: Home): void {
       m.sheets.push(cell);
       if (m.sheets.length > MAX_SHEETS) m.sheets.shift();
       ctx.touch(p);
+      tellMemory(p);
     }
   });
   type Shown = NonNullable<PartialComponents['display']>;
