@@ -240,7 +240,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 
 ## Lot R : animaux
 - **Apprivoiser, c'est revenir** : chaque repas de la main donne un peu de confiance, une seule fois par délai propre à l'espèce. Le hasard n'y est pour rien. À 30, l'animal a un gardien ; à 45, il accepte la selle, la reproduction ; chaque monture fixe ensuite son propre seuil pour porter quelqu'un.
-- **Une bête sauvage du lot H devient un animal au premier repas** : même endroit, même part de santé, sans gardien. Un animal est à tous les gestes d'une même personne, ou recommence à zéro.
+- **Une bête sauvage du lot H devient un animal au premier repas** : même endroit, même part de santé, sans gardien. Cette première confiance naît avec une seule personne : si quelqu'un d'autre nourrit, elle repart de zéro.
 - **La faim, l'eau, l'âge et la production se calculent par dates**, en une fois, quelle que soit l'absence. Les bêtes qui partagent une mangeoire la partagent aussi pendant l'absence. Le froid d'une longue absence est celui du jour, divisé par deux.
 - **Une bête négligée part, elle ne meurt pas** : elle redevient sauvage sur place et laisse ce qu'elle portait. La vieillesse n'emporte un animal qu'en présence de son gardien.
 - **Une seule récolte à la fois** : ce qu'on n'a pas pris ne s'accumule pas, et un jour de faim ne donne rien. Revenir après une semaine vaut autant que revenir après un jour.
@@ -249,7 +249,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **La pâture est un carré de 8 tuiles** qui porte 24 brassées. Presque vide, il montre la terre nue (10 tuiles au plus) ; l'herbe revient selon la saison, sauf là où quelqu'un a construit ou creusé.
 - **L'espèce née après le Silence est la veilleuse**, un papillon de nuit qui a grandi depuis que les lampadaires sont éteints. Elle donne du fil et un peu de lumière.
 - **La monture rare est le chameau**, dans les déserts seulement. Le cerf de selle se trouve en forêt et dans la neige.
-- **Sacoches, selle et harnais sont des objets posés sur la bête**, dessinés à part et superposés. Sans selle, on va moins vite ; sans harnais, une charrette pèse deux fois plus.
+- **Sacoches, selle et harnais sont des objets posés sur la bête**, dessinés à part et superposés. Sans selle, on va moins vite ; sans harnais, tirer une charrette fait perdre presque la moitié de l'allure.
 - **Une caravane va au pas de la plus lente** : plusieurs bêtes suivent la même main, à pied ou en selle. Elles passent une frontière juste avant celui qui les mène.
 - **Un animal se donne de la main à la main** : l'autre demande la corde, le gardien la lâche. La confiance est divisée par deux.
 - **Protection** : sur un territoire, celle de la base. Sur la route, celle de la personne qui le monte ou le mène. Seul dans la nature, sans son gardien à moins de 64 tuiles, il est intouchable pour un joueur ; les bêtes sauvages n'en tiennent pas compte.
