@@ -65,6 +65,6 @@ export function looksPanel(ctx: ClientContext, sheet: Sheet): void {
   ctx.ui.panel({ id: 'looks', title: 'look.title', component: Looks, icon: ICON, order: 50, key: 'KeyP' });
 }
 export const LOOK_TEXTS = {
-  fr: { 'look.title': 'Apparence', 'look.turn': 'Tourner', 'look.hidden': 'Ce que vous portez cache une partie de la tenue.', 'look.body': 'Carrure', 'look.skin': 'Peau', 'look.hair': 'Coiffure', 'look.hairTint': 'Couleur des cheveux', 'look.top': 'Haut', 'look.bottom': 'Bas' },
-  en: { 'look.title': 'Appearance', 'look.turn': 'Turn', 'look.hidden': 'What you wear hides part of the outfit.', 'look.body': 'Build', 'look.skin': 'Skin', 'look.hair': 'Hair', 'look.hairTint': 'Hair colour', 'look.top': 'Top', 'look.bottom': 'Bottom' },
+  fr: { 'look.title': 'Allure', 'look.turn': 'Tourner', 'look.hidden': 'Ce que vous portez cache une partie de la tenue.', 'look.body': 'Silhouette', 'look.skin': 'Peau', 'look.hair': 'Coiffure', 'look.hairTint': 'Couleur des cheveux', 'look.top': 'Haut', 'look.bottom': 'Bas' },
+  en: { 'look.title': 'Looks', 'look.turn': 'Turn', 'look.hidden': 'What you wear hides part of the outfit.', 'look.body': 'Silhouette', 'look.skin': 'Skin', 'look.hair': 'Hair', 'look.hairTint': 'Hair colour', 'look.top': 'Top', 'look.bottom': 'Bottom' },
 };
