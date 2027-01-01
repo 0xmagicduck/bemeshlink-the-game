@@ -8,8 +8,8 @@ Mis à jour dans chaque PR juste avant son merge. Pour reprendre : lire `AGENTS.
 | 1 | Tranche verticale et contrats | fait | #30 |
 | 1 | Contrats partagés pour les lots en parallèle | fait | #31 |
 | 1 | Durcissement : état des joueurs, sauvegarde, sécurité | fait | #33, #32 |
-| 2 | A. carte et génération du monde | à faire | |
-| 2 | B. serveur, zones, persistance | à faire | |
+| 2 | A. carte et génération du monde | fait | #36 |
+| 2 | B. serveur, zones, persistance | fait | #37 |
 | 2 | C. client, rendu, PWA | à faire | |
 | 2 | E. contenu et équilibrage | à faire | |
 | 2 | D. radio (après A, B, C, E) | à faire | |
@@ -38,8 +38,13 @@ Phase 2 : lots A, B, C et E en parallèle, puis D et F. Chaque lot remplace le c
 
 ## Ce qui est provisoire après la phase 1
 
-- Terrain procédural simple, sans données OpenStreetMap (A) ; dessins de remplacement (F) ; aucun son (M).
+- Dessins de remplacement (F) ; aucun son (M).
 - Radio : VHF à un seul saut, sans relais ni énergie ; les méthodes du service `radio` autres que l'écoute et l'émission répondent par une erreur (D).
 - Comptes invités seulement (L) ; pas de faim, d'artisanat, de construction ni de mort (G, H).
 - Étages, pièces et montures : le mécanisme est fait et testé ; le contenu se limite à une galerie, une maison, une rampe, un cheval et une charrette par zone ou par essai (P, Q, R).
 - Mise en page et identité de `docs/DESIGN.md` posées, écrans encore peu nombreux (C, K).
+
+## Limites connues
+
+- Carte (A) : l'extrait du dépôt ne détaille que les villes de départ et les lieux de test ; la Belgique se télécharge à part (885 Mo), la planète (141 Go) n'a jamais été essayée. Changer de carte après le début d'un monde déplace murs et routes : le serveur le signale sans l'empêcher.
+- Serveur (B) : 500 bots dont 100 au même endroit pendant 5 min, tick p95 de 27,0 et 14,9 ms selon le processus, maximum 60,2 ms (objectif : p95 sous 50 ms). La première vue d'une base toute en verre coûte encore environ 60 ms. Un essai de chaos (graine 33) a été une fois anormalement lent, sans explication ; quatre reprises normales depuis.

@@ -3,6 +3,7 @@ import {
   Writer, container, rngFrom, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
 import { randomInt } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
@@ -15,7 +16,7 @@ import { Inventory, checkStack } from './inventory.ts';
 import { type Log, makeLog } from './log.ts';
 import { Mailbox } from './mailbox.ts';
 import { Persistence } from './persist.ts';
-import { type Presence, Players } from './players.ts';
+import { Players } from './players.ts';
 import { Riding } from './riding.ts';
 import { Services } from './services.ts';
 import { Ent, World } from './world.ts';
@@ -26,6 +27,12 @@ const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle', 'animal'])
 
 /** Terrains kept for `readTerrain`, 0.8 MB each. */
 const READ_CACHE = 16;
+
+const RESTART_PAUSE_MS = 1000;
+/** Ten minutes. */
+const TICKS_KEPT = 6000;
+/** Node counts it in every delay it reports. */
+const LOOP_SAMPLE_MS = 1;
 
 type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
 /** What the modules registered. */
@@ -76,8 +83,15 @@ export class Core {
     throw new Error('no terrain generator: ctx.terrain.provide was never called');
   };
   stopping = false;
+  #restarting = false;
+  /** Saving for the last time before everything in memory goes: nothing new may be taken. */
+  get leaving(): boolean {
+    return this.stopping || this.#restarting;
+  }
   tick = 0;
-  tickTimes: number[] = [];
+  /** Of the last ticks: what each took, and the longest time anything else (messages, a save, a zone being made) held the event loop since the one before. */
+  readonly ticks = { ms: [] as number[], blocked: [] as number[] };
+  #loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
   #forcedWeather: Weather | null = null;
   #frames = new Map<string, [number, Uint8Array, boolean][]>();
   #framesScheduled = false;
@@ -91,6 +105,7 @@ export class Core {
     this.db = openDb(config.databaseUrl);
     this.db.on('error', (e) => this.log('warn', 'postgres', { error: e.message }));
     this.bus = new Bus(config, this.log);
+    this.bus.onLost = () => void this.restart('messages lost');
     this.ids = new Ids(this.db);
     this.persistence = new Persistence(this.db, this.world, this.log, this.clock.now);
     this.persistence.onFenced = (e) => this.reset(e.message);
@@ -121,40 +136,47 @@ export class Core {
     await setup(this);
     this.hooks.systems.sort((a, b) => a.order - b.order);
     await this.services.start();
+    // `stop` came first, and found nothing to save.
+    if (this.stopping) throw new Error('stopped before it was ready');
     this.bus.broadcast('player.presence?', null);
     this.zones.start();
     this.gateway.start();
     this.#flushedAt = performance.now();
+    this.#loopDelay.enable();
     this.#schedule(performance.now() + TICK_MS);
     const port = await this.http.listen();
     this.log('info', 'listening', { port });
     return port;
   }
 
-  /** Saves everything and gives every lease back: another process can take over at once. */
+  /** Saves everything and gives every lease back: another process can take over at once. Rejects, at the very end, if the last seconds could not be saved. */
   async stop(): Promise<void> {
     if (this.stopping) return;
     this.stopping = true;
     clearTimeout(this.#loop);
+    this.#loopDelay.disable();
     this.gateway.stop();
     this.zones.stop();
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
-    const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((entity) => ({ entity, owner: null }));
-    for (const { entity } of leaving) this.riding.dismount(entity);
+    const leaving = [...this.world.players.values()].filter((p) => !p.frozen);
     const close = (): void => {
       this.world.clear();
       this.services.halt();
     };
     // With the last copy: nothing that still arrives may act on what is already saved.
-    await Promise.race([this.persistence.commit(leaving, close), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
-      this.log('error', 'last flush failed', { error: e.message }),
-    );
-    for (const { entity } of leaving) this.bus.broadcast('player.presence', { player: entity.id } satisfies Presence);
-    await this.services.stop();
-    await this.zones.releaseAll();
+    const saved = this.#loop ? this.persistence.commit(leaving.map((entity) => ({ entity, owner: null })), close) : Promise.resolve(close());
+    const failure = await Promise.race([saved, new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).then(() => undefined, (e: Error) => e);
+    if (failure) this.log('error', 'last flush failed', { error: failure.message });
+    await this.bus.leave();
+    await Promise.all([this.services.stop(), this.zones.releaseAll()]);
+    // Those connected through another process play on, without waiting for it to notice.
+    this.players.sendBack(leaving);
     await this.bus.stop();
     await this.http.close();
-    await this.db.end();
+    const closed = this.db.end();
+    // The last transaction may still hold its connection: no use waiting for it.
+    if (failure) throw failure;
+    await closed;
   }
 
   /**
@@ -167,14 +189,46 @@ export class Core {
     this.log('error', 'state dropped', { why });
     const players = this.players.dropAll();
     this.persistence.forget();
-    this.mailbox.forget();
-    this.inventory.forget();
-    this.world.clear();
-    for (const hook of this.hooks.reset) this.guarded('reset', hook);
+    this.#clear();
     // Both stop using their leases at once; only the giving back takes time.
     void Promise.all([this.services.stop(), this.zones.releaseAll()]).then(() => {
       for (const { player, gateway } of players) this.bus.send(gateway, 'session.reenter', player);
     });
+  }
+
+  /**
+   * Leases or messages were lost, but PostgreSQL may still take us for the owner: save first, then start again like `reset`.
+   * If somebody has taken over, the save is refused, and only the last seconds are lost.
+   */
+  async restart(why: string): Promise<void> {
+    if (this.leaving) return;
+    this.#restarting = true;
+    this.log('warn', 'starting again', { why });
+    const inside = [...this.world.players.values()].filter((p) => !p.frozen);
+    try {
+      await this.persistence.commit([], () => {
+        this.#clear();
+        this.services.halt();
+      });
+      // Written, or dropped by `reset`, which has then done the rest.
+      await Promise.all([this.services.stop(), this.zones.releaseAll()]);
+      // When Valkey has restarted, it has forgotten everyone: the others need a moment to save too, before anybody takes their zones.
+      await new Promise((done) => setTimeout(done, RESTART_PAUSE_MS));
+    } catch (e) {
+      this.log('error', 'not saved before starting again', { error: (e as Error).message });
+    } finally {
+      this.#restarting = false;
+      this.players.sendBack(inside);
+      this.gateway.refresh();
+      this.bus.broadcast('player.presence?', null);
+      this.detached('replicas', this.services.start());
+    }
+  }
+  #clear(): void {
+    this.mailbox.forget();
+    this.inventory.forget();
+    this.world.clear();
+    for (const hook of this.hooks.reset) this.guarded('reset', hook);
   }
 
   // ---- Simulation --------------------------------------------------------------------------------------------------
@@ -182,8 +236,11 @@ export class Core {
     this.#loop = setTimeout(() => {
       const started = performance.now();
       this.#step();
-      this.tickTimes.push(performance.now() - started);
-      if (this.tickTimes.length > 600) this.tickTimes.shift();
+      this.ticks.ms.push(performance.now() - started);
+      // Without the tick itself, which Node has not counted yet and forgets here: it is measured above, and would hide the rest.
+      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, 0));
+      this.#loopDelay.reset();
+      if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
       if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));
     }, Math.max(next - performance.now(), 0));
@@ -207,8 +264,7 @@ export class Core {
     if (performance.now() - this.#flushedAt >= this.config.flushMs && !this.#flushing) {
       this.#flushing = true;
       this.#flushedAt = performance.now();
-      void this.persistence
-        .flush()
+      void (this.persistence.pending ? this.persistence.retry() : this.persistence.flush())
         .then(() => this.mailbox.poll())
         .catch(() => undefined)
         .finally(() => (this.#flushing = false));

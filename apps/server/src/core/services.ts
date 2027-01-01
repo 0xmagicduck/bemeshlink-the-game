@@ -49,7 +49,7 @@ export class Services {
   /** Leases to keep, loading services included: those do not take calls or mail yet. */
   held = (): string[] => [...this.#running.keys(), ...this.#starting];
 
-  /** What the other processes have already published, before the first tick. */
+  /** What the other processes have already published: before the first tick, and after messages were lost. */
   async start(): Promise<void> {
     const { valkey } = this.#core.bus;
     const key = this.#core.bus.key('replicas');
@@ -62,7 +62,7 @@ export class Services {
   async elect(): Promise<void> {
     const { bus, db, config, log } = this.#core;
     for (const [name, definition] of this.#defined) {
-      if (this.#running.has(name) || this.#starting.has(name) || this.#core.stopping) continue;
+      if (this.#running.has(name) || this.#starting.has(name) || this.#core.leaving) continue;
       if (!(await bus.acquire(`service:${name}`))) continue;
       this.#starting.add(name);
       const drops = this.#drops;
