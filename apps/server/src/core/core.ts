@@ -238,7 +238,8 @@ export class Core {
       this.#step();
       this.ticks.ms.push(performance.now() - started);
       // Without the tick itself, which Node has not counted yet and forgets here: it is measured above, and would hide the rest.
-      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, 0));
+      // Nor does it know of a stall that began just before a tick was due: what that one cost is how late the tick starts.
+      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, started - next, 0));
       this.#loopDelay.reset();
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
