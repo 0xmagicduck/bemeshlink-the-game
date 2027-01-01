@@ -11,4 +11,5 @@ export * from './rules/protection.ts';
 export * from './rules/relief.ts';
 export * from './rules/rng.ts';
 export * from './rules/time.ts';
+export * from './story.ts';
 export * from './world.ts';

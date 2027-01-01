@@ -1,5 +1,5 @@
 import type {
-  BusMessages, ClientMessageName, ClientMessages, Effects, EntityKind, I18nText, ItemStack, Mail, MailTarget, PartialComponents, Poi, Replicas, ReplicaTopic,
+  BusMessages, ClientMessageName, ClientMessages, Effects, EntityKind, I18nText, ItemStack, Mail, MailTarget, PartialComponents, Poi, Questions, Replicas, ReplicaTopic,
   Rng, ServerEvents, ServerMessageName, ServerMessages, ServiceMethods, ServiceName, TileChange, Vec, Weather, ZoneTerrain,
 } from '@bml/shared';
 import type { Lot } from '@bml/shared/lots';
@@ -204,6 +204,9 @@ export type ServerContext = {
   guard<K extends keyof Guards>(name: K, check: (...args: Guards[K]) => Veto): void;
   /** First veto of the guards, or undefined. */
   allowed<K extends keyof Guards>(name: K, ...args: Guards[K]): Veto;
+  /** Answers a question for the other lots. One lot per question. */
+  answer<K extends keyof Questions>(name: K, reply: (about: Questions[K][0]) => Questions[K][1]): void;
+  ask<K extends keyof Questions>(name: K, about: Questions[K][0]): Questions[K][1] | undefined;
   /** Cleans a text typed by a player. Apply it to everything one player will read from another. */
   cleanText(text: string): string;
   onText(filter: (text: string) => string): void;

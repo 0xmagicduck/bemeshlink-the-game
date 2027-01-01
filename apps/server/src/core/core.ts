@@ -32,6 +32,7 @@ class Hooks {
   zoneLoad: ((zone: Zone, elapsed: number, terrain: ZoneTerrain) => void)[] = [];
   zoneUnload: ((zone: Zone) => void)[] = [];
   effects = new Map<keyof Effects, AnyHandler<[Entity, never]>[]>();
+  answers = new Map<keyof Questions, (about: never) => unknown>();
   guards = new Map<keyof Guards, AnyHandler<never[]>[]>();
   events = new Map<keyof ServerEvents, AnyHandler<[never]>[]>();
   mail = new Map<keyof Mail, AnyHandler<[MailTarget, never]>>();

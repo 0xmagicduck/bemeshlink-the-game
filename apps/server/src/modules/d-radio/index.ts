@@ -89,6 +89,10 @@ export const module: ServerModule = {
       if (clean) ctx.service('radio').cast('transmit', { ...receiver(p, radio), ref, callsign: p.name, text: clean, txPower: radio.txPower });
     });
 
+    ctx.onEffect('radio.fact', ({ id: player }, fact) => {
+      if ('received' in fact) ctx.events.emit('radio.received', { player, ...fact.received });
+      else ctx.events.emit('radio.delivered', { player, hops: fact.delivered.hops });
+    });
     const receivers = new Map<number, Receiver & { at: number }>();
     ctx.defineService('radio', {
       start() {},
@@ -114,9 +118,11 @@ export const module: ServerModule = {
               const link = linkBudget({ from: { pos: tx.pos, height: HANDHELD_HEIGHT, gain: tx.gain, txPower: tx.txPower }, to: { pos: rx.pos, height: HANDHELD_HEIGHT, gain: rx.gain, sensitivity: rx.sensitivity }, freq: tx.freq, now });
               if (!link.ok) continue;
               heard++;
+              ctx.effect(player, 'radio.fact', { received: { kind: 'voice', freq: tx.freq } });
               ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: hearVoice(tx.text, link.snr, () => ctx.rng.next()), signal: { snr: clamp(link.snr, -128, 127), rssi: clamp(link.rssi, -32_768, 32_767) }, hops: 0 });
             }
           }
+          if (heard) ctx.effect(tx.player, 'radio.fact', { delivered: { hops: 1 } });
           ctx.send(tx.player, 'radio.progress', { ref: tx.ref, hop: 1, at: ctx.clock.now(), ...(heard ? { result: 'delivered' } : { result: 'failed', why: 'nobody' }) });
         },
       },

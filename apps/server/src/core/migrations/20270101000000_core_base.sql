@@ -342,6 +342,20 @@ CREATE TABLE cities (
   needs jsonb NOT NULL DEFAULT '[]'
 );
 
+-- Stories. Progress, standing, memories and rewards already given are in players.data: saved with the items they give.
+CREATE TABLE story_notes (
+  id bigint PRIMARY KEY,
+  player_id bigint NOT NULL,
+  at bigint NOT NULL,
+  story integer,
+  text jsonb NOT NULL                      -- i18n key and parameters
+);
+CREATE INDEX ON story_notes (player_id, id);
+CREATE TABLE story_fragments (player_id bigint NOT NULL, fragment integer NOT NULL, readable boolean NOT NULL DEFAULT false, found_at bigint NOT NULL, PRIMARY KEY (player_id, fragment));
+CREATE TABLE story_chapters (key text PRIMARY KEY, state text NOT NULL CHECK (state IN ('closed', 'open', 'done')), opened_at bigint, vote_until bigint, outcome text);
+-- One voice per station, not per account.
+CREATE TABLE story_votes (chapter text NOT NULL, node_id bigint NOT NULL, player_id bigint NOT NULL, option text NOT NULL, at bigint NOT NULL, PRIMARY KEY (chapter, node_id));
+
 CREATE TABLE blocks (player_id bigint NOT NULL, blocked_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (player_id, blocked_id));
 CREATE TABLE reports (
   id bigint PRIMARY KEY,

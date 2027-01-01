@@ -16,6 +16,8 @@ const contract = struct({
   until: c.time,
 });
 const notice = struct({ id: c.id, from: c.name, kind: oneOf(['buy', 'sell']), goods: c.goods, price: array(c.goods, 4), place: c.place, heardAt: c.time, until: c.time, mine: bool });
+const choice = struct({ key: str(48), text: c.i18nText });
+const note = struct({ id: c.id, at: c.time, story: optional(c.def), text: c.i18nText });
 const logEntry = struct({ id: c.id, at: c.time, text: c.i18nText });
 const permissionRole = struct({ id: c.id, name: c.name, permissions: u32, rank: u8 });
 
@@ -179,6 +181,30 @@ export const SERVER_MESSAGES = {
   'world.event.end': struct({ id: c.id }),
   'city.list': struct({
     cities: array(struct({ id: c.id, name: str(48), cell: c.zoneCell, connected: bool, progress: u8, needs: array(struct({ item: c.def, done: u16, total: u16 }), 16) }), 256),
+  }),
+  /** A line of a character and the possible answers. */
+  'dialogue.line': struct({ npc: c.id, character: c.def, line: str(48), text: c.i18nText, choices: array(choice, 8) }),
+  'dialogue.end': struct({ npc: c.id }),
+  /** Stories under way that wait for a choice. Everything else is told by the notebook: there is no marker. */
+  'story.choices': struct({ list: array(struct({ story: c.def, step: str(48), choices: array(choice, 8) }), 32) }),
+  /** What the character wrote: heard, found, asked. Newest first. */
+  notebook: struct({ entries: array(note, 50), more: bool }),
+  'notebook.entry': note,
+  /** Standing with the factions the player has met, -100..100. */
+  'faction.standing': struct({ list: array(struct({ faction: c.def, standing: i8 }), 32) }),
+  'fragment.list': struct({ list: array(struct({ fragment: c.def, readable: bool }), 256) }),
+  'fragment.asked': struct({ player: c.id, name: c.name, mine: c.def, theirs: c.def }),
+  /** Where the world stands. `vote` while a choice is open, or its result; shares in percent of the stations. */
+  'chapter.state': struct({
+    chapters: array(
+      struct({
+        chapter: c.def,
+        state: oneOf(['closed', 'open', 'done']),
+        progress: u8,
+        vote: optional(struct({ until: c.time, stations: u32, shares: array(struct({ option: str(48), percent: u8 }), 8), mine: optional(str(48)) })),
+      }),
+      16,
+    ),
   }),
   'block.list': struct({ players: array(struct({ id: c.id, name: c.name }), 256) }),
   'admin.result': struct({ ok: bool, lines: array(str(400), 64) }),

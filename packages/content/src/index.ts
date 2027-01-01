@@ -14,12 +14,13 @@ import { content as k } from './k-interface/index.ts';
 import { content as l } from './l-accounts/index.ts';
 import { content as m } from './m-audio/index.ts';
 import { content as n } from './n-economy/index.ts';
+import { content as o } from './o-story/index.ts';
 export * from './ids.ts';
 
 /** Static, so that Vite and Node both see it. Complete from phase 1: nobody has to edit this list. */
 export const LOT_CONTENT: Record<Lot, LotContent> = {
   'a-world': a, 'b-zones': b, 'c-render': c, 'd-radio': d, 'e-content': e, 'f-art': f, 'g-survival': g,
-  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n,
+  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n, 'o-story': o,
 };
 
 type Collections = Required<LotContent>;
@@ -64,6 +65,12 @@ export const content = {
   merchants: collect('merchants'),
   skills: collect('skills'),
   events: collect('events'),
+  stories: collect('stories'),
+  characters: collect('characters'),
+  dialogues: collect('dialogues'),
+  factions: collect('factions'),
+  fragments: collect('fragments'),
+  chapters: collect('chapters'),
 };
 
 /** Largest pile of an item, for the inventory functions. Unknown items do not stack. */

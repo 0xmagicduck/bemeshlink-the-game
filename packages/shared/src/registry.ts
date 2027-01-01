@@ -3,6 +3,8 @@ import type { Vec } from './coords.ts';
 import type { DamageKind, Goods, I18nText, ItemStack, Weather } from './protocol/common.ts';
 import type { PowerLoad } from './rules/power.ts';
 import type { RaidSlot } from './rules/protection.ts';
+import type { ChapterState } from './story.ts';
+import type { Poi } from './world.ts';
 
 /**
  * Names and payloads shared between server modules. Each map is an interface so that a lot can add its own entries
@@ -37,7 +39,18 @@ export interface ServerEvents {
    * tick: lot N writes the journal in the same transaction as the move.
    */
   'goods.moved': { how: 'trade' | 'stall' | 'contract' | 'tax' | 'payout' | 'merchant' | 'deposit' | 'withdrawal'; from: Party; to: Party; stacks: ItemStack[]; /** Trade, stall, contract... */ ref?: number };
+  /** First two-way contact with this person, or one more. */
   'radio.contact': { player: number; first: boolean };
+  /** Something was understood on the air. `beacon`: key of an NPC beacon or character. Emitted where the player is. */
+  'radio.received': { player: number; kind: 'voice' | 'packet' | 'advert' | 'beacon'; freq: number; beacon?: string };
+  /** A message of this player arrived. */
+  'radio.delivered': { player: number; hops: number };
+  /** A player came into a place or a biome. */
+  'place.entered': { player: number; kind: Poi['kind'] | 'biome'; /** Name of the place, key of the biome */ key: string };
+  /** A city joined the network: emitted in every process, by lot J. */
+  'city.linked': { city: number; total: number };
+  'chapter.opened': { chapter: string };
+  'standing.changed': { player: number; faction: string; standing: number };
 }
 
 /** Who holds goods: a player, a stall or a chest, a clan treasury, the escrow of a contract. */
@@ -54,6 +67,8 @@ export interface Effects {
   buff: { key: string; seconds: number; level: number };
   vitals: { hunger?: number; thirst?: number; fatigue?: number; warmth?: number };
   xp: { skill: string; amount: number };
+  /** What the radio service tells the process of a player, who then emits `radio.received` or `radio.delivered`. */
+  'radio.fact': { received: Omit<ServerEvents['radio.received'], 'player'> } | { delivered: { hops: number } };
   'attack.result': { target: number; amount: number; kind: DamageKind; critical: boolean; lethal: boolean; refused?: I18nText };
 }
 
@@ -112,11 +127,18 @@ export interface EconomyMethods {
   fact: [{ kind: 'delivered'; player: number; to: number; goods: Goods[] } | { kind: 'supplied'; player: number; to: number; wh: number } | { kind: 'relaying'; node: number; hours: number } | { kind: 'arrived'; player: number; with: number[]; zone: number }, void];
   forget: [{ player: number }, void];
 }
+/** State of the chapters. Fed by `city.linked`, it outlives every player. */
+export interface StoryMethods {
+  /** One voice per station: a node that votes again replaces its voice. Refused when the player does not hold it. */
+  vote: [{ chapter: string; option: string; node: number; player: number }, boolean];
+  forget: [{ player: number }, void];
+}
 export interface ServiceMethods {
   radio: RadioMethods;
   clans: ClansMethods;
   director: DirectorMethods;
   economy: EconomyMethods;
+  story: StoryMethods;
 }
 export type ServiceName = keyof ServiceMethods;
 
@@ -137,6 +159,8 @@ export interface Replicas {
   /** Key: zone id divided in regions by lot J. Levels are multipliers around 1. */
   region: { resources: number; wildlife: number; faction?: string; danger: number };
   city: { id: number; connected: boolean };
+  /** Key: key of the chapter. */
+  chapter: { key: string; state: ChapterState; openedAt?: number; /** Option that won */ outcome?: string };
 }
 export type ReplicaTopic = keyof Replicas;
 
@@ -154,6 +178,21 @@ export interface Mail {
   escrow: { contract: number; player: number; part: 'pay' | 'deposit'; stacks: ItemStack[] };
 }
 export type MailTarget = { player: number } | { zone: number } | { service: ServiceName };
+
+/**
+ * What one lot knows and others need at once: `ctx.answer` by the owner, `ctx.ask` by the others, in the same process
+ * and the same tick. Undefined while nobody answers.
+ */
+export interface Questions {
+  /** Lot G. Level of a skill, by key. */
+  skill: [{ player: number; skill: string }, number];
+  /** Lot O. Standing with a faction, -100..100: prices, access, aggression. */
+  standing: [{ player: number; faction: string }, number];
+  /** Lot G. Who the ground belongs to. */
+  claim: [Vec, { entity: number; owner: number; clan?: number } | undefined];
+  /** Lot B. */
+  biome: [Vec, string];
+}
 
 /** Messages between the instances of one module in different processes (`ctx.bus`). Lots add theirs by merging. */
 export interface BusMessages {

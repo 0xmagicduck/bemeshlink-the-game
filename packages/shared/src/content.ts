@@ -1,4 +1,5 @@
 import type { DamageKind, GearSlot, NodeRole, RadioBand } from './protocol/common.ts';
+import type { ChapterDef, CharacterDef, DialogueDef, FactionDef, FragmentDef, StoryDef } from './story.ts';
 
 /**
  * Shapes of the game data. The data itself is in `packages/content/src/<lot>`.
@@ -252,4 +253,10 @@ export type LotContent = Partial<{
   merchants: MerchantDef[];
   skills: SkillDef[];
   events: WorldEventDef[];
+  stories: StoryDef[];
+  characters: CharacterDef[];
+  dialogues: DialogueDef[];
+  factions: FactionDef[];
+  fragments: FragmentDef[];
+  chapters: ChapterDef[];
 }>;

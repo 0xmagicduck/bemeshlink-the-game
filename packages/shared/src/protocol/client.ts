@@ -1,5 +1,5 @@
 import * as c from './common.ts';
-import { type Infer, type Message, array, bool, i8, messageTable, oneOf, optional, position, str, struct, u16, u32, u8, varint } from './schema.ts';
+import { type Infer, type Message, array, bool, i8, messageTable, oneOf, optional, position, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 const none = struct({});
 const slotRef = { container: c.id, slot: c.slot };
@@ -192,6 +192,20 @@ export const CLIENT_MESSAGES = {
   'chronicle.read': struct({ before: optional(c.id) }),
   'city.list': none,
   'city.contribute': struct({ city: c.id, ...slotRef, qty: u16 }),
+  // Stories. Progress is never sent by the client: only what the player says, shares or decides.
+  'dialogue.open': struct({ npc: c.id }),
+  /** `line` is the one on screen: answering one that has just changed fails. */
+  'dialogue.choose': struct({ npc: c.id, line: str(48), choice: str(48) }),
+  'dialogue.close': none,
+  'story.choose': struct({ story: c.def, step: str(48), choice: str(48) }),
+  'notebook.read': struct({ before: optional(c.id) }),
+  /** Shows a fragment to someone in voice range, or sends it with a radio node. Both keep a copy. */
+  'fragment.share': struct({ fragment: c.def, to: union({ hand: { player: c.id }, radio: { node: c.id, contact: c.id } }) }),
+  /** Puts one's own fragment beside the one of a player side by side. He has to agree. */
+  'fragment.combine': struct({ player: c.id, mine: c.def, theirs: c.def }),
+  'fragment.answer': struct({ player: c.id, accept: bool }),
+  /** The voice of a station the player holds, in a collective choice. */
+  'chapter.vote': struct({ chapter: c.def, option: str(48), node: c.id }),
   /** A step of the onboarding was done; the server only stores it. */
   'guide.done': struct({ step: str(32) }),
 };

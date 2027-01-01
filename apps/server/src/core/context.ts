@@ -102,6 +102,11 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     onEffect: <K extends keyof Effects>(name: K, handler: (target: Entity, payload: Effects[K]) => void) => push(hooks.effects, name, handler as never),
     guard: (name, check) => push(hooks.guards, name, check as never),
     allowed: (name, ...args) => core.allowed(name, ...args),
+    answer(name, reply) {
+      if (hooks.answers.has(name)) throw new Error(`two lots answer ${name}`);
+      hooks.answers.set(name, reply as never);
+    },
+    ask: (name, about) => hooks.answers.get(name)?.(about as never) as never,
     cleanText: (text) => clean(core, text),
     onText: (filter) => void hooks.text.push(filter),
 
