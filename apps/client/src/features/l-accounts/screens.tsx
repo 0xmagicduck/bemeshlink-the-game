@@ -263,14 +263,13 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
               <Field label={t('arrival.city')}>
                 <select
                   name="city"
-                  defaultValue={String(CITIES.indexOf(city))}
                   onChange={(e) => {
                     const [, lat, lon] = CITIES[Number(e.currentTarget.value)]!;
                     centre.value = lonLatToTile({ lon, lat });
                   }}
                 >
                   {CITIES.map(([name], i) => (
-                    <option key={name} value={i}>
+                    <option key={name} value={i} selected={name === city[0]}>
                       {name}
                     </option>
                   ))}

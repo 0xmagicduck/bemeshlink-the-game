@@ -42,6 +42,8 @@ test('a refusal leads to a manual choice', async ({ browser }) => {
   await page.getByRole('button', { name: 'Jouer' }).tap();
   await page.getByRole('button', { name: 'Apparaître près de chez moi' }).tap();
   await expect(page.getByRole('alert')).toContainText('Choisissez une ville');
+  // The list names the place the map shows.
+  await expect(page.getByLabel('Ville').locator('option:checked')).toHaveText('Bruxelles');
   await page.getByRole('button', { name: 'Apparaître ici' }).tap();
   await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
   await context.close();
