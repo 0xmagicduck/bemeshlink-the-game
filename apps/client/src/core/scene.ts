@@ -81,6 +81,8 @@ export class Scene {
   #pace = new Pace();
   #byProcessor = false;
   #pressed = 0;
+  /** Bodies that were just hit, and how long they stay still. */
+  #struck = new Map<number, number>();
   view: View = { centre: { x: 0, y: 0, level: 0 }, scale: ART, width: 1, height: 1 };
   /** For the sounds: lightning strikes, somebody takes a step. */
   onFlash: () => void = () => undefined;
@@ -170,6 +172,9 @@ export class Scene {
   push(x: number, y: number): void {
     const far = Math.max(Math.hypot(x, y) / 3, 1);
     if (!still()) this.#pushed = { x: x / far, y: y / far };
+  }
+  strike(id: number, ms: number): void {
+    if (!still()) this.#struck.set(id, ms);
   }
   toScreen = (at: Vec): Vec => ({ x: deltaX(this.view.centre.x, at.x) * this.view.scale, y: (at.y - this.view.centre.y) * this.view.scale });
 
@@ -484,6 +489,14 @@ export class Scene {
         this.#views.set(e.id, v);
         this.#standing.addChild(v.view);
       }
+      const held = this.#struck.get(e.id);
+      if (held !== undefined) {
+        v.view.blendMode = held > 0 ? 'add' : 'normal';
+        if (held > 0) this.#struck.set(e.id, held - ms);
+        else this.#struck.delete(e.id);
+        // Who one is oneself never freezes: the camera goes with him.
+        if (held > 0 && e.id !== me) continue;
+      }
       const at = this.#art(e.shown);
       if (e.id === me) v.view.position.copyFrom(middle);
       else v.view.position.set(Math.round(at.x * dots) / dots, Math.round(at.y * dots) / dots);
@@ -497,6 +510,7 @@ export class Scene {
       if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (tall + (e.comps.ride ? 0.45 : 0)), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
     }
     for (const [id, { view }] of this.#views) if (!this.#world.entities.has(id)) this.#drop(id, view);
+    for (const id of this.#struck.keys()) if (!this.#views.has(id)) this.#struck.delete(id);
     const own = this.toScreen(this.view.centre);
     this.#labels.frame(ms, names, { left: own.x - scale * 0.3, right: own.x + scale * 0.3, top: own.y - scale * tall, bottom: own.y + scale * 0.1 });
   }

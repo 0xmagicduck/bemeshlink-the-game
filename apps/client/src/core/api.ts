@@ -102,6 +102,8 @@ export type ClientContext = {
     burst(at: Vec, burst: Burst): void;
     /** Pushes the camera by so many pixels, 3 at most, and lets it come back: the weight of a blow. Nothing with reduced motion. */
     push(x: number, y: number): void;
+    /** A body takes a blow: it lights up and stays still for so many ms, 120 at most. Nothing with reduced motion. */
+    strike(id: number, ms: number): void;
     /** Place under a point of the page (`clientX`, `clientY`), on the level of the player. */
     toWorld(client: Vec): Pos;
     /** Place under the mouse, or where a finger last touched: aiming, preview of a building. Undefined until then. */
