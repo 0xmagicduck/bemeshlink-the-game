@@ -31,6 +31,8 @@ test('a phone walks with one thumb and acts with the other; the line drops and c
   await p.page.getByRole('button', { name: 'Fermer' }).tap();
   const act = p.page.getByRole('button', { name: 'Ramasser' });
   await expect(act).toBeVisible();
+  // The button comes down to the thumb once the sheet has folded.
+  await expect(p.page.locator('.sheet')).toHaveCount(0);
   const box = (await act.boundingBox())!;
   const touch = await context.newCDPSession(p.page);
   const thumb = { x: 120, y: 420, id: 1 };
