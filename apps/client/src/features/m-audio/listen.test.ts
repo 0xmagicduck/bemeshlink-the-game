@@ -106,6 +106,12 @@ test('the music follows what can be seen, whatever the other lots say', () => {
   w.wait(500);
   expect(w.asked()!.combat).toBe(true);
   expect(w.asked()!.danger).toBeCloseTo(0.75);
+  w.put({ id: 8, kind: 'structure', def: content.structures.list[0]!.id, comps: {}, x: 9 });
+  for (const mine of [false, true]) {
+    w.say('claim.info', { entity: 8, radius: 12, mine });
+    w.wait(500);
+    expect(w.asked()!.base).toBe(mine);
+  }
   const boss = content.bosses.list[0]!;
   w.put({ id: 6, kind: 'mob', def: boss.id, comps: { mood: 'attacking' }, x: 4 });
   w.wait(500);

@@ -354,6 +354,12 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   }, 200);
 
   // ---- The music: what the lots describe, and what can be seen without them
+  const homes = new Map<number, { at: Vec; radius: number }>();
+  ctx.on('claim.info', (m) => {
+    const at = entity(m.entity)?.shown;
+    if (!m.mine) homes.delete(m.entity);
+    else if (at) homes.set(m.entity, { at: { ...at }, radius: m.radius });
+  });
   const scene = (shared: Situation): Situation & { title: boolean } => {
     const flags = me()?.comps.flags ?? 0;
     let [danger, fought] = [shared.danger, shared.boss];
@@ -363,7 +369,8 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       danger = Math.max(danger, 1 - far / 24);
       if (boss(e) && far < 30) fought ??= creature(e);
     }
-    return { ...shared, danger, boss: fought, combat: shared.combat || !!(flags & FLAG.inCombat), dead: shared.dead || !!(flags & FLAG.dead), title: !ctx.state.playing.peek() };
+    const base = shared.base || [...homes.values()].some((h) => distance(here(), h.at) <= h.radius);
+    return { ...shared, danger, base, boss: fought, combat: shared.combat || !!(flags & FLAG.inCombat), dead: shared.dead || !!(flags & FLAG.dead), title: !ctx.state.playing.peek() };
   };
   setInterval(() => engine.situation(scene(ctx.sound.situation.peek())), 400);
   ctx.on('radio.card', () => {
