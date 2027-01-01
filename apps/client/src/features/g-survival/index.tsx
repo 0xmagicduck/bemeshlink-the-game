@@ -83,7 +83,9 @@ export const feature: ClientFeature = {
             )}
           </Crease>
           {/* Lot F: what one looks like, beside what one wears. */}
-          <Button onClick={() => ctx.ui.open('looks')}>{t('look.title')}</Button>
+          <div>
+            <Button onClick={() => ctx.ui.open('looks')}>{t('look.title')}</Button>
+          </div>
         </>
       );
     };

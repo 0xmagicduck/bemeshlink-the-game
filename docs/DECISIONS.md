@@ -173,6 +173,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
 - **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
 - **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.
+- **Une voiture bloque les trois cases sur lesquelles elle est dessinée** : un objet invisible (`car-end`) de chaque côté. Elle ne reste que là où l'on en fait le tour à pied, loin des murs et des portes ; démontée, elle emporte ses bouts.
 
 ## Lot F : dessins
 - **Tout est dessiné par un script** (`tools/f-art`), sans image retouchée ni service extérieur : 16 rampes de 6 tons, l'ombre et le rouge radio. Une teinture remplace une rampe par une autre, ton pour ton ; rien d'autre ne change de couleur.
@@ -184,7 +185,11 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une peinture couvre la rampe la plus présente d'un mur**, et laisse le reste (ferrures, soubassement de pierre).
 - **Aucune option d'apparence ne dit qui l'on est** : deux carrures, et tout va avec tout.
 - **Ce qui n'a pas de dessin se voit** : une tuile violette à point d'interrogation dans le jeu, et un test qui nomme la clé.
-- **Le labour va d'ouest en est** et s'arrête avant le bord du champ : des sillons dans les deux sens montraient la grille.
+- **Le labour va d'ouest en est** et couvre tout le champ, rangs de terre nue compris : des sillons dans les deux sens montraient la grille, et par morceaux ils ne disaient rien.
+- **Un toit monte depuis tous ses bords** : chaque pan a sa lumière, le faîte n'est dessiné que s'il suit au moins quatre cases, et un toit large porte de temps en temps une lucarne, un ventilateur, une cheminée éteinte ou une bâche.
+- **L'allure s'ouvre depuis le sac** (ou la touche P), sans bouton permanent : on en change rarement. Un choix que le serveur n'a pas pris disparaît de l'écran après deux secondes.
+- **Une chose teinte garde sa couleur au sol** : la couleur s'ajoute à ce que voient les voisins (protocole 3).
+- **Un texte posé sur la carte a un contour sombre**, pas de cadre : au moins 4,5:1 sur la neige à midi, mesuré par un test dans le navigateur.
 - **Les sols changent de couleur avec la saison** dans le client seulement : givre en hiver, paille et feuilles en automne. Entre les tropiques, toujours l'été. Routes, eau et sable ne changent pas.
 - **Une fumée part de la bouche de la cheminée dessinée** (`vent`, à côté du dessin), et non d'une table à part qui se trompait dès qu'on redessinait un four ou qu'on le tournait.
 - **Une porte qui n'est pas en façade montre un auvent sur le toit** : vue d'en haut, elle serait sinon cachée par le toit.

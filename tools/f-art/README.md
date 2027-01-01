@@ -48,7 +48,7 @@ One tile is 32 pixels, a person about 40 high. An item fills a 32 x 32 slot. A k
 
 `small.<key>` (an item on the ground or in a hand) is made from `items.<key>`. People are put together in the client from the parts `p.*`, and `held.*`. What is worn is drawn in `people.ts` of this folder, not in `SPRITES`, for every pose and way: a bag is an entry of `BAGS` (`p.back.<key>.<way>`), an armour set is one of each of `COATS`, `LEGS`, `FEET`, `GLOVES` and `HEADS` under the key of the set, and its ramp in `SET_CLOTH` (`packages/shared/src/rules/f-art`). A tool seen in a hand is in `TOOLS` of `gear.ts`; without it, the small icon is carried. Ask lot F, or add the entry and say so; somebody the server only names is dressed in `features/f-art/cast.ts`.
 
-In a slot, `ctx.sprites.paint(canvas, 'items.<key>.<tint>')` shows a dyed piece. Signs for the interface: `ui.*`, `skills.*`, `tiers.*`, 24 x 24, shown with the same function.
+In a slot, `ctx.sprites.paint(canvas, 'items.<key>.<tint>')` shows a dyed piece; `small.<key>.<tint>` is the same on the ground. `fx.roof-thing` and its variants stand on wide roofs. Signs for the interface: `ui.*`, `skills.*`, `tiers.*`, 24 x 24, shown with the same function.
 
 Smoke, sparks, rain, snow, splashes and footprints are `fx.*`. The colour of a ground by season is in `features/f-art/seasons.ts`.
 
