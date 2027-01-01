@@ -3,7 +3,7 @@ import { lotIds } from '../ids.ts';
 
 const id = lotIds('a-world');
 
-/** Provisional: enough for the procedural fallback. Lot A replaces it. Ground ids are bytes, 0 is never generated. */
+/** Provisional: enough for the procedural fallback. Lot A replaces it. Ground ids are bytes (`BYTE_RANGES`), 0 is never generated. */
 export const content: LotContent = {
   grounds: [
     { id: 0, key: 'void', name: { fr: 'Inconnu', en: 'Unknown' }, solid: true, opaque: true, color: 0x08212a },
@@ -30,8 +30,8 @@ export const content: LotContent = {
     { id: id(9), key: 'door-open', name: { fr: 'Porte ouverte', en: 'Open door' }, encloses: true, toggles: 'door-closed', color: 0x4a3322 },
   ],
   biomes: [
-    { id: 1, key: 'plain', name: { fr: 'Plaine', en: 'Plain' }, celsius: 0, ground: { grass: 1 }, objects: { tree: 1 }, day: {}, night: {}, color: 0x1f4a3d },
-    { id: 2, key: 'forest', name: { fr: 'Forêt', en: 'Forest' }, celsius: -1, ground: { grass: 1 }, objects: { tree: 1 }, day: {}, night: {}, color: 0x0f3a2c },
-    { id: 3, key: 'upland', name: { fr: 'Hauteurs', en: 'Upland' }, celsius: -3, ground: { rock: 1 }, objects: { boulder: 1 }, day: {}, night: {}, color: 0x3a4a50 },
+    { id: 1, key: 'plain', name: { fr: 'Plaine', en: 'Plain' }, celsius: 0, ground: { grass: 1 }, objects: { tree: 1 }, color: 0x1f4a3d },
+    { id: 2, key: 'forest', name: { fr: 'Forêt', en: 'Forest' }, celsius: -1, ground: { grass: 1 }, objects: { tree: 1 }, color: 0x0f3a2c },
+    { id: 3, key: 'upland', name: { fr: 'Hauteurs', en: 'Upland' }, celsius: -3, ground: { rock: 1 }, objects: { boulder: 1 }, color: 0x3a4a50 },
   ],
 };

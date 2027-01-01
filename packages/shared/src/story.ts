@@ -33,10 +33,11 @@ export type StoryCondition =
 /**
  * A place by what it is, never by where it is. The server looks for it once around `from`, keeps the answer with the
  * player, and drops the `prefer` criteria from the last to the first until something matches: `distance` alone must
- * always resolve, at sea and in a desert too.
+ * always resolve, at sea and in a desert too. `ctx.terrain.read` answers for a place nobody has loaded.
  */
 export type StoryPlace = {
-  from: 'player' | 'start' | 'previous' | 'giver';
+  /** `home`: that of the giver, or of the character whose routine it is. */
+  from: 'player' | 'start' | 'previous' | 'giver' | 'home';
   /** Tiles. */
   distance: Range;
   prefer: ({ poi: Poi['kind'] } | { biome: string } | { ground: string } | { object: string } | { height: 'hill' | 'valley' } | { shore: true } | { level: Range })[];
@@ -93,8 +94,13 @@ export type FactionDef = Def & { color: number; /** Standing of a newcomer, -100
 export type CharacterDef = Def & {
   faction: string;
   callsign?: string;
+  /**
+   * Where he lives: in or near a city of the `cities` table, by name, at the nearest place of this kind. He is one person for the
+   * whole world, so his places hang on this one and never on a player.
+   */
+  home: { city: string; poi?: Poi['kind'] };
   /** Where he is, by hour of the local day. */
-  routine: { from: number; to: number; place: StoryPlace }[];
+  routine: { from: number; to: number; place: StoryPlace & { from: 'home' | 'previous' } }[];
   needs: Count[];
   dialogue: string;
 };

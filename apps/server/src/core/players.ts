@@ -1,5 +1,5 @@
 import {
-  type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
+  COMPONENT_BIT, type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
   indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, reaches, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
@@ -280,6 +280,8 @@ export class Players {
     const group = riding.group(e);
     // Without a copy in PostgreSQL, a lost message would lose the entity.
     if (!target || group.some((m) => m.frozen || !(m.persistent || m instanceof PlayerEnt))) return false;
+    // Still on this side: what a module drops or gives back here must find the ground.
+    for (const m of group) if (m instanceof PlayerEnt) this.#core.emit('player.departed', { player: m.id });
     for (const m of group) world.place(m, to);
     const handoff = this.#handoff(group, target);
     this.#track(group, handoff);
@@ -350,6 +352,7 @@ export class Players {
     if (!zone) throw new Error('zone not simulated here');
     // The sender has slept longer than its leases: the carriers have been brought back, and may have gone since.
     if (inSnapshot(tx, zone.read)) throw new Error(TOO_LATE);
+    const fresh: Ent[] = [];
     for (const s of group) {
       const existing = world.entities.get(s.id);
       // Read from PostgreSQL with its zone: what is here may have changed since.
@@ -359,8 +362,10 @@ export class Players {
       Object.assign(e, { data: s.data, containers: s.containers, speeds: new Map(s.speeds), persistent: !s.player }, s.player);
       world.add(e);
       if (e instanceof PlayerEnt) this.#announce(e);
+      fresh.push(e);
     }
     this.#adopted.set(handoff, performance.now());
+    for (const e of fresh) if (e instanceof PlayerEnt) this.#core.emit('player.arrived', { player: e.id });
     for (const { id, waiting } of group) {
       for (const w of waiting) {
         if (w.t === 'intent') this.intent(id, w.m, 0);
@@ -452,7 +457,8 @@ export class Players {
     this.#terrain(p);
     if (tick % 10 === p.id % 10) this.#weather(p, now);
     const carrier = riding.carrierOf(p);
-    const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty;
+    // Pushed or carried without a step of his own: his client only knows it from here.
+    const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty || (p.dirty & COMPONENT_BIT.pos) !== 0;
     const bytes = writeSnapshot(world, tick, {
       known: p.known,
       chunks: chunksAround(p.pos, SIGHT_CHUNKS),

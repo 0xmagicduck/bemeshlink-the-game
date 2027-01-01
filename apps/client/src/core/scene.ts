@@ -29,7 +29,8 @@ export class Scene {
   #layers = new Map<number, Container>();
   #chunks = new Map<number, Drawn>();
   #views = new Map<number, { view: Container; renderer: Renderer }>();
-  #renderers = new Map<EntityKind, Renderer>();
+  #renderers = new Map<EntityKind, { renderer: Renderer; when: ((entity: ClientEntity) => boolean) | undefined }[]>();
+  #mouse: Vec | undefined;
   #frames: ((ms: number, view: View) => void)[] = [];
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
   #night = new Graphics({ blendMode: 'multiply' });
@@ -55,6 +56,7 @@ export class Scene {
     this.layer(200).sortableChildren = true;
     this.layer(300).addChild(this.#night, this.#lamp, this.#warmth);
     this.app.canvas.addEventListener('click', (e) => this.#tap(e));
+    for (const name of ['pointerdown', 'pointermove'] as const) this.app.canvas.addEventListener(name, (e) => (this.#mouse = { x: e.clientX, y: e.clientY }));
     this.app.ticker.add(({ deltaMS }) => this.#frame(deltaMS, input()));
   }
 
@@ -71,8 +73,8 @@ export class Scene {
   onFrame(run: (ms: number, view: View) => void): void {
     this.#frames.push(run);
   }
-  draw(kind: EntityKind, renderer: Renderer): void {
-    this.#renderers.set(kind, renderer);
+  draw(kind: EntityKind, renderer: Renderer, when?: (entity: ClientEntity) => boolean): void {
+    this.#renderers.set(kind, [...(this.#renderers.get(kind) ?? []), { renderer, when }]);
     for (const [id, v] of this.#views) if (this.#world.entities.get(id)?.kind === kind) this.#drop(id, v.view);
   }
   /** The interface covers a part of the screen: the world is centred in the rest. */
@@ -85,9 +87,17 @@ export class Scene {
   }
   toScreen = (at: Vec): Vec => ({ x: deltaX(this.view.centre.x, at.x) * this.view.scale, y: (at.y - this.view.centre.y) * this.view.scale });
 
-  #tap(e: MouseEvent): void {
+  toWorld = ({ x, y }: Vec): Pos => {
     const { centre, scale, width, height } = this.view;
-    const at = { x: wrapX(centre.x + (e.offsetX - width / 2 - this.#shift.x) / scale), y: centre.y + (e.offsetY - height / 2 - this.#shift.y) / scale, level: centre.level };
+    const { left, top } = this.app.canvas.getBoundingClientRect();
+    return { x: wrapX(centre.x + (x - left - width / 2 - this.#shift.x) / scale), y: centre.y + (y - top - height / 2 - this.#shift.y) / scale, level: centre.level };
+  };
+  get pointer(): Pos | undefined {
+    return this.#mouse && this.toWorld(this.#mouse);
+  }
+
+  #tap(e: MouseEvent): void {
+    const at = this.toWorld({ x: e.clientX, y: e.clientY });
     let nearest: ClientEntity | undefined;
     for (const entity of this.#world.entities.values()) {
       // A body stands above its feet.
@@ -214,9 +224,9 @@ export class Scene {
   #drawEntities(ms: number): void {
     const layer = this.layer(200);
     for (const e of this.#world.entities.values()) {
-      const renderer = this.#renderers.get(e.kind)!;
       let v = this.#views.get(e.id);
       if (!v) {
+        const { renderer } = this.#renderers.get(e.kind)!.findLast(({ when }) => !when || when(e))!;
         v = { view: renderer.create(e), renderer };
         this.#views.set(e.id, v);
         layer.addChild(v.view);
@@ -225,14 +235,16 @@ export class Scene {
       v.view.position.set(Math.round(at.x), Math.round(at.y));
       v.view.scale.set(this.view.scale / TILE);
       v.view.zIndex = at.y;
-      renderer.update?.(v.view, e, ms);
+      v.renderer.update?.(v.view, e, ms);
     }
     for (const [id, { view }] of this.#views) if (!this.#world.entities.has(id)) this.#drop(id, view);
   }
   #simple(kind: EntityKind): Renderer {
-    const collection = { structure: 'structures', item: 'items', mob: 'mobs', npc: 'merchants', vehicle: 'vehicles', animal: 'animals' }[kind as string];
+    // What a kind may be: the ids of these collections never meet.
+    const collections = { structure: ['structures'], item: ['items'], mob: ['mobs', 'bosses'], npc: ['merchants', 'characters'], vehicle: ['vehicles'], animal: ['animals'] }[kind as string] ?? [];
     return {
       create: (e) => {
+        const collection = collections.find((c) => content[c as 'items'].byId(e.def)) ?? collections[0];
         const def = collection ? content[collection as 'items'].byId(e.def) : undefined;
         const s = new Sprite(this.#sprites.get(def?.sprite ?? `${collection ?? 'fx'}.${def?.key ?? kind}`));
         // A structure covers its tiles from the top left one; the rest stands on its position.

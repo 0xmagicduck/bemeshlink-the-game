@@ -1,5 +1,5 @@
 import { content, stackSize } from '@bml/content';
-import { type ClientMessages, GEAR_SLOTS, type ItemStack, type Pos, Writer, addStack, countItem, itemStack, moveStack, reaches, removeItem, takeSlot, wrapX, clampY, zoneIdAt } from '@bml/shared';
+import { type ClientMessages, type Holder, type ItemStack, type Pos, GEAR_SLOTS, addStack, countItem, moveStack, reaches, removeItem, sameItem, takeSlot, wrapX, clampY, zoneIdAt, Writer, itemStack } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext, Veto } from './api.ts';
 import type { Core } from './core.ts';
 import { type Box, Ent, type PlayerEnt } from './world.ts';
@@ -46,7 +46,7 @@ export class Inventory {
   /** At hand, and not behind a wall. */
   #reaches = (p: PlayerEnt, e: Ent): boolean => reaches(p.pos, e.pos, REACH) && this.#core.world.canPerceive(p, e);
   /** One that the player may handle now: his own, or one that he has opened. */
-  #reachable(p: PlayerEnt, id: number): Box | undefined {
+  reachable(p: PlayerEnt, id: number): Box | undefined {
     const own = p.containers.find((c) => c.id === id);
     if (own) return own;
     const entity = this.#core.world.entities.get(p.open.get(id) ?? -1);
@@ -237,13 +237,35 @@ export class Inventory {
 
   // ---- Intents ---------------------------------------------------------------------------------------------------
   move(p: PlayerEnt, { from, to, qty }: ClientMessages['inv.move']): void {
-    const [a, b] = [this.#reachable(p, from.container), this.#reachable(p, to.container)];
-    if (!a || !b || !this.api.move(a, from.slot, b, to.slot, qty)) return this.#core.toast(p.id, 'warning', 'error.cannotMove');
+    const [a, b] = [this.reachable(p, from.container), this.reachable(p, to.container)];
+    const [stack, other] = [a?.slots[from.slot], b?.slots[to.slot]];
+    if (!a || !b || !stack) return this.#core.toast(p.id, 'warning', 'error.cannotMove');
+    const back = other && !sameItem(other, stack) ? other : undefined;
+    const veto = this.#mayMove(p, a, b, { ...stack, qty }) ?? (back && this.#mayMove(p, b, a, back));
+    if (veto || !this.api.move(a, from.slot, b, to.slot, qty)) return this.#core.toast(p.id, 'warning', veto ?? 'error.cannotMove');
+    this.#moved(p, a, b, { ...stack, qty: back ? stack.qty : b.slots[to.slot]!.qty - (other?.qty ?? 0) });
+    if (back) this.#moved(p, b, a, back);
+  }
+  /** What a player shifts in his own bag, or inside one container, concerns nobody; what he wears does. */
+  #private = (p: PlayerEnt, from: Box, to: Box | undefined): boolean => from === to || [from, to].every((c) => c?.owner === p.id && c.kind !== 'gear');
+  #mayMove(p: PlayerEnt, from: Box, to: Box | undefined, stack: ItemStack): Veto {
+    return this.#private(p, from, to) ? undefined : this.#core.allowed('item.move', p, from, to, stack);
+  }
+  #moved(p: PlayerEnt, from: Box, to: Box | undefined, { item, qty }: ItemStack): void {
+    const key = content.items.byId(item)?.key;
+    if (!key || this.#private(p, from, to)) return;
+    const holder = (c: Box): Holder => ({ entity: c.owner, kind: c.kind });
+    this.#core.emit('item.moved', { player: p.id, from: holder(from), ...(to && { to: holder(to) }), item: key, qty });
   }
   dropSlot(p: PlayerEnt, { container, slot, qty }: ClientMessages['inv.drop']): void {
-    const c = this.#reachable(p, container);
+    const c = this.reachable(p, container);
+    const wanted = c?.slots[slot];
+    const veto = wanted && this.#mayMove(p, c!, undefined, { ...wanted, qty });
+    if (veto) return this.#core.toast(p.id, 'warning', veto);
     const stack = c && this.api.takeSlot(c, slot, qty);
-    if (stack) this.drop(p.pos, [stack]);
+    if (!stack) return;
+    this.drop(p.pos, [stack]);
+    this.#moved(p, c!, undefined, stack);
   }
   pickup(p: PlayerEnt, id: number): void {
     const { world, players } = this.#core;

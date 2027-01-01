@@ -24,13 +24,19 @@ import { Zones } from './zones.ts';
 /** Kinds saved with their zone unless the caller says otherwise. */
 const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle', 'animal']);
 
+/** Terrains kept for `readTerrain`, 0.8 MB each. */
+const READ_CACHE = 16;
+
 type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
 /** What the modules registered. */
 class Hooks {
   intents = new Map<string, { handler: AnyHandler<[Player, never]>; dead: boolean }>();
+  uses = new Map<string, { order: number; handler: (player: Player, data: never) => boolean }[]>();
   sessions = new Map<ClientMessageName, AnyHandler<[Session, never]>>();
-  commands = new Map<string, { test: boolean; handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void> }>();
+  commands = new Map<string, { test: boolean; role?: 'moderator'; handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void> }>();
   systems: { order: number; run: (now: number, dt: number) => void; name: string }[] = [];
+  terrain: ((zone: number, level: number, terrain: ZoneTerrain) => void | Promise<void>)[] = [];
+  zonePreload: ((zone: number) => Promise<void>)[] = [];
   zoneLoad: ((zone: Zone, elapsed: number) => void)[] = [];
   level: ((zone: Zone, level: number, terrain: ZoneTerrain) => void)[] = [];
   zoneUnload: ((zone: Zone) => void)[] = [];
@@ -227,7 +233,20 @@ export class Core {
   /** A private, writable copy: the generator may keep its own. */
   async terrain(zone: number, level: number): Promise<ZoneTerrain> {
     const t = await this.terrainSource(zone, level);
-    return { ground: t.ground.slice(), objects: t.objects.slice(), biomes: t.biomes, pois: t.pois };
+    const copy = { ground: t.ground.slice(), objects: t.objects.slice(), biomes: t.biomes.slice(), pois: [...t.pois] };
+    for (const shape of this.hooks.terrain) await shape(zone, level, copy);
+    return copy;
+  }
+  #read = new Map<string, Promise<ZoneTerrain>>();
+  /** The last few places asked about: whoever looks for a cave asks about the same zones again. */
+  readTerrain(zone: number, level: number): Promise<ZoneTerrain> {
+    const key = `${zone}:${level}`;
+    const terrain = this.#read.get(key) ?? this.terrain(zone, level);
+    this.#read.delete(key);
+    this.#read.set(key, terrain);
+    if (this.#read.size > READ_CACHE) this.#read.delete(this.#read.keys().next().value!);
+    terrain.catch(() => this.#read.delete(key));
+    return terrain;
   }
   zoneAt = (pos: Vec): number => zoneIdAt(pos.x, pos.y);
   spawn(what: Spawn, lot: string, data?: object): Ent | undefined {

@@ -1,4 +1,4 @@
-import { type ClientMessage, type ClientMessageName, MAX_CLIENT_FRAME, PROTOCOL_VERSION, ProtocolError, type ServerMessageName, type ServerMessages, clientProtocol, serverProtocol, zoneIdAt } from '@bml/shared';
+import { type ClientMessage, type Role, type ServerMessageName, type ServerMessages, type ClientMessageName, MAX_CLIENT_FRAME, PROTOCOL_VERSION, ProtocolError, clientProtocol, serverProtocol, zoneIdAt } from '@bml/shared';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -23,7 +23,7 @@ class Sock implements Session {
   readonly id: number;
   readonly ip: string;
   account: number | undefined;
-  admin = false;
+  role: Role = 'player';
   player: number | undefined;
   /** Process that simulates the player; undefined while he is entering. */
   host: string | undefined;
@@ -58,9 +58,9 @@ class Sock implements Session {
   send<K extends ServerMessageName>(name: K, data: ServerMessages[K]): void {
     this.write(serverProtocol.encode(name, data));
   }
-  login({ account, admin }: { account: number; admin: boolean }): void {
+  login({ account, role }: { account: number; role: Role }): void {
     this.account = account;
-    this.admin = admin;
+    this.role = role;
     this.#core.bus.broadcast('session.replace', { account, by: this.id });
   }
   enter(player: number): Promise<void> {

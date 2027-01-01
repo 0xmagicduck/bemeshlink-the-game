@@ -1,10 +1,11 @@
 import { content } from '@bml/content';
-import type { ServerMessages, Spoken } from '@bml/shared';
+import { type Heard, type ServerMessages, type Spoken } from '@bml/shared';
 import { computed, effect, signal } from '@preact/signals';
 import type { ClientFeature } from '../../core/api.ts';
 import { Button, Crease, Field } from '../../core/kit.tsx';
 import { clockText } from '../../core/time.ts';
 import { Dial, type Peak, alive, mhz } from './dial.tsx';
+import { heard } from './heard.ts';
 import './style.css';
 import * as i18n from './texts.ts';
 
@@ -48,7 +49,8 @@ export const feature: ClientFeature = {
       if (ctx.ui.opened.value === 'radio') unread.value = 0;
     });
 
-    const Said = ({ text }: { text: Spoken }) => (
+    const read = (l: Line): Heard => heard(l.text, ctx.text, l.id, l.signal?.snr ?? Infinity);
+    const Said = ({ text }: { text: Heard }) => (
       <p>
         {text.map((part, i) => (
           // A lost word keeps its place: one sees how much is missing.
@@ -83,14 +85,15 @@ export const feature: ClientFeature = {
           <ol class="radio-log" aria-live="polite">
             {lines.value.length === 0 && <li class="radio-quiet">{t('radio.quiet')}</li>}
             {lines.value.map((l) => {
-              const lost = l.text.reduce((n, p) => n + (p.t === 'lost' ? p.words : 0), 0);
+              const text = read(l);
+              const lost = text.reduce((n, p) => n + (p.t === 'lost' ? p.words : 0), 0);
               return (
                 <li key={l.id}>
                   <header>
                     <b>{l.from ?? t('radio.you')}</b>
                     <Time at={l.at} />
                   </header>
-                  <Said text={l.text} />
+                  <Said text={text} />
                   {l.signal ? <small>{lost ? t(lost === 1 ? 'radio.weakOne' : 'radio.weak', { n: lost }) : t(l.signal.snr > 20 ? 'radio.clear' : 'radio.fair')}</small> : <Way hops={l.hops} />}
                 </li>
               );
@@ -142,7 +145,7 @@ export const feature: ClientFeature = {
       latest.value ? (
         <button type="button" class="radio-heard" onClick={() => ctx.ui.open('radio')}>
           <b>{latest.value.from}</b>
-          <Said text={latest.value.text} />
+          <Said text={read(latest.value)} />
         </button>
       ) : null;
     ctx.ui.hud('topLeft', { order: 50, component: Heard });

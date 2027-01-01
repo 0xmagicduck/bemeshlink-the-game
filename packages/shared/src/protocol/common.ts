@@ -1,5 +1,5 @@
 import { CHUNK_TILES } from '../coords.ts';
-import { type Codec, type Infer, array, f32, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
+import { type Infer, type Codec, array, bool, f32, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 /** Bump on any change of a message, a component or the order of a table: old clients are asked to reload. */
 export const PROTOCOL_VERSION = 2;
@@ -26,12 +26,18 @@ export const itemStack = struct({
   wear: optional(u16),
   /** Ammunition loaded, or charge in tenths of Wh. */
   load: optional(u16),
+  /** Index in the palette of lot F, which lives in `rules/f-art`. */
   tint: optional(u8),
   ref: optional(id),
 });
 export type ItemStack = Infer<typeof itemStack>;
 
-export const CONTAINER_KINDS = ['bag', 'hotbar', 'gear', 'chest', 'corpse', 'station', 'vehicle', 'clan', 'treasury', 'stall', 'takings', 'escrow'] as const;
+/**
+ * `treasury` (of a clan) and `escrow` (of a contract) are kept by their service and reached at one place only: the treasury
+ * structure, the stall of the contract. `tax`: what sales leave to the clan of the territory, in the stall until a member
+ * comes for it.
+ */
+export const CONTAINER_KINDS = ['bag', 'hotbar', 'gear', 'chest', 'corpse', 'station', 'vehicle', 'clan', 'treasury', 'stall', 'takings', 'escrow', 'tax'] as const;
 export const slot = u8;
 export const container = struct({ id, kind: oneOf(CONTAINER_KINDS), slots: array(optional(itemStack), 128) });
 /** Slots of the `gear` container, in order. The first five are the armour slots. */
@@ -41,6 +47,9 @@ export type GearSlot = (typeof GEAR_SLOTS)[number];
 /** So many of an item, whatever their state: prices, orders, needs. Money is the item `charged-cell`; there is no balance. */
 export const goods = struct({ item: def, qty: u16 });
 export type Goods = Infer<typeof goods>;
+
+export const ROLES = ['player', 'moderator', 'admin'] as const;
+export type Role = (typeof ROLES)[number];
 
 /** Character options, all indexes into tables of lot F. */
 export const look = struct({ body: u8, skin: u8, hair: u8, hairTint: u8, top: u8, bottom: u8 });
@@ -54,9 +63,15 @@ export const textParam = struct({
     item: { v: def },
     recipe: { v: def },
     structure: { v: def },
+    /** Mob or boss. */
     mob: { v: def },
     skill: { v: def },
     event: { v: def },
+    animal: { v: def },
+    vehicle: { v: def },
+    character: { v: def },
+    faction: { v: def },
+    fragment: { v: def },
     /** Another i18n key, itself without parameters. */
     key: { v: str(64) },
     time: { v: time },
@@ -106,14 +121,28 @@ export const HOP_RESULTS = ['sent', 'relayed', 'delivered', 'failed'] as const;
 export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'rock', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute'] as const;
 export type HopFailure = (typeof HOP_FAILURES)[number];
 
-/** What is left of a voice: the words that went through, and how many are missing. The lost ones never leave the server. */
-export const spoken = array(union({ said: { v: str(160) }, lost: { words: u8 } }), 64);
+/**
+ * What is left of a voice: the words that went through, and how many are missing. The lost ones never leave the server.
+ * `line`: a character speaks, in the language of who listens. The server says `whole` for a packet, which arrives or does not.
+ * For a voice, the client makes the gaps itself, with `hearVoice` and the signal of the message: the text is in its dictionary
+ * anyway.
+ */
+export const spoken = array(union({ said: { v: str(160) }, lost: { words: u8 }, line: { text: i18nText, whole: bool } }), 64);
 export type Spoken = Infer<typeof spoken>;
+/** The same once the lines of characters are translated. */
+export type Heard = Exclude<Spoken[number], { t: 'line' }>[];
 
 /** All a contact card may say about where someone was. Upper bounds: 1, 10, 50, 300, 3000 km. */
 export const DISTANCE_BANDS = ['near', 'local', 'regional', 'national', 'continental', 'world'] as const;
 /** Given to both after their first two-way contact. Never a position, never a player id. */
 export const contactCard = struct({ id, callsign: name, at: time, distance: oneOf(DISTANCE_BANDS), band: oneOf(RADIO_BANDS), signal, /** Item or structure he was using, for the drawing */ equipment: def });
+
+/**
+ * Somebody an intent is about: in view, by his entity; otherwise by the callsign heard on the air. The server resolves
+ * the callsign among those this player has received (radio method `person`) and never answers with an id or a position.
+ */
+export const person = union({ near: { player: id }, radio: { callsign: name } });
+export type Person = Infer<typeof person>;
 
 /** Where an offer or a contract takes place: a town or the territory of a clan, never a position. */
 export const place = union({ city: { city: id, name: str(48) }, territory: { clan: id, name } });
@@ -125,6 +154,7 @@ export const LINK_KINDS = ['air', 'cable'] as const;
 export const ROOF_SIGNS = ['dust', 'creak', 'cracks'] as const;
 export const DRILL_STATES = ['running', 'off', 'noPower', 'full', 'worn', 'exhausted'] as const;
 
+export const WAR_GOALS = ['raids', 'territory', 'tribute'] as const;
 export const clanBadge = struct({ id, tag: str(5), color: u32 });
 
 export const STALL_ACCESS = ['everyone', 'allies', 'clan'] as const;
@@ -134,7 +164,7 @@ export const structureAccess = oneOf(['owner', 'clan', 'allies', 'everyone']);
 export const paint = struct({ tint: u8, pattern: u8 });
 /** What a frame, a shelf or a stand shows. A contact card is copied by its owner: it holds no position. */
 export const display = union({ text: { v: str(140) }, card: { card: contactCard }, trophy: { boss: def }, sheet: { cell: zoneCell }, fragment: { fragment: def } });
-/** Who receives a right on a home. */
+/** Who receives a right on a home. A player: in voice range, or already in the list. */
 export const grantee = union({ player: { id }, clan: { id }, allies: {}, everyone: {} });
 
 /** What an animal wears, drawn on it. */

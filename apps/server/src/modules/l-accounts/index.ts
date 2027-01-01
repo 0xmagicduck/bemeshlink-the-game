@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import type { Role } from '@bml/shared';
 import type { ServerModule, Session } from '../../core/api.ts';
 import { transaction } from '../../core/db.ts';
 import { ZONE_TILES, zoneIdAt, zoneOrigin } from '@bml/shared';
@@ -14,11 +15,10 @@ export const module: ServerModule = {
     const tokens = new WeakMap<Session, Buffer>();
     /** Refused as suspended: playing on as a new guest would be one click away. */
     const suspended = new WeakSet<Session>();
-    async function open(session: Session, account: { id: number; name: string; guest: boolean; role: string }, token?: string): Promise<void> {
-      const admin = account.role === 'admin';
-      session.login({ account: account.id, admin });
+    async function open(session: Session, account: { id: number; name: string; guest: boolean; role: Role }, token?: string): Promise<void> {
+      session.login({ account: account.id, role: account.role });
       const { rows } = await ctx.db.query<{ id: number }>('SELECT id FROM players WHERE account_id = $1', [account.id]);
-      session.send('session.ok', { account: account.id, name: account.name, guest: account.guest, admin, spawned: !!rows[0], ...(token && { token }) });
+      session.send('session.ok', { account: account.id, name: account.name, guest: account.guest, role: account.role, spawned: !!rows[0], ...(token && { token }) });
       if (rows[0]) await session.enter(rows[0].id);
     }
 
@@ -44,7 +44,7 @@ export const module: ServerModule = {
 
     ctx.session('session.resume', async (session, { token }) => {
       if (session.account !== undefined) return session.refuse('error.alreadyLoggedIn');
-      const { rows } = await ctx.db.query<{ id: number; name: string; guest: boolean; role: string; banned: boolean | null }>(
+      const { rows } = await ctx.db.query<{ id: number; name: string; guest: boolean; role: Role; banned: boolean | null }>(
         `UPDATE accounts a SET last_seen_at = now() FROM sessions s
          WHERE s.token_hash = $1 AND s.expires_at > now() AND a.id = s.account_id
          RETURNING a.id, a.name, a.password_hash IS NULL AS guest, a.role, a.banned_until > now() AS banned`,

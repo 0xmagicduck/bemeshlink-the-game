@@ -54,7 +54,7 @@ test('a suspended guest who presses Play keeps the key of his character', async 
       asked.push(m.name);
       if (m.name === 'hello') ws.send(Buffer.from(serverProtocol.encode('hello', { version: PROTOCOL_VERSION, test: false })));
       if (m.name === 'session.resume') ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
-      if (m.name === 'session.guest') ws.send(Buffer.from(serverProtocol.encode('session.ok', { account: 1, name: 'x', guest: true, admin: false, spawned: false, token: 'another' })));
+      if (m.name === 'session.guest') ws.send(Buffer.from(serverProtocol.encode('session.ok', { account: 1, name: 'x', guest: true, role: 'player', spawned: false, token: 'another' })));
     }),
   );
   await page.goto('/');

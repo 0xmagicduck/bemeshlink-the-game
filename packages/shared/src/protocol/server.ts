@@ -8,6 +8,8 @@ const contract = struct({
   terms: c.contractTerms,
   pay: array(c.goods, 4),
   deposit: array(c.goods, 4),
+  /** Where the stall that holds pay and deposit stands. */
+  at: c.place,
   by: c.name,
   signedBy: optional(c.name),
   state: oneOf(c.CONTRACT_STATES),
@@ -46,7 +48,7 @@ export const SERVER_MESSAGES = {
   /** `code`: an i18n key under `error.`. Sent before the server closes the socket, or in answer to a gateway message. */
   error: struct({ code: str(64), reload: bool }),
   pong: struct({ t: varint }),
-  'session.ok': struct({ account: c.id, name: c.name, guest: bool, admin: bool, /** Only when it was just created */ token: optional(str(64)), /** False: the location screen comes next */ spawned: bool }),
+  'session.ok': struct({ account: c.id, name: c.name, guest: bool, role: oneOf(c.ROLES), /** Only when it was just created */ token: optional(str(64)), /** False: the location screen comes next */ spawned: bool }),
   /** Shown once: it replaces the password when it is lost. */
   'session.recovery': struct({ code: str(64) }),
   'session.ended': struct({ reason: oneOf(['logout', 'replaced', 'kicked', 'banned', 'deleted', 'shutdown']) }),
@@ -98,7 +100,7 @@ export const SERVER_MESSAGES = {
   /** Active protections, for the HUD. */
   protection: struct({ beginnerUntil: c.time, invulnerableUntil: c.time, combatUntil: c.time }),
 
-  'shop.open': struct({ npc: c.id, merchant: c.def, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods }), 64) }),
+  'shop.open': struct({ npc: c.id, merchant: c.def, /** Changes with the prices and the stock */ revision: u16, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods }), 64) }),
   'trade.asked': struct({ player: c.id, name: c.name }),
   'trade.state': struct({ player: c.id, name: c.name, revision: u16, mine: array(c.itemStack, 16), theirs: array(c.itemStack, 16), myLock: bool, theirLock: bool }),
   'trade.end': struct({ done: bool, text: optional(c.i18nText) }),
@@ -154,7 +156,10 @@ export const SERVER_MESSAGES = {
         roles: array(permissionRole, 16),
         /** No presence and no position: knowing where a member is takes a radio. */
         members: array(struct({ id: c.id, name: c.name, role: c.id, /** Weight in a payout */ share: u8 }), 256),
+        /** Only for who stands at it: empty elsewhere. */
         treasury: array(c.itemStack, 128),
+        /** Waiting for the reader there, see `clan.collect`. */
+        owed: array(c.itemStack, 32),
         /** Percent of the sales in the territory. */
         tax: u8,
         territory: array(c.zoneCell, 256),
@@ -170,7 +175,7 @@ export const SERVER_MESSAGES = {
     relations: array(struct({ clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact']), until: optional(c.time) }), 64),
     proposals: array(struct({ id: c.id, clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact', 'peace']), mine: bool }), 64),
     wars: array(
-      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(['raids', 'territory', 'tribute']), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16 }),
+      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(c.WAR_GOALS), tribute: optional(array(c.goods, 4)), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16 }),
       16,
     ),
   }),
@@ -242,7 +247,8 @@ export const SERVER_MESSAGES = {
   'mine.collapse': struct({ pos: spot, radius: u8 }),
   'mine.drill': struct({ entity: c.id, state: oneOf(c.DRILL_STATES), ore: optional(c.def), startedAt: c.time, /** When the next ore is out */ nextAt: optional(c.time), stored: u16, capacity: u16, wear: u8 }),
   'lift.state': struct({ entity: c.id, level: i8, to: optional(i8), arrivesAt: c.time }),
-  'block.list': struct({ players: array(struct({ id: c.id, name: c.name }), 256) }),
+  /** Each one as the player named him: blocking a voice does not tell who it is. */
+  'block.list': struct({ list: array(struct({ who: c.person, name: c.name }), 256) }),
   'admin.result': struct({ ok: bool, lines: array(str(400), 64) }),
   'guide.state': struct({ done: array(str(32), 64) }),
 };

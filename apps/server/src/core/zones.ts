@@ -124,6 +124,7 @@ export class Zones {
         this.#core.terrain(id, 0),
         this.#stored([id]),
         db.query<{ tile: number; ground: number | null; object: number | null }>('SELECT tile, ground, object FROM tile_changes WHERE zone_id = $1', [id]),
+        ...this.#core.hooks.zonePreload.map((read) => read(id)),
       ]);
       // The state was dropped in the meantime, and the lease given back.
       if (this.#held !== held || this.#core.stopping) throw new Error('dropped while loading');

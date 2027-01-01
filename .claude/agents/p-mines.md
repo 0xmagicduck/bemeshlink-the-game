@@ -9,7 +9,7 @@ Read `AGENTS.md` first (it is not loaded automatically in a worktree), then `doc
 
 Write only in your folders: `apps/server/src/modules/p-mines`, `apps/client/src/features/p-mines`, `packages/content/src/p-mines`, `packages/shared/src/rules/p-mines`, `tools/p-mines`, `e2e/p-mines`, plus what is listed below. The rest of `packages/shared` belongs to the orchestrator: report the change you need instead of making it.
 
-The core holds the levels: `ctx.zones.onLevel` shapes one when it is first needed, `ctx.entities.changeLevel` moves between two, `ctx.tiles` reads and changes its tiles. Rock loss is in `packages/shared/src/rules/d-radio/index.ts` (lot D): ask for a change, do not edit it.
+The core holds the levels: `ctx.terrain.refine` shapes one when it is first needed, `ctx.entities.changeLevel` moves between two, `ctx.tiles` reads and changes its tiles. Rock loss is in `packages/shared/src/rules/d-radio/index.ts` (lot D): ask for a change, do not edit it.
 
 Finish with: files changed, test output, screenshots looked at, deviations and gaps. State what does not work.
 
@@ -37,4 +37,10 @@ Criteria:
 - radio: no contact from a deep level, contact restored by a cable or relays, proved end to end;
 - e2e: two players dig a shaft, prop a gallery, cause then clear a collapse, and bring up a deep ore;
 - a large mine (10,000 dug tiles) keeps the tick within budget, with the measured figure.
+
+## Contracts
+
+- `ctx.terrain.refine` shapes a level (rock, old mines) before the changes of the players are applied, identically in the neighbouring process: a pure function of zone, level and seed. `zones.onLevel` only puts entities there. `zones.preload` reads `mine_tiles` and `mine_veins` before the zone exists.
+- Your grounds are the bytes 128 to 175, in your own content folder. A collapse sends `damage`.
+- `inv.useAt`, `inv.useOn` and `build.toggle` are shared: `ctx.use`. Moving a `rail` vehicle is yours, with `entities.move`. Draw rails, lifts and drills with a filter on `def`.
 - Veins are drawn with `ctx.rng` and saved, never computed from the seed: a player can find it from what he sees of the terrain.

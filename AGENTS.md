@@ -27,8 +27,9 @@ Lots: `a-world`, `b-zones`, `c-render`, `d-radio`, `e-content`, `f-art`, `g-surv
 
 - **Server**: `apps/server/src/modules/<lot>/index.ts` exports `module: ServerModule`. Everything a module can do is in `apps/server/src/core/api.ts`.
 - **Client**: `apps/client/src/features/<lot>/index.ts(x)` exports `feature: ClientFeature`. Everything is in `apps/client/src/core/api.ts`. Buttons that act on a nearby tile come from `tileActions`; a reading that an object must give (clock, compass, receiver) declares `needs`. Sounds: only emit cues (`ctx.sound.cue('step.grass', { at })`); lot M makes them heard.
-- **Content**: `packages/content/src/<lot>/index.ts` exports its definitions. Ids come from `lotIds('<lot>')(n)`, 3072 per lot, and never change once on `main`. Grounds and biomes are bytes (0 to 255) common to all lots: lot A numbers them.
+- **Content**: `packages/content/src/<lot>/index.ts` exports its definitions. Ids come from `lotIds('<lot>')(n)`, 3072 per lot, and never change once on `main`. An id is used once whatever the collection (a message may say "item or structure"). Grounds and biomes are bytes: each lot that adds some has its range in `BYTE_RANGES` (`packages/content/src/ids.ts`). Biome and skill keys are fixed in `packages/shared/src/content.ts`.
 - **Names between modules** (events, effects, service methods, replicas, mail, bus messages): add yours by merging from your own folder, `declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }`. Same for `Guards` in `core/api.ts`. `emit` announces, `guard`/`allowed` may refuse, `answer`/`ask` returns a value from another module.
+- **One owner per thing**: `registry.ts` and `protocol/client.ts` name, beside each event, effect, question and intent, the only lot that emits or handles it. `inv.use`, `inv.useAt`, `inv.useOn` and `build.toggle` are shared: `ctx.use`, and answer true only when the use is yours. On the client, `scene.draw` is shared by kind: give `when`.
 - **Tables**: the first migration already holds those planned for every lot; add columns or tables in `apps/server/src/modules/<lot>/migrations`.
 - Code marked `provisional` belongs to the lot of its folder, which replaces it.
 
@@ -68,7 +69,7 @@ Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, 
 
 1. **The server decides.** The client sends intentions, never results. Check range, cooldown, ownership and inventory on the server for every intent.
 2. **Never leak a position.** No raw GPS position leaves the browser: not in a request, a log or the database. No client receives the position of a player or base outside its area of interest. The only exceptions on the map: repeaters whose advert the player received or that relayed their message (zoom 14 cell), clan territories, approximate direction finding.
-3. **Items are conserved.** Move items only through the inventory functions of the core. Everything dirty in a process is flushed in one transaction from one synchronous copy; never write an inventory on its own.
+3. **Items are conserved, and never teleport.** Treasury, escrow and takings are reached at one place: no intent moves goods between two places. Move items only through the inventory functions of the core. Everything dirty in a process is flushed in one transaction from one synchronous copy; never write an inventory on its own.
 4. **Determinism.** World generation and relief use integer hashes and `+ - * /`, `Math.sqrt`, `Math.floor`. `Math.sin`, `Math.exp`, `Math.pow` and friends may differ between engines: never use them to generate terrain. Same for `Math.random` and `Date.now`: use the seeded generator and `ctx.clock`.
 5. **Everything about time goes through the clock**, so that test mode can accelerate it. Test mode must refuse to start when `NODE_ENV=production`.
 6. Validate everything that enters: the codec enforces bounds, the handler enforces the rules. Parameterised SQL only. Render player text with `textContent`, never as HTML.
@@ -84,6 +85,7 @@ Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, 
 - The world wraps in X at the antimeridian and stops in Y at the poles: use the helpers in `shared/coords`.
 - A neighbour entity may be a ghost owned by another process: read it, never write it. Effects on a ghost go through the bus.
 - The zone owner and the process that holds the player's socket are often different.
+- A player who changes process emits `player.departed` then `player.arrived`, never `player.entered`: reload there what you keep in memory about him.
 - The radio network lives in one global service, not in zones: it must work where there is no player.
 - PostgreSQL returns `bigint` as a string.
 - Headless Chromium renders with a software GPU: never assert a frame rate in CI.

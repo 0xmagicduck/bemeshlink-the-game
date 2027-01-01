@@ -19,3 +19,7 @@ Own: `apps/server/src/core`, `tools/b-zones` (load bots).
 - Players see and hit each other across a process border.
 - 500 bots of which 100 in one zone: tick p95 under 50 ms, measured by a command.
 - Lease loss fences writes. A zone reloads and catches up from its timestamps.
+
+## Contracts
+
+- `ctx.use` shares an intent between lots, `terrain.refine` shapes a level in every process that needs it, `zones.preload` reads tables before a zone exists, `player.departed` and `player.arrived` frame a handoff. `contracts.int.test.ts` keeps them true.

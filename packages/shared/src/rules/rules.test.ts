@@ -102,6 +102,29 @@ test('power: a battery empties on time and one long step equals many short ones'
   expect(s.advancePower({ chargeWh: 2, capacityWh: 50, at: 0 }, solar, s.DAY_MS, at.x, at.y).chargeWh).toBeCloseTo(bit.chargeWh, 6);
 });
 
+test('power: a generator stops when its tank is empty, and the loads with it once the battery is', () => {
+  const load = { drawW: 10, supplyW: 0, fuel: [{ w: 30, until: 7_200_000 }], solarW: 0, windW: 0 };
+  const start = { chargeWh: 0, capacityWh: 20, at: 0 };
+  expect(s.advancePower(start, load, 7_200_000, at.x, at.y)).toMatchObject({ chargeWh: 20, supplied: true });
+  // A month later: two hours of fuel, then two hours of battery.
+  const month = 30 * 24 * 3_600_000;
+  const late = s.advancePower(start, load, month, at.x, at.y);
+  expect(late).toMatchObject({ chargeWh: 0, supplied: false });
+  expect(late.on * month).toBeCloseTo(4 * 3_600_000, 0);
+});
+
+test('power: each tank ends on its own, and the water wheel goes on', () => {
+  const HOUR = 3_600_000;
+  const load = { drawW: 15, supplyW: 20, fuel: [{ w: 30, until: 2 * HOUR }], solarW: 0, windW: 0 };
+  const start = { chargeWh: 0, capacityWh: 20, at: 0 };
+  expect(s.advancePower(start, load, 10 * HOUR, at.x, at.y)).toMatchObject({ chargeWh: 20, supplied: true, on: 1 });
+  // Without the wheel, two tanks: 3 h together, then the small one alone is not enough, then nothing.
+  const two = { drawW: 15, supplyW: 0, fuel: [{ w: 10, until: 5 * HOUR }, { w: 10, until: 3 * HOUR }], solarW: 0, windW: 0 };
+  expect(s.advancePower(start, two, 3 * HOUR, at.x, at.y).chargeWh).toBeCloseTo(15, 6);
+  expect(s.advancePower(start, two, 5 * HOUR, at.x, at.y).chargeWh).toBeCloseTo(5, 6);
+  expect(s.advancePower(start, two, 10 * HOUR, at.x, at.y).on).toBeCloseTo((5 + 1 / 3) / 10, 6);
+});
+
 test('permissions: nobody manages an equal nor grants what he lacks', () => {
   const officer = { permissions: s.CLAN_PERMISSION.roles | s.CLAN_PERMISSION.kick, rank: 1 };
   expect(s.canManage(officer, { permissions: 0, rank: 1 }, 'kick')).toBe(false);
@@ -131,6 +154,13 @@ test('link budget: weakens with distance, height helps', () => {
   expect(link(100, 2).ok).toBe(true);
   expect(link(300_000, 2).ok).toBe(false);
   expect(link(20_000, 60).rssi).toBeGreaterThanOrEqual(link(20_000, 2).rssi);
+});
+
+test('a region is a block of zones, and the last one is at the other corner of the map', () => {
+  const zone = (x: number, y: number): number => s.regionOf(s.zoneIdAt(x * s.ZONE_TILES, y * s.ZONE_TILES));
+  expect(zone(15, 15)).toBe(zone(0, 0));
+  expect(new Set([zone(0, 0), zone(16, 0), zone(0, 16), zone(16, 16)]).size).toBe(4);
+  expect(zone(s.WORLD_ZONES - 1, s.WORLD_ZONES - 1)).toBe((s.WORLD_ZONES / s.REGION_ZONES) ** 2 - 1);
 });
 
 test('a footprint turns with its rotation', () => {

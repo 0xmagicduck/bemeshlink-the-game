@@ -56,7 +56,7 @@ test('mail waits until the service has loaded, then counts once', async () => {
   const ctx = createContext(core, 'i-clans');
   let treasury: number | undefined;
   ctx.onMail('treasury', (_to, { stacks }) => void (treasury! += stacks[0]!.qty));
-  ctx.mail({ service: 'clans' }, 'treasury', { clan: 1, how: 'deposit', stacks: [{ item: stone, qty: 99 }] });
+  ctx.mail({ service: 'clans' }, 'treasury', { clan: 1, player: 1, stacks: [{ item: stone, qty: 99 }] });
   await core.persistence.flush();
   core.services.define('clans', { methods: {}, stop: () => void (treasury = undefined), start: () => pause(1200).then(() => void (treasury = 0)) });
   const c = await join(one, 0, off(-20));
