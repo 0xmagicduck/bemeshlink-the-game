@@ -267,13 +267,17 @@ test('a room opens with its password, says so when it is empty, and a cable show
   await ada.page.getByRole('button', { name: 'Changer l’accès' }).click();
   await expect(ada.page.getByText('La salle a un nouvel accès.')).toBeVisible();
   await show(ada, 'Messages');
-  await ada.page.getByRole('button', { name: 'Qui m’entend ?' }).click();
-  await ada.page.getByRole('button', { name: 'M’annoncer au loin' }).click();
+  await expect(ada.page.getByRole('button', { name: 'M’annoncer au loin' })).toBeVisible();
   // On a phone the sheet takes nearly all the height: what is announced must not cover its controls.
-  await show(ada, 'Poste');
+  // In one go: a toast lasts five seconds, less than three clicks and a picture on a slow machine.
+  const toasts = await ada.page.evaluate(async () => {
+    for (const name of ['Qui m’entend ?', 'M’annoncer au loin', 'Poste']) [...document.querySelectorAll('button')].find((b) => b.textContent === name)!.click();
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return { many: document.querySelectorAll('.toast').length > 1, bottom: document.querySelector('.toasts')!.getBoundingClientRect().bottom, sheet: document.querySelector('.sheet')!.getBoundingClientRect().top };
+  });
   await picture(ada, info, '390-toasts');
-  expect(await ada.page.locator('.toast').count()).toBeGreaterThan(1);
-  expect(await overlap(ada, '.toasts', '.sheet')).toBe(false);
+  expect(toasts.many).toBe(true);
+  expect(toasts.bottom).toBeLessThanOrEqual(toasts.sheet);
 
   await open(bob);
   await pick(bob, 'Compagnon de maillage');
