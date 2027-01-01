@@ -15,8 +15,8 @@
 .belt-row { margin: 0 -0.5rem; }
 .belt-row h3 { padding-inline-start: 0.5rem; }
 .belt-row .slots-grid { gap: 2px; grid-template-columns: repeat(8, 1fr); }
-.choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.choices > * { flex: 1 1 6rem; }
+.held-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.held-choices > * { flex: 1 1 5.5rem; padding-inline: 0.5rem; }
 .quiet { color: var(--muted); }
 .short { color: var(--hurt); }
 
@@ -64,7 +64,7 @@
 .vital-low u { background: var(--hurt); }
 .vital span { font-size: 0.8125rem; }
 .ill { color: var(--hurt); font-weight: 700; font-size: 0.875rem; }
-.lost, .said { text-shadow: var(--relief); max-width: 15rem; }
+.lost-bag, .said { text-shadow: var(--relief); max-width: 15rem; }
 .said { max-width: min(24rem, 80vw); text-align: center; }
 .body-vitals { display: grid; gap: 0.75rem; }
 .warmth { display: grid; gap: 0.375rem; }

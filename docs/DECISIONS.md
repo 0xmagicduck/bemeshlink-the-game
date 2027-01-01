@@ -261,4 +261,8 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un véhicule sans carburant roule au pas** (0,15 de sa vitesse) : bloqué loin de tout, on perdrait tout pour un oubli.
 - **Qui travaille se tourne vers ce qu'il fait, l'outil en main**, même si l'outil reste dans le sac : les voisins le lisent, sans une ligne de texte.
 - **Une charrette se construit sans métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge.
+- **Ce qui manque à une fabrication mène à sa propre recette** : on touche la ligne « À la main », la fiche de la pièce s'ouvre. Le poste à galène demande quatre pièces, chacune avec les siennes.
+- **Un bon cuisinier se nourrit mieux du même repas** : le bonus va à celui qui mange, un plat ne retient pas qui l'a fait. Bâtir est immédiat, la vitesse du savoir-faire Construction ne sert donc à rien.
+- **Tourner la manivelle fatigue** comme tout travail. On la lâche en s'éloignant, ou à bout de forces.
+- **Un lit démonté ou brûlé ne réveille plus personne** ; une borne tout juste plantée, si.
 - **Sans le lot H, rien ne tue pour de bon** hors le corps lui-même ; une commande de test (`survival.test`) couche le joueur.

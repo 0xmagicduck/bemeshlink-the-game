@@ -149,7 +149,7 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
     const [at, me] = [lost.value, m.here()];
     if (!at || !me || flag(FLAG.dead)) return null;
     const far = distance(me, at);
-    return far < 4 ? null : <p class="lost">{t('death.lost', { n: far < 20 ? Math.round(far) : Math.round(far / 10) * 10, way: m.way(me, at) })}</p>;
+    return far < 4 ? null : <p class="lost-bag">{t('death.lost', { n: far < 20 ? Math.round(far) : Math.round(far / 10) * 10, way: m.way(me, at) })}</p>;
   };
   ctx.ui.hud('topLeft', { order: 20, component: LostBag });
 

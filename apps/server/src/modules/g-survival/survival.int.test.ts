@@ -355,7 +355,7 @@ test('two bases that hear each other are one walk apart; a third, silent one is 
   expect(death.bases.map((b) => b.id).toSorted()).toEqual(posts.toSorted());
 });
 
-test('a good cook is fed better by the same meal; a bed that is gone wakes nobody up', async () => {
+test('a good cook is fed better by the same meal; a bed that is gone wakes nobody up, a post just planted does', async () => {
   const c = await person({ x: corner(5).x, y: corner(5).y + 60 }, { hay: 20, stick: 20, cord: 20, plank: 20, rag: 20, wood: 20 });
   const eat = async (): Promise<number> => {
     await c.command('survival.test', 'vital', 'hunger', 10);
@@ -377,6 +377,9 @@ test('a good cook is fed better by the same meal; a bed that is gone wakes nobod
   c.send('build.remove', { entity: id });
   await c.until('gone', () => !c.entities.has(id));
   await ctx.flush();
+  c.send('claim.acknowledge', {});
+  await give(c, Object.fromEntries(content.structures.need('claim-post').cost.map((x) => [x.item, x.qty])));
+  const post = await place(c, 'claim-post', 1);
   await c.command('survival.test', 'die', 'cold');
-  expect((await c.next('death')).bases).toEqual([]);
+  expect((await c.next('death')).bases.map((b) => b.id)).toEqual([post]);
 });

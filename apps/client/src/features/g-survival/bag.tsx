@@ -76,7 +76,7 @@ export function bag(ctx: ClientContext, m: Model, { Title }: Catalogue, build: B
       <Crease class="detail detail-held">
         <Title sprite={m.picture(now.stack)} name={ctx.name(def)} text={def.desc?.[ctx.lang.value]} note={percent(now.stack)} />
         {own && (
-          <div class="choices">
+          <div class="held-choices">
             {first && <Button tone="primary" onClick={done(first.run)}>{t(first.label)}</Button>}
             {now.stack.qty > 1 && free >= 0 && <Button onClick={done(() => ctx.send('inv.move', { from: spot, to: { container: now.container, slot: free }, qty: Math.floor(now.stack.qty / 2) }))}>{t('bag.split')}</Button>}
             <Button onClick={done(() => ctx.send('inv.drop', { ...spot, qty: now.stack.qty }))}>{t('bag.drop')}</Button>

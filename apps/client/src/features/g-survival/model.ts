@@ -77,7 +77,7 @@ export function model(ctx: ClientContext) {
       for (const s of content.structures.list) for (const key of inside(s.crop?.loot)) at(key).grown = true;
     }
     const recipe = recipeOf(item);
-    if (recipe) return t('where.craft', { place: recipe.station ? ctx.name(content.structures.get(recipe.station)) : t('craft.byHand') });
+    if (recipe) return recipe.station ? t('where.craft', { place: ctx.name(content.structures.get(recipe.station)) }) : t('where.hand');
     const from = sources.get(item);
     const few = (names: (string | undefined)[]): string => [...new Set(names)].slice(0, 3).join(', ').toLocaleLowerCase(ctx.lang.value);
     if (from?.objects.length) return t('where.gather', { names: few(from.objects.map((id) => ctx.name(content.objects.byId(id)))) });

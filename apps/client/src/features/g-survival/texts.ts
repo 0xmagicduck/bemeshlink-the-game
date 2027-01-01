@@ -36,6 +36,7 @@ export const fr: Dictionary = {
   'need.of': '{have} sur {n}',
   'where.gather': 'À chercher : {names}',
   'where.craft': 'Se fabrique ({place})',
+  'where.hand': 'À la main',
   'where.hunt': 'À la chasse : {names}',
   'where.grow': 'Se cultive',
 
@@ -361,6 +362,7 @@ export const en: Dictionary = {
   'need.of': '{have} of {n}',
   'where.gather': 'Look for: {names}',
   'where.craft': 'Crafted ({place})',
+  'where.hand': 'By hand',
   'where.hunt': 'Hunted: {names}',
   'where.grow': 'Grown in a field',
 
