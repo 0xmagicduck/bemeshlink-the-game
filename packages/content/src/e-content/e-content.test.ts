@@ -4,7 +4,7 @@ import { LOT_CONTENT, content } from '../index.ts';
 import { BUY_RATE, LABOUR, MAX_RESIST, REPAIR_KITS, SELL_RATE, absorbed, damageTaken, exposureDamage, feltCelsius, gatherSeconds, kitsToRepair, levelAt, merchantAsks, merchantPays, needsLost, weaponDps } from './balance.ts';
 import { BEHAVIORS, BIOME_MOBS, BOSSES } from './creatures.ts';
 import { ARMOR, MODULE_EFFECTS, SET_CLOTH } from './gear.ts';
-import { matterOf } from './index.ts';
+import { matterOf as gathered } from './index.ts';
 import { CONDITIONS } from './life.ts';
 import { climb, reachable } from './progression.ts';
 import { LORA_EIRP, RADIO_PARTS, RADIO_STEPS } from './radio.ts';
@@ -14,6 +14,8 @@ import { EVERYWHERE, FILLS, INDOORS, PLACED, SOURCES } from './sources.ts';
 const { items, recipes, structures, vehicles, loot, mobs, bosses, merchants, armorSets, skills, tiers } = content;
 const keys = (list: readonly { key: string }[]): string[] => list.map((d) => d.key);
 const all = reachable();
+/** Lots other than E write the value of their items by hand: it is their matter. */
+const matterOf = (key: string): number | undefined => gathered(key) ?? (LOT_CONTENT['e-content'].items!.some((i) => i.key === key) ? undefined : items.get(key)?.value);
 /** Objects that come with the map of lot A. Once its twelve landscapes are there, each of them has to exist. */
 const LOT_A = new Set(['fallen-branch', 'bush', 'tree', 'herbs', 'nettle', 'mushroom', 'reeds', 'driftwood', 'pine', 'birch', 'dead-tree', 'hedge', 'berry-bush', 'wild-wheat', 'heather', 'shells', 'dry-scrub', 'boulder', 'ore-clay', 'ore-copper', 'ore-tin', 'ore-iron', 'ore-galena', 'ore-flint', 'ore-silver', 'ore-coal', 'ore-quartz', 'car-wreck', 'rubble', 'scrap-heap', 'lamp-post', 'barrel']);
 /** Money: lot N says how it is made. Until then merchants pay with it. */
