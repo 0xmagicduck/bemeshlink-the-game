@@ -2,6 +2,8 @@ import { content } from '@bml/content';
 import { ANIMALS, CARRIERS, MOBS, THE_FIVE } from './creatures.ts';
 import { type Draw, Pic, draw } from './draw.ts';
 import { GEAR_ITEMS, clothes } from './gear.ts';
+import { GROUNDS } from './grounds.ts';
+import { ICONS } from './icons.ts';
 import { ITEMS } from './items.ts';
 import { people } from './people.ts';
 import { EFFECTS, OBJECTS, type Scenery, stand } from './scenery.ts';
@@ -24,6 +26,12 @@ export async function book(): Promise<Record<string, Pic>> {
   put('vehicles', CARRIERS);
   put('animals', ANIMALS);
   put('fx', EFFECTS);
+  for (const [key, { w, h, paint }] of Object.entries(GROUNDS)) {
+    const g = new Pic(w, h);
+    paint(g);
+    out[`grounds.${key}`] = g;
+  }
+  for (const [key, paint] of Object.entries(ICONS)) out[key] = draw(24, 24, paint);
   Object.assign(out, people());
   for (const [key, paint] of Object.entries({ ...ITEMS, ...GEAR_ITEMS, ...clothes(content.armorSets.list) })) out[`small.${key}`] = small(paint);
   return out;

@@ -15,7 +15,7 @@ export function joints(way: Way, pose: PoseName, slight: boolean): Joints {
   const bob = pose === 'a' || pose === 'b' ? -1 : pose === 'hit' ? 1 : 0;
   const step = pose === 'a' ? 1 : pose === 'b' ? -1 : 0;
   if (way === 'left' || way === 'right') {
-    const wide = slight ? 4 : 4.8;
+    const wide = slight ? 4.4 : 5.2;
     const hand: XY = pose === 'raise' ? [-4, -34] : pose === 'hit' ? [10, -21] : pose === 'sit' ? [7, -19] : [1 + step * 5, -14.5 + bob - Math.abs(step)];
     const other: XY = pose === 'hit' ? [5, -18] : pose === 'sit' ? [9, -19] : [2 - step * 5, -15 + bob - Math.abs(step)];
     return {
@@ -34,5 +34,5 @@ export function joints(way: Way, pose: PoseName, slight: boolean): Joints {
   };
 }
 /** Angle of what he holds, 0 upright: carried, lifted, and at the end of the blow. */
-export const HOLD: Record<'down' | 'up' | 'right', readonly [carry: number, raise: number, hit: number]> = { down: [-16, -28, 190], up: [16, 28, -14], right: [34, -38, 92] };
+export const HOLD: Record<'down' | 'up' | 'right', readonly [carry: number, raise: number, hit: number]> = { down: [-30, -28, 190], up: [26, 28, -14], right: [34, -38, 92] };
 export const phase = (pose: PoseName): 0 | 1 | 2 => (pose === 'raise' ? 1 : pose === 'hit' ? 2 : 0);

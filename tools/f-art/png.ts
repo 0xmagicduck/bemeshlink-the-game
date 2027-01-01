@@ -1,4 +1,4 @@
-import { constants, crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
 const chunk = (type: string, data: Uint8Array): Buffer => {
   const out = Buffer.alloc(12 + data.length);
@@ -8,10 +8,7 @@ const chunk = (type: string, data: Uint8Array): Buffer => {
   out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
   return out;
 };
-/**
- * One byte per pixel, an index of `palette`. Runs then Huffman, no search for matches: zlib does that search with other
- * instructions on other processors, and the same picture would not give the same bytes.
- */
+/** One byte per pixel, an index of `palette`. zlib may pack it otherwise on another processor: compare pixels (`pixels`), not files, across machines. */
 export function png(w: number, h: number, px: Uint8Array, palette: readonly (readonly [color: number, alpha: number])[]): Buffer {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(w);
@@ -24,7 +21,14 @@ export function png(w: number, h: number, px: Uint8Array, palette: readonly (rea
     chunk('IHDR', head),
     chunk('PLTE', Uint8Array.from(palette.flatMap(([c]) => [c >> 16, (c >> 8) & 255, c & 255]))),
     chunk('tRNS', Uint8Array.from(palette.map(([, a]) => a))),
-    chunk('IDAT', deflateSync(rows, { level: 9, strategy: constants.Z_RLE })),
+    chunk('IDAT', deflateSync(rows, { level: 9, memLevel: 9 })),
     chunk('IEND', new Uint8Array()),
   ]);
+}
+/** Back to the indexes, for a picture written by `png`. */
+export function pixels(file: Buffer): Uint8Array {
+  const data: Buffer[] = [];
+  for (let at = 8; at < file.length; at += 12 + file.readUInt32BE(at)) if (file.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(file.subarray(at + 8, at + 8 + file.readUInt32BE(at)));
+  const w = file.readUInt32BE(16);
+  return inflateSync(Buffer.concat(data)).filter((_, i) => i % (w + 1) > 0);
 }
