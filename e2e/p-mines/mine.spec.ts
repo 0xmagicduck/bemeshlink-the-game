@@ -114,6 +114,8 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   await picture(ada, '7-collapse');
   // And out again, with the same pick.
   await ada.page.waitForTimeout(1500);
+  await ada.command('tp', r.x + 0.5, r.y + 2.5, -2);
+  await ada.page.keyboard.press('ArrowRight', { delay: 300 });
   await picture(ada, '8-after');
   await act(ada, 'Déblayer');
   await expect(ada.page.locator('.main-action')).toHaveAttribute('aria-label', 'Arrêter');

@@ -4,6 +4,7 @@ import { type ServerMessages, type Vec, deltaX, hash } from '@bml/shared';
 import { flame } from '@bml/shared/rules/p-mines/index';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { ClientEntity } from '../../core/api.ts';
+import { rockShare } from './shore.ts';
 import type { Mine } from './state.ts';
 
 const ART = 32;
@@ -20,9 +21,7 @@ const isRail = (e: ClientEntity): boolean => e.kind === 'structure' && !!content
 export function draw(m: Mine): void {
   const { ctx, air, digging, echo, drills } = m;
   const { scene, state, sound } = ctx;
-  const floor = new Graphics();
   const marks = new Graphics();
-  scene.layer(100).addChild(floor);
   scene.layer(350).addChild(marks);
 
   // ---- Light ----------------------------------------------------------------------------------------------------------
@@ -106,37 +105,66 @@ export function draw(m: Mine): void {
   });
 
   // ---- Water ------------------------------------------------------------------------------------------------------------
-  let lake: { key: string; tiles: { x: number; y: number; shore: number }[] } = { key: '', tiles: [] };
-  /** The gallery one stands in: water has one height in it. */
-  const gallery = (me: { x: number; y: number; level: number }): typeof lake.tiles => {
-    const key = `${Math.floor(me.x)},${Math.floor(me.y)},${me.level},${state.revision.peek()}`;
-    if (key === lake.key) return lake.tiles;
+  const water = new Graphics();
+  const glints = new Graphics();
+  const pool = new Container({ children: [water, glints] });
+  scene.layer(100).addChild(pool);
+  /** Pixels of the drawing in one step of the shore. */
+  const STEP = 2;
+  const STEPS = ART / STEP;
+  const SEEN = 17;
+  let changes = 0;
+  ctx.on('tiles', () => void changes++);
+  ctx.on('chunk', () => void changes++);
+  let lake = { key: '', x: 0, y: 0, tiles: [] as Vec[] };
+  /** The gallery one stands in: water has one height in it. Drawn once, until somebody digs or the water moves. */
+  const fill = (me: { x: number; y: number; level: number }, percent: number): void => {
+    const [x0, y0] = [Math.floor(me.x), Math.floor(me.y)];
+    // As it rises it reaches the walls, then hides the floor.
+    const grade = Math.ceil(percent / 10);
+    const key = `${x0 >> 2},${y0 >> 2},${me.level},${changes},${grade}`;
+    if (key === lake.key) return;
     const open = (x: number, y: number): boolean => { const t = state.tile(x, y); return !!t && !rockAt(t.ground); };
     const seen = new Set<string>();
-    const queue = [{ x: Math.floor(me.x), y: Math.floor(me.y) }];
-    const tiles: typeof lake.tiles = [];
+    const tiles: Vec[] = [];
+    const queue = [{ x: x0, y: y0 }];
     for (const t of queue) {
-      if (seen.has(`${t.x},${t.y}`) || !open(t.x, t.y) || Math.hypot(t.x - me.x, t.y - me.y) > 22) continue;
+      if (seen.has(`${t.x},${t.y}`) || !open(t.x, t.y) || Math.hypot(t.x - me.x, t.y - me.y) > SEEN) continue;
       seen.add(`${t.x},${t.y}`);
-      tiles.push({ ...t, shore: AROUND.reduce((bits, [dx, dy], i) => bits | (open(t.x + dx, t.y + dy) ? 0 : 1 << i), 0) });
+      tiles.push(t);
       queue.push(...AROUND.map(([dx, dy]) => ({ x: t.x + dx, y: t.y + dy })));
     }
-    lake = { key, tiles };
-    return tiles;
+    lake = { key, x: x0, y: y0, tiles };
+    water.clear();
+    const rock = (x: number, y: number): boolean => !open(x, y);
+    const edge = 0.16 + grade * 0.03;
+    // The floor goes a little into the tiles of the rock: they are looked at too.
+    const around = new Map(tiles.flatMap((t) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [`${t.x + dx},${t.y + dy}`, { x: t.x + dx, y: t.y + dy }] as const))));
+    const bands: [limit: number, color: number, alpha: number][] = [[edge, 0x76a5bf, 0.5], [edge - 0.05, 0x2c4d78, 0.5 + grade * 0.03], [edge - 0.3, 0x1b2f50, 0.35]];
+    const shares = [...around.values()].map((t) => ({ t, share: Array.from({ length: STEPS * STEPS }, (_, n) => rockShare(rock, t.x + ((n % STEPS) + 0.5) / STEPS, t.y + (Math.floor(n / STEPS) + 0.5) / STEPS)) }));
+    for (const [b, [limit, color, alpha]] of bands.entries()) {
+      for (const { t, share } of shares) for (let j = 0; j < STEPS; j++) for (let i = 0, from = -1; i <= STEPS; i++) {
+        const s = i < STEPS ? share[j * STEPS + i]! : Infinity;
+        // The bright line is only where the water ends.
+        const inside = s < limit && (b > 0 || s >= bands[1]![0]);
+        if (inside && from < 0) from = i;
+        else if (!inside && from >= 0) {
+          water.rect((t.x - x0) * ART + from * STEP, (t.y - y0) * ART + j * STEP, (i - from) * STEP, STEP);
+          from = -1;
+        }
+      }
+      water.fill({ color, alpha });
+    }
   };
   const flood = (me: { x: number; y: number; level: number }, percent: number): void => {
-    const px = view.scale / ART;
+    fill(me, percent);
+    const p = scene.toScreen(lake);
+    pool.position.set(Math.round(p.x), Math.round(p.y));
+    pool.scale.set(view.scale / ART);
     const t = calm.matches ? 0 : Math.floor(performance.now() / 260);
-    // As it rises it reaches the walls, then hides the floor.
-    const gap = Math.max(Math.round(9 - percent / 8), 1);
-    const rect = (x: number, y: number, w: number, h: number, p: Vec): void => void floor.rect(Math.round(p.x + x * px), Math.round(p.y + y * px), Math.round(w * px), Math.round(h * px));
-    const tiles = gallery(me).map((t) => ({ ...t, p: scene.toScreen(t) }));
-    for (const { shore, p } of tiles) { const [e, w, s, n] = [1, 2, 4, 8].map((b) => (shore & b ? gap : 0)) as [number, number, number, number]; rect(w, n, ART - w - e, ART - n - s, p); }
-    floor.fill({ color: 0x1b2f50, alpha: 0.35 + (percent / 100) * 0.45 });
-    for (const { shore, p } of tiles) { if (shore & 8) rect(0, gap, ART, 1, p); if (shore & 4) rect(0, ART - gap - 1, ART, 1, p); if (shore & 2) rect(gap, 0, 1, ART, p); if (shore & 1) rect(ART - gap - 1, 0, 1, ART, p); }
-    floor.fill({ color: 0x76a5bf, alpha: 0.5 });
-    for (const { x, y, p } of tiles) { const h = hash(x, y, t >> 2); if (h % 3 === 0) rect(8 + (h % 11) + (t % 4), 10 + (h % 13), 4 + (h % 4), 1, p); }
-    floor.fill({ color: 0xb4d5da, alpha: 0.55 });
+    glints.clear();
+    for (const { x, y } of lake.tiles) { const h = hash(x, y, t >> 2); if (h % 3 === 0) glints.rect((x - lake.x) * ART + 8 + (h % 11) + (t % 4), (y - lake.y) * ART + 10 + (h % 13), 4 + (h % 4), 1); }
+    glints.fill({ color: 0xb4d5da, alpha: 0.55 });
   };
 
   // ---- Instruments ------------------------------------------------------------------------------------------------------
@@ -150,15 +178,13 @@ export function draw(m: Mine): void {
   const wedges = ({ readings, from }: NonNullable<typeof echo.value>): void => {
     const px = Math.max(Math.round(view.scale / ART), 1);
     const c = scene.toScreen(from);
-    readings.forEach(({ ore, dir, spread, richness }, i) => {
+    readings.forEach(({ ore, dir, spread, richness }) => {
       const [mid, half] = [(dir / 128) * Math.PI, (spread / 128) * Math.PI];
-      const r = view.scale * (1.5 + i * 0.35);
-      for (let d = 0; d <= richness; d++) for (let a = -half; a <= half; a += (px * 3) / (r + d * px * 3)) {
-        const edge = Math.abs(a) > half - 0.06;
-        if (d && !edge && (Math.round(a * 60) + d) % 3) continue;
-        const at = r + d * px * 3;
-        marks.rect(Math.round((c.x + Math.cos(mid + a) * at) / px) * px, Math.round((c.y + Math.sin(mid + a) * at) / px) * px, px * 2, px * 2);
-      }
+      const dot = (angle: number, at: number, size: number): void => void marks.rect(Math.round((c.x + Math.cos(angle) * at) / px) * px, Math.round((c.y + Math.sin(angle) * at) / px) * px, px * size, px * size);
+      const [near, far] = [view.scale * 0.9, view.scale * (1.7 + richness * 0.35)];
+      // Both edges of what it may be, and as many rows between them as there is ore.
+      for (let at = near; at <= far; at += px * 4) for (const side of [-half, half]) dot(mid + side, at, 2);
+      for (let row = 0; row < richness; row++) for (let a = -half; a <= half; a += (px * 5) / (far - row * px * 6)) dot(mid + a, far - row * px * 6, row ? 1 : 2);
       marks.fill(lighter(ORES.find((o) => content.items.get(o.item)?.id === ore)?.color ?? 0x9dbdb4));
     });
   };
@@ -207,20 +233,25 @@ export function draw(m: Mine): void {
   let view = { scale: ART, width: 0, height: 0 };
   scene.onFrame((ms, v) => {
     view = v;
-    floor.clear();
     marks.clear();
     const me = state.me.peek();
     label();
-    if (!me) return;
+    if (!me) return void (pool.visible = false);
     const now = performance.now();
     const pos = { ...me.shown, level: v.centre.level };
-    if (v.centre.level < 0 && air.peek().water > 2) flood(pos, air.peek().water);
+    pool.visible = v.centre.level < 0 && air.peek().water > 2;
+    if (pool.visible) flood(pos, air.peek().water);
     const job = digging.peek();
     if (job && v.centre.level < 0 && rockAt(state.tile(job.x, job.y)?.ground)) {
       cracks(job, (state.now() - job.startedAt) / Math.max(job.endsAt - job.startedAt, 1));
       strike(job, ms);
     } else if (job) strike(job, ms);
     warnings = warnings.filter((w) => w.until > now);
+    for (const w of warnings) if (w.sign !== 'dust' && w.pos.level === v.centre.level) {
+      // The roof opens: its cracks are drawn where they will fall.
+      const [cx, cy] = [Math.floor(w.pos.x), Math.floor(w.pos.y)];
+      for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 2; x <= cx + 2; x++) if (hash(x, y, 5) % 3 < (w.sign === 'cracks' ? 2 : 1) && !rockAt(state.tile(x, y)?.ground)) cracks({ x, y }, w.sign === 'cracks' ? 0.8 : 0.3);
+    }
     for (const w of warnings) {
       if (now < w.next || w.pos.level !== v.centre.level) continue;
       w.next = now + { dust: 420, creak: 260, cracks: 110 }[w.sign];

@@ -67,6 +67,7 @@ export function working(ctx: ServerContext, store: Store) {
     ctx.touch(e!);
     ctx.entities.set(e!, { power: { supplied: true, ...e!.comps.power, on } });
     ctx.events.emit('structure.changed', { entity });
+    tellDrill(e!);
     return true;
   });
 
@@ -103,14 +104,18 @@ export function working(ctx: ServerContext, store: Store) {
     if ((e.comps.stage ?? 0) !== +turning) ctx.entities.set(e, { stage: +turning });
     return { entity: e.id, state, ...(vein && { ore: vein.ore }), startedAt: Math.round(r.at), ...(turning && { nextAt: Math.round(r.at) + drill.secondsPerOre * 1000 }), stored, capacity: stored + room, wear: Math.round(r.wear) };
   };
+  /** Its plate, for whoever stands near. */
+  const tellDrill = (e: Entity): boolean => {
+    const state = run(e, ctx.clock.now());
+    if (state) ctx.sendNear(e.pos, 8, 'mine.drill', state);
+    return !!state;
+  };
   let worked = 0;
   ctx.system(PHASE.world + 2, (now) => {
     if (now >= worked && now - worked < WORK_MS) return;
     worked = now;
     for (const e of all()) {
-      const state = run(e, now);
-      if (state) ctx.sendNear(e.pos, 8, 'mine.drill', state);
-      else if ((e.comps.stage ?? 0) !== +powered(e)) ctx.entities.set(e, { stage: +powered(e) });
+      if (!tellDrill(e) && (e.comps.stage ?? 0) !== +powered(e)) ctx.entities.set(e, { stage: +powered(e) });
     }
   });
   ctx.use('inv.useOn', 30, (p, { container, slot, entity }) => {

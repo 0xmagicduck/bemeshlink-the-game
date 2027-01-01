@@ -22,6 +22,7 @@ export const content: LotContent = {
     { id: id(4), key: 'mine-exit', name: { fr: 'Descenderie vers le haut', en: 'Incline going up' }, leads: 'up', ramp: true, color: 0x8a7050 },
     { id: id(5), key: 'rotten-prop', name: { fr: 'Étai pourri', en: 'Rotten prop' }, color: 0x5a4838 },
     { id: id(6), key: 'glow-fungus', name: { fr: 'Armillaire luisant', en: 'Glowing honey fungus' }, light: 2.5, color: 0x9fd0b0 },
+    { id: id(7), key: 'fallen-roof', name: { fr: 'Éboulis', en: 'Rubble' }, color: 0x7d8a88 },
     ...ORES.map((o, i) => ({ id: id(20 + i), key: o.seam, name: { fr: o.fr, en: o.en }, color: o.color })),
   ],
   items: [

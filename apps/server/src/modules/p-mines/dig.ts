@@ -25,6 +25,7 @@ const FLOORS = new Set(STRATA.map((s) => content.grounds.need(s.floor).id));
 const SEAMS = new Set(content.objects.list.filter((o) => o.key.startsWith('seam-')).map((o) => o.id));
 const FALLEN = content.grounds.need('fallen-rock').id;
 const [SHAFT, FOOTHOLDS] = ['shaft', 'footholds'].map((k) => content.objects.need(k).id) as [number, number];
+const RUBBLE = content.objects.need('fallen-roof').id;
 const STONE = content.items.need('stone').id;
 const LIMESTONE = content.items.need('limestone').id;
 
@@ -239,7 +240,7 @@ export function digging(ctx: ServerContext, store: Store) {
       const structures = ctx.entities.structuresAt(t.x, t.y, t.level);
       // A chest, a ladder, a body: the rock comes down around them and never on top.
       if (bodies.has(key) || structures.length || !isOpen(ctx, t) || objectAt(ctx, t)?.leads || !FLOORS.has(ctx.tiles.get(t.x, t.y, t.level)!.ground)) continue;
-      ctx.tiles.set({ ...t, ground: FALLEN, object: 0 });
+      ctx.tiles.set({ ...t, ground: FALLEN, object: RUBBLE });
     }
     for (const e of there) {
       if (!area.has(tileKey(Math.floor(e.pos.x), Math.floor(e.pos.y), e.pos.level))) continue;

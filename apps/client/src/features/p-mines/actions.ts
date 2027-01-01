@@ -8,6 +8,8 @@ const REACH = 3;
 /** From the middle of a tile: pushed against its wall. */
 const LEANS = 0.12;
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** The same four, in turns of 256. */
+const TURNS = [0, 128, 64, 192];
 const FALLEN = content.grounds.need('fallen-rock').id;
 const KITS = ['repair-kit', 'machine-kit'];
 const defOf = (e: ClientEntity) => (e.kind === 'structure' ? content.structures.byId(e.def) : undefined);
@@ -88,7 +90,10 @@ export function handle(m: Mine): void {
     if (!me) return [];
     if (e.kind === 'vehicle' && content.vehicles.byId(e.def)?.rail) {
       const [dx, dy] = [deltaX(me.x, e.shown.x), e.shown.y - me.y];
-      const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 128) : dy > 0 ? 64 : 192;
+      const facing = ((state.me.value?.comps.dir ?? 0) / 128) * Math.PI;
+      // Along the track, away from who pushes; the way he faces when he stands against it.
+      const weigh = (i: number): number => AROUND[i]![0] * (dx + Math.cos(facing) * 0.4) + AROUND[i]![1] * (dy + Math.sin(facing) * 0.4);
+      const dir = TURNS[waysOf(e).toSorted((a, b) => weigh(b) - weigh(a))[0] ?? 0]!;
       return [{ label: 'mines.push', run: () => send('cart.push', { entity: e.id, dir }) }, { label: 'mines.load', run: () => (send('container.open', { entity: e.id }), ctx.ui.open('bag')) }];
     }
     const def = defOf(e);
@@ -118,11 +123,13 @@ export function handle(m: Mine): void {
     }
     return out;
   });
-  /** The next way there is a rail on, in turns of 256. */
-  const turnAfter = (e: ClientEntity): number => {
+  /** Sides of a tile where a rail goes on: indices of `AROUND`. */
+  const waysOf = (e: ClientEntity): number[] => {
     const rails = new Set([...state.entities.values()].filter((o) => defOf(o)?.rail).map((o) => `${Math.floor(o.shown.x)},${Math.floor(o.shown.y)}`));
-    const ways = AROUND.map(([dx, dy], i) => (rails.has(`${Math.floor(e.shown.x) + dx},${Math.floor(e.shown.y) + dy}`) ? i : -1)).filter((i) => i >= 0);
-    const next = ways[(ways.indexOf(e.comps.stage ?? -1) + 1) % (ways.length || 1)] ?? 0;
-    return [0, 128, 64, 192][next]!;
+    return AROUND.flatMap(([dx, dy], i) => (rails.has(`${Math.floor(e.shown.x) + dx},${Math.floor(e.shown.y) + dy}`) ? [i] : []));
+  };
+  const turnAfter = (e: ClientEntity): number => {
+    const ways = waysOf(e);
+    return TURNS[ways[(ways.indexOf(e.comps.stage ?? -1) + 1) % (ways.length || 1)] ?? 0]!;
   };
 }

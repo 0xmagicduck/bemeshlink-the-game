@@ -65,7 +65,7 @@ const SEAMS: Sprites = {
   'objects.seam-silver': face('coal', 2, (g) => void (g.c(BAND, 2, 'steel', 5), g.c([[7, 20], [9, 13], [14, 10]], 1.6, 'steel', 4).c([[17, 15], [20, 21], [26, 23]], 1.6, 'bone', 5).c([[22, 14], [21, 8]], 1.2, 'steel', 5).c([[12, 21], [13, 27], [18, 29]], 1.2, 'steel', 4))),
   'objects.seam-bauxite': face('bone', 2, (g) => void (g.over((g) => g.e(16, 19, 13, 9, 'rust', 2, 4)), [[10, 16], [17, 14], [22, 19], [14, 22], [20, 24]].forEach(([x, y], i) => g.e(x!, y!, 2.4, 2, i % 2 ? 'flesh' : 'rust', 3, 5)))),
   'objects.seam-spodumene': face('plum', 1, (g) => { for (const [x, y, a, w] of [[6, 22, 20, 13], [12, 18, -34, 15], [20, 15, 12, 14], [26, 11, -40, 12], [18, 24, -10, 13]] as const) g.over((g) => g.at(x, y, a, 1, (g) => g.b(-w / 2, -2, w, 4, 'leaf', 4).f(-w / 2 + 1, -1, w - 3, 1, 'leaf', 5))); }),
-  'objects.seam-ilmenite': face('steel', 1, bits((g, x, y, i) => void g.p([[x - 4, y], [x, y - 4], [x + 4, y - 1], [x + 1, y + 4]], 'coal', 2 + (i % 2)).p([[x - 4, y], [x, y - 4], [x, y]], 'plum', 4, 0).d('plum', 5, [x - 1, y - 2]))),
+  'objects.seam-ilmenite': face('steel', 2, bits((g, x, y, i) => void g.p([[x - 4, y], [x, y - 5], [x + 4, y - 1], [x + 1, y + 4]], 'coal', 2 + (i % 2)).p([[x - 4, y], [x, y - 5], [x + 1, y + 1]], 'plum', 4, 0).p([[x, y - 5], [x + 4, y - 1], [x + 1, y + 1]], 'plum', 3, 0).d('plum', 5, [x - 1, y - 3], [x - 2, y - 2]))),
 };
 
 // ---- Ways down -------------------------------------------------------------------------------------------------------------------------
@@ -83,6 +83,13 @@ const PLACES: Sprites = {
     for (const [x, y] of [[9, 7], [16, 11], [9, 16], [17, 20], [9, 25], [18, 29]] as const) g.b(x, y, 6, 3, 'coal', 0, 0).f(x, y + 3, 6, 1, 'stone', 5);
     g.c([[22, 1], [20, 12], [22, 22], [19, 32]], 1.4, 'straw', 4).d('straw', 2, [20, 12], [21, 22]);
   }),
+  // What the roof was: slabs on edge, and the dust they fell in.
+  ...Object.fromEntries([[3, 0], [11, 6], [23, 3]].map(([seed, lean], i) => [`objects.fallen-roof${i ? `~${i}` : ''}`, piece(38, 38, (g) => {
+    const roll = dice(seed!);
+    g.e(19, 30, 17, 6, 'stone', 1, 2);
+    for (const [x, y, w, h] of [[12 + lean!, 5, 15, 13], [3, 11, 14, 13], [20, 13, 14, 13], [9, 20, 13, 12], [22, 24, 11, 9], [3, 25, 9, 8]] as const) g.over((g) => stone(g, x + roll(3), y + roll(3), w - roll(3), h - roll(3), roll(3) ? 'stone' : 'bone', 2 + roll(2)));
+    for (let n = 0; n < 7; n++) g.d('stone', 4, [3 + roll(31), 32 + roll(4)]);
+  }, [19, 34, 16, 2.6])])),
   // A way in from before: squared timber, a low lintel, and the dark.
   'objects.mine-mouth': piece(60, 50, (g) => {
     g.p([[2, 49], [5, 22], [14, 9], [30, 4], [47, 9], [56, 23], [58, 49]], 'stone', 2).p([[5, 22], [14, 9], [30, 4], [34, 12], [14, 20]], 'pine', 3, 0).p([[30, 4], [47, 9], [52, 17], [38, 13]], 'pine', 2, 0);
