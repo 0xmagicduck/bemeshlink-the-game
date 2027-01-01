@@ -17,6 +17,8 @@ const fitsGear = (slot: number, item: number): boolean => {
   return !!def && (name === 'back' ? def.bagSlots !== undefined : name === 'radio' ? def.radio !== undefined : def.armor?.slot === name);
 };
 const scratch = new Writer();
+/** What one sees of a stack on the ground: what it holds of private stays with the server. */
+const shown = ({ item, qty, tint }: ItemStack) => ({ item, qty, ...(tint && { tint }) });
 /** A state the protocol cannot carry would block the inventory of whoever looks, and come back from PostgreSQL. A quantity may exceed a pile. */
 export function checkStack(stack: ItemStack): void {
   if (!Number.isSafeInteger(stack.qty) || stack.qty <= 0) throw new Error(`${stack.qty} is not a quantity`);
@@ -179,7 +181,7 @@ export class Inventory {
           break;
         }
       }
-      const e = this.#core.spawn({ kind: 'item', def: stack.item, pos: at, comps: { stack: { item: stack.item, qty: stack.qty } }, persistent: true }, 'core', { stack, until: clock.now() + DROP_LIFE_MS });
+      const e = this.#core.spawn({ kind: 'item', def: stack.item, pos: at, comps: { stack: shown(stack) }, persistent: true }, 'core', { stack, until: clock.now() + DROP_LIFE_MS });
       if (!e) throw new Error('nowhere to drop');
     }
   }
@@ -281,7 +283,7 @@ export class Inventory {
     if (!got) return this.#core.toast(p.id, 'warning', 'error.bagFull');
     if (left) {
       own.stack = { ...own.stack, qty: left };
-      world.set(e, { stack: { item: own.stack.item, qty: left } });
+      world.set(e, { stack: shown(own.stack) });
     } else world.remove(e);
     const item = content.items.byId(own.stack.item)?.key;
     if (item) this.#core.emit('item.gained', { player: p.id, item, qty: got, how: 'pickup' });

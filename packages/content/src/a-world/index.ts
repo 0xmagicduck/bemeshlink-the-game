@@ -81,6 +81,9 @@ export const content: LotContent = {
     { id: id(54), key: 'barrel', name: { fr: 'Fût', en: 'Barrel' }, solid: true, color: 0x6a7f86, ...plant('barrel', { seconds: 2, hits: 1, skill: 'foraging' }) },
     { id: id(55), key: 'old-mast', name: { fr: 'Vieux pylône', en: 'Old mast' }, solid: true, color: 0xa8b4b0 },
 
+    // Nothing to see: what blocks the way on both sides of a car, which is drawn three tiles wide. See `isWide`.
+    { id: id(56), key: 'car-end', name: { fr: 'Épave de voiture', en: 'Car wreck' }, solid: true, color: 0x8a5a48 },
+
     ore(70, 'ore-clay', 'Argile', 'Clay', 1, 0x9a7460),
     ore(71, 'ore-flint', 'Silex', 'Flint', 1, 0x8f9a96),
     ore(72, 'ore-coal', 'Charbon', 'Coal', 1, 0x2c3338),

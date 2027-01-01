@@ -179,3 +179,26 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
 - **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
 - **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.
+- **Une voiture bloque les trois cases sur lesquelles elle est dessinée** : un objet invisible (`car-end`) de chaque côté. Elle ne reste que là où l'on en fait le tour à pied, loin des murs et des portes ; démontée, elle emporte ses bouts.
+
+## Lot F : dessins
+- **Tout est dessiné par un script** (`tools/f-art`), sans image retouchée ni service extérieur : 16 rampes de 6 tons, l'ombre et le rouge radio. Une teinture remplace une rampe par une autre, ton pour ton ; rien d'autre ne change de couleur.
+- **L'atlas produit est versionné** : le client ne dépend pas d'une étape de plus, et un test échoue si le script dessine autre chose. Il compare les pixels et non les octets, car zlib peut compresser autrement sur un autre processeur ; deux exécutions sur une même machine donnent les mêmes octets.
+- **La lumière vient toujours d'en haut à gauche** : ce qui regarde à gauche est dessiné à part, jamais retourné. Le miroir au hasard des objets du sol a disparu ; des variantes choisies d'après le lieu le remplacent.
+- **Une personne est assemblée dans le client** : corps, habits, cinq pièces d'armure, sac, radio et objet tenu, pièce par pièce. Dessiner d'avance chaque combinaison demanderait des millions d'images. Les 400 dernières poses sont gardées.
+- **On voit ce que porte un voisin, donc aussi qu'il porte une radio.** C'est le seul indice gratuit, et il demande d'être à portée de vue.
+- **Les personnages que le serveur ne fait que nommer sont habillés par leur clé** (`cast.ts`) ; s'il annonce un équipement, c'est lui qui a raison.
+- **Une peinture couvre la rampe la plus présente d'un mur**, et laisse le reste (ferrures, soubassement de pierre).
+- **Aucune option d'apparence ne dit qui l'on est** : deux carrures, et tout va avec tout.
+- **Ce qui n'a pas de dessin se voit** : une tuile violette à point d'interrogation dans le jeu, et un test qui nomme la clé.
+- **Le labour va d'ouest en est** et couvre tout le champ, rangs de terre nue compris : des sillons dans les deux sens montraient la grille, et par morceaux ils ne disaient rien. Il s'arrête aux routes, aux chemins et aux haies ; une case que le tracé lissé d'une route recouvre, même en partie, reste sans sillon.
+- **Un toit monte depuis tous ses bords** : chaque pan a sa lumière, adoucie sur deux cases pour qu'un mur en escalier ne tache pas les ardoises (une petite cour est un trou dans le toit, pas un bord), le faîte n'est dessiné que s'il suit au moins quatre cases, et un toit large porte de temps en temps une lucarne, un ventilateur, une cheminée éteinte ou une bâche.
+- **L'allure s'ouvre depuis le sac** (ou la touche P), sans bouton permanent : on en change rarement. Un choix que le serveur n'a pas pris disparaît de l'écran après deux secondes.
+- **Une chose teinte garde sa couleur au sol** : la couleur s'ajoute à ce que voient les voisins (protocole 3).
+- **Un texte posé sur la carte a un contour sombre**, pas de cadre : au moins 4,5:1 sur la neige à midi, mesuré par un test dans le navigateur.
+- **Les sols changent de couleur avec la saison** dans le client seulement : givre en hiver, paille et feuilles en automne. Entre les tropiques, toujours l'été. Routes, eau et sable ne changent pas.
+- **Une fumée part de la bouche de la cheminée dessinée** (`vent`, à côté du dessin), et non d'une table à part qui se trompait dès qu'on redessinait un four ou qu'on le tournait.
+- **Une porte qui n'est pas en façade montre un auvent sur le toit** : vue d'en haut, elle serait sinon cachée par le toit.
+- **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
+- **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
+- **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.

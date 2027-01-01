@@ -3,6 +3,7 @@ import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, typ
 import { Application, Container, Graphics, type Mesh, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
 import { Falling } from './falling.ts';
+import { ploughed } from './fields.ts';
 import { ART, GroundPainter, picture, quad } from './ground.ts';
 import { DEAD_PX } from './input.ts';
 import { Labels } from './labels.ts';
@@ -12,6 +13,7 @@ import { type Effort, Pace, drawnByProcessor } from './pace.ts';
 import { type Burst, Particles } from './particles.ts';
 import { playerRenderer } from './people.ts';
 import type { Walls } from './shade.ts';
+import { roofSlope } from './roofs.ts';
 import type { Sprites } from './sprites.ts';
 import type { Chunk, ClientWorld } from './world.ts';
 
@@ -28,6 +30,8 @@ const FAR_TILES = 2048;
 const LAMP_TILES = 5;
 const WINDOW_TILES = 3.4;
 const ROOF_MS = 180;
+/** Tiles out of a hundred with a drawing on their ground. */
+const STAMPED = 30;
 const CHUNK = quad(CHUNK_TILES * ART, CHUNK_TILES * ART);
 
 export type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
@@ -50,7 +54,7 @@ export class Scene {
   #origin: Vec = { x: 0, y: 0 };
   #chunks = new Map<number, Drawn>();
   #free: RenderTexture[] = [];
-  #painter = new GroundPainter();
+  #painter: GroundPainter;
   #views = new Map<number, { view: Container; renderer: Renderer; z: number }>();
   #renderers = new Map<EntityKind, { renderer: Renderer; when: ((entity: ClientEntity) => boolean) | undefined }[]>();
   #mouse: Vec | undefined;
@@ -58,9 +62,9 @@ export class Scene {
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
   #light = new LightMap();
   #walls: Walls & { key: string } = { key: '', x: 0, y: 0, w: 0, h: 0, cells: new Uint8Array() };
-  #falling = new Falling();
+  #falling: Falling;
   #extra: (Vec & { tiles: number; strength: number })[] = [];
-  #particles = new Particles((at) => this.#art(at));
+  #particles = new Particles((at) => this.#art(at), (key) => (this.#sprites.has(key) ? this.#sprites.get(key) : undefined));
   #labels: Labels;
   #marks = new Graphics();
   mark: Mark | undefined;
@@ -71,6 +75,7 @@ export class Scene {
   #pushed = { x: 0, y: 0 };
   #lifted = { at: 0, key: '', tiles: new Set<string>(), inside: [] as Vec[] };
   #roofsMoving = false;
+  #drawings = 0;
   #flash = { next: 0, left: 0 };
   #time = 0;
   #pace = new Pace();
@@ -84,6 +89,8 @@ export class Scene {
   constructor(world: ClientWorld, sprites: Sprites) {
     this.#world = world;
     this.#sprites = sprites;
+    this.#painter = new GroundPainter(sprites);
+    this.#falling = new Falling(sprites);
     this.#labels = new Labels(this.layer(400));
     for (const kind of ['structure', 'item', 'corpse', 'mob', 'npc', 'vehicle', 'animal', 'projectile'] as const) this.draw(kind, this.#simple(kind));
   }
@@ -231,11 +238,12 @@ export class Scene {
     this.#shift.y += (-this.#covered.bottom / 2 - this.#shift.y) * ease;
     const back = Math.exp(-ms / 70);
     this.#pushed = { x: this.#pushed.x * back, y: this.#pushed.y * back };
-    this.#root.position.set(Math.round(width / 2 + this.#shift.x + this.#pushed.x), Math.round(height / 2 + this.#shift.y + this.#pushed.y));
-    // Whole pixels of the screen: the ground never shimmers, and the player stays still in the middle.
+    // Whole pixels of the screen: the ground never shimmers, no gap opens between two walls, and the player stays still in the middle.
     const dots = this.app.renderer.resolution;
+    const whole = (v: number): number => Math.round(v * dots) / dots;
+    this.#root.position.set(whole(width / 2 + this.#shift.x + this.#pushed.x), whole(height / 2 + this.#shift.y + this.#pushed.y));
     const at = this.#art(centre);
-    const camera = { x: Math.round(-at.x * zoom * dots) / dots, y: Math.round(-at.y * zoom * dots) / dots };
+    const camera = { x: whole(-at.x * zoom), y: whole(-at.y * zoom) };
     for (const part of [this.#floor, this.#standing, this.#roofs]) {
       part.position.copyFrom(camera);
       part.scale.set(zoom);
@@ -280,7 +288,7 @@ export class Scene {
     const o = chunkOrigin(c.id);
     let around = 0;
     for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) around += this.#world.chunks.get(chunkIdAt(o.x + dx * CHUNK_TILES, o.y + dy * CHUNK_TILES, o.level))?.stamp ?? 0;
-    return `${around}:${c.version}:${this.#world.chunks.get(chunkIdAt(o.x, o.y + CHUNK_TILES, o.level))?.version}`;
+    return `${this.#sprites.version}/${around}:${c.version}:${this.#world.chunks.get(chunkIdAt(o.x, o.y + CHUNK_TILES, o.level))?.version}`;
   }
   #dropChunk(id: number): void {
     const drawn = this.#chunks.get(id);
@@ -302,6 +310,7 @@ export class Scene {
     const tile = (x: number, y: number) => this.#world.tile(origin.x + x, origin.y + y);
     const sameGround = old?.key.split(':')[0] === key.split(':')[0];
     const target = sameGround ? old!.target : this.#painter.paint(this.app.renderer, origin, (x, y) => tile(x, y)?.ground, old?.target ?? this.#free.pop());
+    if (!sameGround) this.#stampGround(origin, tile, target);
     const ground = old?.ground ?? picture(target, CHUNK);
     if (old) this.#clear(old);
     else {
@@ -310,26 +319,64 @@ export class Scene {
     }
     const drawn: Drawn = { key, ground, target, objects: [], roofs: new Map(), lights: [], windows: [] };
     const cover = (x: number, y: number): boolean => !!content.grounds.byId(tile(x, y)?.ground ?? 0)?.cover;
+    const slope = roofSlope(cover);
     const objectAt = (x: number, y: number): ObjectDef | undefined => content.objects.byId(tile(x, y)?.object ?? 0);
     for (let y = 0; y < CHUNK_TILES; y++) {
       for (let x = 0; x < CHUNK_TILES; x++) {
         const object = content.objects.byId(c.objects[y * CHUNK_TILES + x]!);
         if (object) this.#drawObject(drawn, object, { x: origin.x + x, y: origin.y + y }, { x: at.x + x * ART, y: at.y + y * ART }, !!object.encloses && !object.toggles && !!objectAt(x, y + 1)?.encloses);
-        // Floors of the map have a roof over them, down to the front wall; doors on the street stay in view. Roofs players build: lot Q.
-        if (origin.level >= 0 && cover(x, y) && cover(x, y + 1) && !(object?.toggles && !(cover(x - 1, y) && cover(x + 1, y) && cover(x, y - 1)))) this.#drawRoof(drawn, origin, x, y, at, cover);
+        // Floors of the map have a roof over them, down to the front wall. Roofs players build: lot Q.
+        if (origin.level < 0 || !cover(x, y) || !cover(x, y + 1)) continue;
+        // A door on another street than the front one is under the roof: a porch says where it is. Without that drawing, it stays in view.
+        const hidden = object?.toggles && !(cover(x - 1, y) && cover(x + 1, y) && cover(x, y - 1)) ? `${object.sprite ?? `objects.${object.key}`}.${cover(x, y - 1) ? 'side' : 'back'}` : undefined;
+        if (!hidden || this.#sprites.has(hidden)) this.#drawRoof(drawn, origin, x, y, at, cover, slope, hidden);
       }
     }
     return drawn;
   }
+  /** Tufts, stones, ripples: drawings `grounds.<key>` scattered by place, so that no grid shows. Nothing at a border: it is not square. */
+  #stampGround(origin: Pos, tile: (x: number, y: number) => { ground: number } | undefined, target: RenderTexture): void {
+    const stamps = new Container();
+    const put = (key: string, x: number, y: number): void => {
+      const s = new Sprite(this.#sprites.get(key));
+      s.anchor.set(0.5);
+      s.position.set(Math.round(x * ART), Math.round(y * ART));
+      stamps.addChild(s);
+    };
+    for (let j = 0; j < CHUNK_TILES; j++) {
+      for (let i = 0; i < CHUNK_TILES; i++) {
+        const id = tile(i, j)?.ground;
+        const key = `grounds.${content.grounds.byId(id ?? 0)?.key}`;
+        const same = (dx: number, dy: number): boolean => tile(i + dx, j + dy)?.ground === id;
+        // Furrows run from west to east, over the bare rows that part them: a field is ploughed whole.
+        if (ploughed((dx) => content.grounds.byId(tile(i + dx, j)?.ground ?? 0)?.key) && this.#sprites.has('grounds.furrows.h')) {
+          if (!this.#painter.underRoad(i, j)) put(this.#sprites.variant('grounds.furrows.h', hash(wrapX(origin.x + i), origin.y + j, 7) >>> 8), i + 0.5, j + 0.5);
+          continue;
+        }
+        // Sleepers follow their line.
+        if (this.#sprites.has(`${key}.h`)) {
+          const run = (dx: number, dy: number): number => [1, 2, 3].filter((n) => same(dx * n, dy * n)).length + [1, 2, 3].filter((n) => same(-dx * n, -dy * n)).length;
+          put(`${key}.${run(0, 1) > run(1, 0) ? 'v' : 'h'}`, i + 0.5, j + 0.5);
+          continue;
+        }
+        const pick = hash(wrapX(origin.x + i), origin.y + j, 7);
+        // A find: a manhole in a street.
+        const rare = pick % 300 === 0 && this.#sprites.has(`${key}.rare`);
+        if ((pick % 100 >= STAMPED && !rare) || !this.#sprites.has(key) || [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => !same(dx, dy)))) continue;
+        put(rare ? `${key}.rare` : this.#sprites.variant(key, pick >>> 16), i + 0.3 + ((pick >> 8) & 15) / 40, j + 0.3 + ((pick >> 12) & 15) / 40);
+      }
+    }
+    if (stamps.children.length) this.app.renderer.render({ container: stamps, target, clear: false });
+    stamps.destroy({ children: true });
+  }
   #drawObject(drawn: Drawn, def: ObjectDef, tile: Vec, at: Vec, top: boolean): void {
     const key = def.sprite ?? `objects.${def.key}`;
     // A wall that goes on towards the viewer shows its top, not its face.
-    const s = new Sprite(this.#sprites.get(top ? `${key}.top` : key));
-    s.anchor.set(0.5, 1);
     const pick = hash(tile.x, tile.y);
+    const s = new Sprite(this.#sprites.get(top ? `${key}.top` : this.#sprites.variant(key, pick >>> 12)));
+    s.anchor.set(0.5, 1);
     const wild = !def.encloses && !def.leads;
     s.position.set(at.x + ART / 2 + (wild ? (pick % 9) - 4 : 0), at.y + ART - (wild ? (pick >> 5) & 3 : 0));
-    if (wild && pick & 1024) s.scale.x = -1;
     // Flat things under the feet of whoever stands on them; the others by their base.
     s.zIndex = at.y + (def.leads ? 0 : def.solid ? ART / 2 : ART * 0.7);
     this.#standing.addChild(s);
@@ -339,12 +386,7 @@ export class Scene {
     if (def.encloses && !def.opaque && !def.toggles) drawn.windows.push({ x: tile.x + 0.5, y: tile.y + 0.5 });
   }
   /** Two slopes, from the ridge to the eaves, whatever the plan of the building. */
-  #drawRoof(drawn: Drawn, origin: Vec, x: number, y: number, at: Vec, cover: (x: number, y: number) => boolean): void {
-    let [above, below] = [0, 0];
-    while (above < 24 && cover(x, y - above - 1)) above++;
-    // The last row is the front wall.
-    while (below < 24 && cover(x, y + below + 2)) below++;
-    const half = (above + below) / 2;
+  #drawRoof(drawn: Drawn, origin: Vec, x: number, y: number, at: Vec, cover: (x: number, y: number) => boolean, { light, ridge, deep }: ReturnType<typeof roofSlope>, porch?: string): void {
     const list: Roof[] = [];
     const where = `${wrapX(origin.x + x)},${origin.y + y}`;
     // Drawn again because of a door or of a neighbour: it stays as open as it was.
@@ -356,12 +398,17 @@ export class Scene {
       this.#roofs.addChild(view);
       list.push({ view, lifted });
     };
-    const light = above < half ? 0.72 + 0.1 * (above / Math.max(half, 1)) : 1 - 0.14 * ((above - half) / Math.max(half, 1));
-    const v = Math.round(light * 255);
-    put(above === Math.ceil(half) ? 'fx.roof-ridge' : 'fx.roof', 0, (v << 16) | (v << 8) | v);
-    if (below === 0) put('fx.roof-eave', ART);
+    const v = Math.round(light(x, y) * 255);
+    const tint = (v << 16) | (v << 8) | v;
+    const draw = hash(wrapX(origin.x + x), origin.y + y) >>> 8;
+    const top = ridge(x, y);
+    put(top ? 'fx.roof-ridge' : this.#sprites.variant('fx.roof', draw), 0, tint);
+    // What stands on a wide roof, so that it is not one flat sheet.
+    if (!top && deep(x, y) && (draw >>> 4) % 17 === 0 && this.#sprites.has('fx.roof-thing')) put(this.#sprites.variant('fx.roof-thing', draw >>> 9), 0, tint);
+    if (!cover(x, y + 2)) put('fx.roof-eave', ART);
     if (!cover(x - 1, y)) put('fx.roof-edge');
     if (!cover(x + 1, y)) put('fx.roof-edge', 0, 0xffffff, true);
+    if (porch) put(porch, 0, 0xffffff, porch.endsWith('.side') && cover(x - 1, y));
     drawn.roofs.set(where, list);
   }
 
@@ -419,9 +466,15 @@ export class Scene {
     this.#views.delete(id);
   }
   #drawEntities(ms: number, middle: Vec, dots: number): void {
+    if (this.#drawings !== this.#sprites.version) {
+      this.#drawings = this.#sprites.version;
+      for (const [id, { view }] of this.#views) this.#drop(id, view);
+    }
     if (!this.#renderers.has('player')) this.draw('player', playerRenderer(this, this.#world, this.#sprites));
     const me = this.#world.me.peek()?.id;
     const names: Parameters<Labels['frame']>[1] = [];
+    // A hat rises higher than the provisional heads.
+    const tall = this.#sprites.dressed ? 1.4 : 1.1;
     const { width, height, scale } = this.view;
     for (const e of this.#world.entities.values()) {
       let v = this.#views.get(e.id);
@@ -441,11 +494,11 @@ export class Scene {
       const text = e.kind === 'player' ? e.comps.name : e.comps.label;
       if (!text || e.id === me) continue;
       const on = this.toScreen(e.shown);
-      if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (e.comps.ride ? 1.55 : 1.1), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
+      if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (tall + (e.comps.ride ? 0.45 : 0)), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
     }
     for (const [id, { view }] of this.#views) if (!this.#world.entities.has(id)) this.#drop(id, view);
     const own = this.toScreen(this.view.centre);
-    this.#labels.frame(ms, names, { left: own.x - scale * 0.3, right: own.x + scale * 0.3, top: own.y - scale * 1.1, bottom: own.y + scale * 0.1 });
+    this.#labels.frame(ms, names, { left: own.x - scale * 0.3, right: own.x + scale * 0.3, top: own.y - scale * tall, bottom: own.y + scale * 0.1 });
   }
   /** From its position to the line where it touches the ground. */
   #base(e: ClientEntity): number {

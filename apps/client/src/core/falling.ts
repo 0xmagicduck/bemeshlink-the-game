@@ -1,6 +1,7 @@
 import { hash } from '@bml/shared';
 import { Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { still } from './motion.ts';
+import type { Sprites } from './sprites.ts';
 
 const SIZE = 256;
 type Layer = { view: TilingSprite; speed: number; slant: number };
@@ -25,21 +26,33 @@ const flake = (ctx: CanvasRenderingContext2D, x: number, y: number, pick: number
   ctx.fillRect(x, y, pick > 5 ? 2 : 1, pick > 5 ? 2 : 1);
 };
 
+/** Large ones and small ones, from the atlas. */
+const stamp = (near: Texture, far: Texture) => (ctx: CanvasRenderingContext2D, x: number, y: number, pick: number): void => {
+  const { source, frame: f } = pick > 4 ? near : far;
+  for (const dx of [0, SIZE]) for (const dy of [0, SIZE]) ctx.drawImage(source.resource as CanvasImageSource, f.x, f.y, f.width, f.height, x - dx, y - dy, f.width, f.height);
+};
+
 /** Rain and snow. They stay outside of the rooms that are open to the eye. */
 export class Falling {
   readonly view = new Container();
   #rooms = new Graphics();
   #sets: Partial<Record<string, Layer[]>> = {};
   #fallen = 0;
+  #sprites: Sprites;
+  #version = 0;
 
-  constructor() {
+  constructor(sprites: Sprites) {
+    this.#sprites = sprites;
     this.view.addChild(this.#rooms);
     this.#rooms.visible = false;
   }
   #layers(kind: string): Layer[] {
+    const key = `fx.${kind === 'snow' ? 'snow' : 'rain'}`;
+    const drawn = this.#sprites.has(key) ? ([near, far]: [string, string]) => stamp(this.#sprites.get(near), this.#sprites.get(far)) : undefined;
+    const [large, small] = [drawn?.([key, `${key}~1`]), drawn?.([`${key}~1`, `${key}~1`])];
     return (this.#sets[kind] ??= (kind === 'snow'
-      ? [{ texture: pattern(5, 46, flake), speed: 26, slant: 0.5 }, { texture: pattern(6, 70, flake), speed: 15, slant: -0.3 }]
-      : [{ texture: pattern(1, kind === 'storm' ? 44 : 23, streak(9)), speed: 300, slant: -0.33 }, { texture: pattern(2, kind === 'storm' ? 60 : 36, streak(5)), speed: 210, slant: -0.33 }]
+      ? [{ texture: pattern(5, 46, large ?? flake), speed: 26, slant: 0.5 }, { texture: pattern(6, 70, small ?? flake), speed: 15, slant: -0.3 }]
+      : [{ texture: pattern(1, kind === 'storm' ? 44 : 23, large ?? streak(9)), speed: 300, slant: -0.33 }, { texture: pattern(2, kind === 'storm' ? 60 : 36, small ?? streak(5)), speed: 210, slant: -0.33 }]
     ).map(({ texture, ...rest }) => {
       const view = new TilingSprite({ texture, width: 1, height: 1 });
       this.view.addChild(view);
@@ -49,6 +62,11 @@ export class Falling {
   /** `rooms`: what to keep dry, in pixels from the top left of the screen, when it has changed. */
   frame(ms: number, kind: string | undefined, intensity: number, size: { width: number; height: number }, grain: number, origin: readonly [number, number], rooms: { x: number; y: number; side: number }[]): void {
     const falls = kind === 'rain' || kind === 'storm' || kind === 'snow' ? kind : undefined;
+    if (this.#version !== this.#sprites.version) {
+      // The atlas is here: drawn again.
+      for (const l of Object.values(this.#sets).flat()) l!.view.destroy({ texture: true, textureSource: true });
+      [this.#sets, this.#version] = [{}, this.#sprites.version];
+    }
     for (const [name, layers] of Object.entries(this.#sets)) for (const l of layers!) l.view.visible = name === falls;
     if (!falls) return;
     if (!still()) this.#fallen = (this.#fallen + ms / 1000) % 3600;
