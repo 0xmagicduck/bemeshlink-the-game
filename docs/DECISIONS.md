@@ -38,6 +38,13 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Le pigeon voyageur est le seul message lointain sans radio** : lent, à sens unique, et seulement vers un lieu déjà visité.
 - **L'état vivant d'un animal est dans son entité**, comme tout ce qui se tient dans une zone ; la table `animals` n'est que le registre des naissances et des lignées.
 - **Les récompenses de l'histoire sont notées dans les données du joueur**, enregistrées avec son inventaire : on ne peut pas les toucher deux fois.
+- **Une valeur que PostgreSQL refuse fait oublier son état au processus**, comme une écriture périmée : on perd quelques secondes, alors qu'une file bloquée perdrait tout jusqu'au redémarrage. Une panne de connexion ou un conflit passager se réessaie, sans rien perdre.
+- **Un module est prévenu quand l'état est abandonné** (`ctx.onReset`) : ni `onUnload` ni `player.left` ne sont appelés, car il n'y a plus rien à sauver.
+- **La passerelle surveille ses joueurs chaque seconde** plutôt que de compter sur un message d'adieu : un processus tué n'en envoie pas. Un joueur dont l'hôte meurt revient sans recharger la page.
+- **L'inventaire refuse une valeur que le protocole ne peut pas transporter**, dans le code qui la donne. Une quantité nulle ou à virgule est une erreur, plus un succès silencieux.
+- **Au sol, une pile va jusqu'à 65 535 objets** ; au-delà, elle est partagée. Un courrier énorme ne crée donc pas des milliers d'entités.
+- **Plusieurs structures par tuile** : un tapis, un rideau ou un rail ne remplace plus le mur. `structureAt` rend d'abord celle qui bloque.
+- **On ne voit dans une pièce que par ses ouvertures** : elles sont calculées une fois, ce qui évite presque tous les lancers de rayon vers le contenu d'une base.
 
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
