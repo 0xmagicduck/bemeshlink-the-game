@@ -233,7 +233,8 @@ test('health says no as soon as the process stops, and the figures name nobody',
     core.ticks.blocked.length = 0;
     for (const end = performance.now() + 60; performance.now() < end; );
     await pause(200);
-    expect(Math.max(...core.ticks.blocked)).toBeGreaterThan(50);
+    // 60 ms, seen by a clock that looks every 10: 50 at the least, give or take the rounding of its counter.
+    expect(Math.max(...core.ticks.blocked)).toBeGreaterThan(45);
   }
   for (const secret of [String(c.id), rows[0]!.name, c.token]) expect(text).not.toContain(secret);
   const stopped = core.stop();
