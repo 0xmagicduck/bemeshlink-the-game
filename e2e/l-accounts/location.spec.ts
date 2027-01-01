@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { type ClientMessages, blurPosition, clientProtocol, lonLatToTile, zoneIdAt } from '../../packages/shared/src/index.ts';
+import { type ClientMessages, PROTOCOL_VERSION, blurPosition, clientProtocol, lonLatToTile, serverProtocol, zoneIdAt } from '../../packages/shared/src/index.ts';
 
 const HOME = { latitude: 50.846_712, longitude: 4.352_345 };
 
@@ -43,4 +43,26 @@ test('a refusal leads to a manual choice', async ({ browser }) => {
   await expect(page.getByRole('alert')).toContainText('Choisissez une ville');
   await page.getByRole('button', { name: 'Apparaître ici' }).tap();
   await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+});
+
+test('a suspended guest who presses Play keeps the key of his character', async ({ page }) => {
+  const asked: string[] = [];
+  await page.addInitScript(() => localStorage.setItem('bml.token', 'the-only-key'));
+  await page.routeWebSocket('**/ws', (ws) =>
+    ws.onMessage((payload) => {
+      const m = clientProtocol.decode(payload as Buffer);
+      asked.push(m.name);
+      if (m.name === 'hello') ws.send(Buffer.from(serverProtocol.encode('hello', { version: PROTOCOL_VERSION, test: false })));
+      if (m.name === 'session.resume') ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
+      if (m.name === 'session.guest') ws.send(Buffer.from(serverProtocol.encode('session.ok', { account: 1, name: 'x', guest: true, admin: false, spawned: false, token: 'another' })));
+    }),
+  );
+  await page.goto('/');
+  await page.waitForTimeout(5000);
+  // Still there once a toast would have gone.
+  await expect(page.getByRole('alert')).toContainText('Ce compte est suspendu');
+  await page.getByRole('button', { name: 'Jouer' }).click();
+  await expect.poll(() => asked.length).toBe(3);
+  expect(asked).toEqual(['hello', 'session.resume', 'session.resume']);
+  expect(await page.evaluate(() => localStorage.getItem('bml.token'))).toBe('the-only-key');
 });

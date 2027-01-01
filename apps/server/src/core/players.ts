@@ -1,10 +1,11 @@
 import {
   type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
-  indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, stepMovement, wrapX, zoneIdAt,
+  indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, reaches, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
 import { TICK_MS } from './clock.ts';
 import { writeSnapshot } from './interest.ts';
+import { REACH } from './inventory.ts';
 import { inSnapshot } from './persist.ts';
 import { type Box, Ent, PlayerEnt, chunksAround } from './world.ts';
 import { VIEW_CHUNKS } from './zones.ts';
@@ -121,14 +122,16 @@ export class Players {
       adopted.epoch = row.epoch;
       return void this.#attachById(id, gateway);
     }
-    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot({ x: row.x, y: row.y, level: row.level }), row.comps);
+    const firstTime = !boxes.rows.length;
+    const saved = { x: row.x, y: row.y, level: row.level };
+    // Nobody is born inside the closed house of somebody else.
+    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot(saved, firstTime ? (at) => !world.roomOf(at) : undefined), row.comps);
     delete p.comps.ride;
     p.name = row.name;
     p.account = row.account_id;
     p.epoch = row.epoch;
     p.data = row.data;
     p.containers = boxes.rows.map((c) => ({ id: c.id, kind: c.kind, owner: id, slots: c.slots.map((s) => s ?? undefined) }));
-    const firstTime = !p.containers.length;
     world.add(p);
     const defaults: Partial<Components> = { dir: 64, flags: 0, look: { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 }, hp: { now: 100, max: 100 }, held: 0, gear: [] };
     world.set(p, { ...defaults, ...p.comps, name: p.name, flags: (p.comps.flags ?? 0) & ~FLAG.offline });
@@ -143,7 +146,8 @@ export class Players {
     this.#attach(p, gateway);
     void mailbox.poll();
   }
-  #freeSpot(pos: Pos): Pos {
+  /** Around a place, without going through a wall. */
+  #freeSpot(pos: Pos, fits = (at: Pos): boolean => this.#core.world.canPerceive(at, pos)): Pos {
     const { world } = this.#core;
     for (let r = 0; r < 24; r++) {
       for (let dy = -r; dy <= r; dy++) {
@@ -151,7 +155,7 @@ export class Players {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const x = Math.floor(wrapX(pos.x + dx));
           const y = Math.floor(clampY(pos.y + dy));
-          if (world.zones.has(zoneIdAt(x, y)) && !world.blocked(x, y, pos.level)) return r === 0 ? pos : { x: x + 0.5, y: y + 0.5, level: pos.level };
+          if (world.zones.has(zoneIdAt(x, y)) && !world.blocked(x, y, pos.level) && fits({ x, y, level: pos.level })) return r === 0 ? pos : { x: x + 0.5, y: y + 0.5, level: pos.level };
         }
       }
     }
@@ -165,10 +169,11 @@ export class Players {
     return true;
   }
   #attach(p: PlayerEnt, gateway: string): void {
-    const { bus, config, clock, world } = this.#core;
+    const { bus, clock, world } = this.#core;
     if (p.gateway && p.gateway !== gateway) bus.send(p.gateway, 'session.replaced', p.id);
     p.gateway = gateway;
     p.sentChunks.clear();
+    p.staleChunks.clear();
     p.reset = true;
     p.seq = 0;
     p.ackedSeq = -1;
@@ -177,7 +182,7 @@ export class Players {
     this.#sky.delete(p.id);
     world.set(p, { flags: (p.comps.flags ?? 0) & ~FLAG.offline });
     this.#announce(p);
-    this.#core.send(p.id, 'welcome', { player: p.id, name: p.name, pos: p.pos, seed: config.seed, now: clock.now(), scale: clock.scale });
+    this.#core.send(p.id, 'welcome', { player: p.id, name: p.name, pos: p.pos, now: clock.now(), scale: clock.scale });
     this.#core.inventory.sendAll(p);
     this.#core.emit('player.connected', { player: p.id });
   }
@@ -246,9 +251,11 @@ export class Players {
   /** Same place (or the stair, `at`), other level, with everything that moves with it. False when there is no room to stand. */
   async changeLevel(e: Ent, level: number, at: Vec = e.pos): Promise<boolean> {
     const { world, zones, riding } = this.#core;
-    const { zone } = e;
+    const { zone, pos: from } = e;
     await zones.level(zone, level);
     if (e.frozen || world.entities.get(e.id) !== e || e.zone !== zone || !world.zones.get(zone)?.levels.has(level)) return false;
+    // Generating the level takes time, and he may have gone elsewhere.
+    if (!reaches(e.pos, { ...at, level: from.level }, REACH)) return false;
     const to = this.#freeSpot({ x: at.x, y: at.y, level });
     if (distance(to, at) > 2) return false;
     const group = riding.group(e);
@@ -363,6 +370,14 @@ export class Players {
   }
 
   // ---- Inputs ----------------------------------------------------------------------------------------------------
+  /**
+   * The entity an intent names, if the player may know of it. Any other answers like one that does not exist: a
+   * different refusal would tell where somebody is to whoever tries ids.
+   */
+  seen(p: PlayerEnt, id: number): Ent | undefined {
+    const e = this.#core.world.entities.get(id);
+    return e && chunksAround(p.pos, SIGHT_CHUNKS).includes(e.chunk) && this.#core.world.canPerceive(p, e) ? e : undefined;
+  }
   /** An intent from a gateway. If the player has just left, it follows him. */
   intent(id: number, m: ClientMessage, hops: number): void {
     const { world, bus, config, hooks } = this.#core;
@@ -452,19 +467,25 @@ export class Players {
   }
   #terrain(p: PlayerEnt): void {
     const { world } = this.#core;
-    // Nothing of another level, neither now nor later: it would tell what happens under the feet.
-    const other = [...p.sentChunks].filter((c) => chunkOf(c).level !== p.pos.level);
-    if (other.length) this.#dropChunks(p, other);
+    const wanted = chunksAround(p.pos, VIEW_CHUNKS);
+    // One more around, for those who walk back and forth on an edge. Nothing of another level.
+    const keep = new Set(chunksAround(p.pos, VIEW_CHUNKS + 1));
+    const behind = [...p.sentChunks].filter((c) => !keep.has(c));
+    if (behind.length) this.#dropChunks(p, behind);
     for (const [chunk, changes] of world.tileEvents) {
       if (!p.sentChunks.has(chunk)) continue;
+      // Out of view, a change would tell that someone is at work there: not a word until he comes back.
+      if (!wanted.includes(chunk)) {
+        p.staleChunks.add(chunk);
+        continue;
+      }
       const list = changes.map((t) => {
         const o = world.tile(t.x, t.y, t.level);
         return { at: indexInChunk(t.x, t.y), ground: o?.ground ?? 0, object: o?.object ?? 0 };
       });
       for (let i = 0; i < list.length; i += 1024) this.#core.send(p.id, 'tiles', { chunk, changes: list.slice(i, i + 1024) });
     }
-    const wanted = chunksAround(p.pos, VIEW_CHUNKS);
-    const missing = wanted.filter((c) => !p.sentChunks.has(c));
+    const missing = wanted.filter((c) => !p.sentChunks.has(c) || p.staleChunks.has(c));
     if (missing.length) {
       const near = (c: number): number => {
         const o = chunkOrigin(c);
@@ -476,16 +497,16 @@ export class Players {
         if (!data) continue;
         this.#core.send(p.id, 'chunk', data);
         p.sentChunks.add(chunk);
+        p.staleChunks.delete(chunk);
         if (--left === 0) break;
       }
     }
-    if (p.sentChunks.size > (VIEW_CHUNKS * 2 + 3) ** 2) {
-      const keep = new Set(chunksAround(p.pos, VIEW_CHUNKS + 1));
-      this.#dropChunks(p, [...p.sentChunks].filter((c) => !keep.has(c)));
-    }
   }
   #dropChunks(p: PlayerEnt, chunks: number[]): void {
-    for (const c of chunks) p.sentChunks.delete(c);
+    for (const c of chunks) {
+      p.sentChunks.delete(c);
+      p.staleChunks.delete(c);
+    }
     for (let i = 0; i < chunks.length; i += 256) this.#core.send(p.id, 'chunk.drop', { chunks: chunks.slice(i, i + 256) });
   }
   #chunk(chunk: number): { chunk: number; biome: number; ground: Uint8Array; objects: Uint16Array } | undefined {

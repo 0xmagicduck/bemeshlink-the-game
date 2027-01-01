@@ -65,6 +65,8 @@ export class PlayerEnt extends Ent implements Player {
   reset = true;
   known = new Set<number>();
   sentChunks = new Set<number>();
+  /** Among them, those that changed out of view: sent again when they come back in view. */
+  staleChunks = new Set<number>();
   /** Foreign containers on display: container id -> entity id. */
   open = new Map<number, number>();
   get online(): boolean {
@@ -428,19 +430,21 @@ export class World {
     if (!t || content.grounds.byId(t.ground)?.opaque || content.objects.byId(t.object)?.opaque) return true;
     return this.#stands(x, y, level, (def, e) => def.opaque && !e.comps.open);
   }
-  sight(from: Pos, to: Pos): boolean {
+  /** Nothing opaque in between, and no passing where two walls touch by a corner. With `blocked`, whether a body gets there straight: a window or a fence stops it. */
+  sight(from: Pos, to: Pos, stops: 'opaque' | 'blocked' = 'opaque'): boolean {
     if (from.level !== to.level) return false;
     const dx = deltaX(from.x, to.x);
     const dy = to.y - from.y;
     const steps = Math.ceil(Math.hypot(dx, dy) * 4);
     let [lastX, lastY] = [Math.floor(from.x), Math.floor(from.y)];
-    for (let i = 1; i < steps; i++) {
+    for (let i = 1; i <= steps; i++) {
       const x = Math.floor(wrapX(from.x + (dx * i) / steps));
       const y = Math.floor(from.y + (dy * i) / steps);
       if (x === lastX && y === lastY) continue;
+      if (x !== lastX && y !== lastY && this[stops](lastX, y, from.level) && this[stops](x, lastY, from.level)) return false;
       [lastX, lastY] = [x, y];
       // The end tiles do not count: one can look at a wall.
-      if ((x !== Math.floor(to.x) || y !== Math.floor(to.y)) && this.opaque(x, y, from.level)) return false;
+      if ((x !== Math.floor(to.x) || y !== Math.floor(to.y)) && this[stops](x, y, from.level)) return false;
     }
     return true;
   }

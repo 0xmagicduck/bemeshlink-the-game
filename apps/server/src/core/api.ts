@@ -77,6 +77,8 @@ export interface Guards {
   /** Ids only: the speaker may be anywhere. Used for blocks. */
   hear: [listener: number, speaker: number];
   travel: [player: Player];
+  /** Asked at the gateway before a socket is accepted: limits per address. */
+  connect: [ip: string];
 }
 
 /** Order of the systems in a tick; any number between is fine. Movement runs at 0, snapshots after everything. */
@@ -125,7 +127,10 @@ export type ServerContext = {
   readonly lot: Lot;
   readonly config: { readonly testMode: boolean; readonly seed: number; readonly process: string; readonly env: NodeJS.ProcessEnv };
   log(level: 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>): void;
-  /** For gameplay draws. Use `rng(seed, ...)` from shared when a draw must be reproducible. */
+  /**
+   * For gameplay draws: nobody can foresee it. `rng(seed, ...)` from shared is reproducible, hence only for what may be
+   * known, like terrain: what players see of the ground betrays the seed. A hidden thing (vein, loot) is drawn here and saved.
+   */
   readonly rng: Rng;
   /** Game time in ms. Cooldowns, timers and stored dates all use it. */
   readonly clock: { now(): number };

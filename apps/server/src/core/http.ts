@@ -1,8 +1,13 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import type { Core } from './core.ts';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
+
+const pathOf = (req: IncomingMessage): string => req.url?.split('?')[0] ?? '';
+/** A real answer: the proxy takes a silent cut for the death of this process. */
+export const refuseUpgrade = (socket: Duplex, status: string): void => void socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 
 /** `/ws`, `/healthz`, `/metrics` and the endpoints of the modules under `/api/<lot>/`. The client files are served by Vite or Caddy. */
 export class Http {
@@ -14,8 +19,17 @@ export class Http {
     this.#core = core;
     this.#server = createServer((req, res) => void this.#handle(req, res));
     this.#server.on('upgrade', (req, socket, head) => {
-      if (new URL(req.url ?? '/', 'http://x').pathname === '/ws' && !core.stopping) core.gateway.upgrade(req, socket, head);
-      else socket.destroy();
+      // Node has just taken its own listeners off: without these two precautions, any failure here ends the process.
+      socket.on('error', () => socket.destroy());
+      try {
+        // Cut without an answer, the proxy tries the other process.
+        if (core.stopping) socket.destroy();
+        else if (pathOf(req) !== '/ws') refuseUpgrade(socket, '404 Not Found');
+        else core.gateway.upgrade(req, socket, head);
+      } catch (e) {
+        core.log('error', 'upgrade failed', { error: String((e as Error).stack) });
+        socket.destroy();
+      }
     });
   }
   listen(): Promise<number> {
@@ -32,14 +46,17 @@ export class Http {
 
   async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      const url = new URL(req.url ?? '/', 'http://x');
-      if (url.pathname === '/healthz') return await this.#health(res);
-      if (url.pathname === '/metrics') return this.#metrics(req, res);
-      const handler = this.routes.get(`${req.method === 'HEAD' ? 'GET' : req.method} ${url.pathname}`) ?? this.#prefix(req.method ?? '', url.pathname);
+      const path = pathOf(req);
+      const url = URL.parse(`http://x${req.url}`);
+      // A path that needs cleaning (`/api/..\metrics`) is refused: the proxy may have read another one in it.
+      if (url?.pathname !== path) return void res.writeHead(400).end();
+      if (path === '/healthz') return await this.#health(res);
+      if (path === '/metrics') return this.#metrics(req, res);
+      const handler = this.routes.get(`${req.method === 'HEAD' ? 'GET' : req.method} ${path}`) ?? this.#prefix(req.method ?? '', path);
       if (!handler) return void res.writeHead(404).end();
       await handler(req, res, url);
     } catch (e) {
-      this.#core.log('error', 'http handler failed', { path: req.url?.split('?')[0], error: String((e as Error).stack) });
+      this.#core.log('error', 'http handler failed', { path: pathOf(req), error: String((e as Error).stack) });
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }

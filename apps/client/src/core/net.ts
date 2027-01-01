@@ -83,6 +83,9 @@ export class Net {
   }
   /** Dropped when the socket is not open: an intent has no meaning later. */
   send<K extends ClientMessageName>(name: K, data: ClientMessages[K]): void {
+    // The stored token is the only key of a guest (suspended, or the server failed): a new one would erase it.
+    const token = name === 'session.guest' && localStorage.getItem(TOKEN);
+    if (token) return this.send('session.resume', { token });
     if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(clientProtocol.encode(name, data));
   }
   /** Tests: cut the line without saying goodbye. */

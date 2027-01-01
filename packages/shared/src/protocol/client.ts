@@ -1,10 +1,10 @@
 import * as c from './common.ts';
-import { type Infer, type Message, array, bool, i8, messageTable, oneOf, optional, position, str, struct, u16, u32, u8, union, varint } from './schema.ts';
+import { type Infer, type Message, array, bool, i8, messageTable, oneOf, optional, position, str, struct, tileIndex, u16, u32, u8, union, varint } from './schema.ts';
 
 const none = struct({});
 const slotRef = { container: c.id, slot: c.slot };
 const password = str(128);
-const tile = { x: varint, y: varint };
+const tile = { x: tileIndex, y: tileIndex };
 
 /**
  * Intents. The server checks everything: range, cooldown, ownership, quantity. Unless noted "gateway", an intent is

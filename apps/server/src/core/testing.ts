@@ -116,7 +116,7 @@ export class TestClient {
     await this.next('hello');
   }
   static async guest(port: number, at: Vec, name?: string): Promise<TestClient> {
-    const c = new TestClient(port);
+    const c = new this(port);
     await c.hello();
     c.send('session.guest', { ...(name && { name }) });
     await c.next('session.ok');
@@ -125,7 +125,7 @@ export class TestClient {
     return c;
   }
   static async resume(port: number, token: string): Promise<TestClient> {
-    const c = new TestClient(port);
+    const c = new this(port);
     await c.hello();
     c.token = token;
     c.send('session.resume', { token });

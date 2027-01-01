@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import type { RadioDef, Pos } from '@bml/shared';
-import { hearVoice, linkBudget } from '@bml/shared/rules/d-radio/index';
+import { type LinkInput, acknowledged, hearVoice, shownSignal } from '@bml/shared/rules/d-radio/index';
 import type { Player, ServerModule } from '../../core/api.ts';
 
 declare module '@bml/shared/registry' {
@@ -18,7 +18,6 @@ const PUBLIC_CHANNEL = 1;
 const HANDHELD_HEIGHT = 1.5;
 const LISTEN_MS = 2000;
 const EXPIRY_MS = 15_000;
-const clamp = (v: number, min: number, max: number): number => Math.round(Math.min(Math.max(v, min), max));
 
 const notBuilt = (): never => {
   throw new Error('built by lot D');
@@ -119,11 +118,13 @@ export const module: ServerModule = {
           for (const [player, rx] of receivers) {
             if (performance.now() - rx.at > EXPIRY_MS) receivers.delete(player);
             else if (player !== tx.player && rx.freq === tx.freq && !ctx.allowed('hear', player, tx.player)) {
-              const link = linkBudget({ from: { pos: tx.pos, height: HANDHELD_HEIGHT, gain: tx.gain, txPower: tx.txPower }, to: { pos: rx.pos, height: HANDHELD_HEIGHT, gain: rx.gain, sensitivity: rx.sensitivity }, freq: tx.freq, now });
-              if (!link.ok) continue;
-              heard++;
+              const path: LinkInput = { from: { pos: tx.pos, height: HANDHELD_HEIGHT, gain: tx.gain, txPower: tx.txPower }, to: { pos: rx.pos, height: HANDHELD_HEIGHT, gain: rx.gain, sensitivity: rx.sensitivity }, freq: tx.freq, now };
+              if (acknowledged(path)) heard++;
+              // The words that go through tell no more than the needle.
+              const signal = shownSignal(path);
+              if (!signal) continue;
               ctx.effect(player, 'radio.fact', { received: { kind: 'voice', freq: tx.freq } });
-              ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: hearVoice(tx.text, link.snr, () => ctx.rng.next()), signal: { snr: clamp(link.snr, -128, 127), rssi: clamp(link.rssi, -32_768, 32_767) }, hops: 0 });
+              ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: hearVoice(tx.text, signal.snr, () => ctx.rng.next()), signal, hops: 0 });
             }
           }
           if (heard) ctx.effect(tx.player, 'radio.fact', { delivered: { hops: 1 } });

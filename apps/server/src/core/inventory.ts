@@ -246,9 +246,9 @@ export class Inventory {
     if (stack) this.drop(p.pos, [stack]);
   }
   pickup(p: PlayerEnt, id: number): void {
-    const { world } = this.#core;
-    const e = world.entities.get(id);
-    if (!e || e.kind !== 'item') return;
+    const { world, players } = this.#core;
+    const e = players.seen(p, id);
+    if (e?.kind !== 'item') return this.#core.toast(p.id, 'warning', 'error.gone');
     if (e.ghost) return this.#core.toast(p.id, 'warning', 'error.acrossBorder');
     if (!this.#reaches(p, e)) return this.#core.toast(p.id, 'warning', 'error.tooFar');
     const veto = this.#core.allowed('item.pickup', p, e);

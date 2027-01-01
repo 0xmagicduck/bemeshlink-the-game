@@ -182,7 +182,7 @@ function hostOf(core: Core, id: number): string | undefined {
 
 /** What the core itself handles, and the test tools. */
 function registerCore(core: Core): void {
-  const { hooks, inventory, bus, world } = core;
+  const { hooks, inventory, bus, world, players } = core;
   const intent: ServerContext['intent'] = (name, handler, options) => once(hooks.intents, name, { handler: handler as never, dead: options?.dead ?? false }, 'intent');
   intent('inv.move', (p, d) => inventory.move(p as PlayerEnt, d));
   intent('inv.drop', (p, d) => inventory.dropSlot(p as PlayerEnt, d));
@@ -190,7 +190,7 @@ function registerCore(core: Core): void {
   intent('hold', (p, d) => inventory.hold(p as PlayerEnt, d.slot));
   intent('container.close', (p, d) => inventory.close(p as PlayerEnt, d.container));
   intent('container.open', (p, d) => {
-    const entity = world.entities.get(d.entity);
+    const entity = players.seen(p as PlayerEnt, d.entity);
     const veto = entity ? inventory.open(p as PlayerEnt, entity) : 'error.gone';
     if (veto) core.toast(p.id, 'warning', veto);
   });
@@ -203,7 +203,7 @@ function registerCore(core: Core): void {
     for (const e of world.near(p.pos, VOICE_RANGE, 'player')) if (e.id === p.id || (world.canPerceive(e, p as PlayerEnt) && !core.allowed('hear', e.id, p.id))) core.send(e.id, 'talk', { from: p.id, name: p.name, text });
   });
   const ride = (run: (p: PlayerEnt, e: Ent) => string | undefined) => (p: Entity, entity: number) => {
-    const e = world.entities.get(entity);
+    const e = players.seen(p as PlayerEnt, entity);
     const veto = e ? run(p as PlayerEnt, e) : 'error.gone';
     if (veto) core.toast(p.id, 'warning', veto);
   };
@@ -211,22 +211,30 @@ function registerCore(core: Core): void {
   intent('ride.mount', (p, d) => mount(p, d.entity));
   intent('ride.dismount', (p) => core.riding.dismount(p as PlayerEnt), { dead: true });
   intent('ride.hitch', (p, d) => ride((who, carrier) => {
-    const cart = d.cart === undefined ? undefined : world.entities.get(d.cart);
+    const cart = d.cart === undefined ? undefined : players.seen(who, d.cart);
     return d.cart !== undefined && !cart ? 'error.gone' : core.riding.hitch(who, carrier, cart);
   })(p, d.carrier));
   // Stairs and doors of the generator, and those players build: one rule each, whoever draws them.
   intent('climb', async (p, d) => {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
-    const def = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0) ?? content.structures.byId(world.structureAt(d.x, d.y, at.level)?.def ?? 0);
+    const object = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
+    const structure = object ? undefined : world.structureAt(d.x, d.y, at.level);
+    const def = object ?? content.structures.byId(structure?.def ?? 0);
     const way = def?.leads && (def.leads === 'down' ? -1 : 1);
-    if (!way || !reaches(p.pos, at, REACH)) return core.toast(p.id, 'warning', 'error.tooFar');
+    // The body goes there, so nothing solid may stand in between: seeing the stair through a window is not enough.
+    if (!way || !reaches(p.pos, at, REACH) || !world.canPerceive(p as PlayerEnt, at) || !world.sight(p.pos, at, 'blocked')) return core.toast(p.id, 'warning', 'error.tooFar');
+    const veto = structure && core.allowed('structure.use', p, structure);
+    if (veto) return core.toast(p.id, 'warning', veto);
     if (p.comps.ride && !def.ramp) return core.toast(p.id, 'warning', 'error.notRiding');
     if (!(await core.players.changeLevel(p as PlayerEnt, at.level + way, at))) core.toast(p.id, 'warning', 'error.wayBlocked');
   });
   intent('door.toggle', (p, d) => {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
     const door = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
-    if (!door?.toggles || !reaches(p.pos, at, REACH)) return;
+    if (!door?.toggles) return;
+    // From one side or the other, in view of the threshold. A door counts as outside: `canPerceive` would say yes from behind any wall.
+    const thresholds = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: wrapX(at.x + dx!), y: at.y + dy!, level: at.level }));
+    if (!reaches(p.pos, at, REACH) || !thresholds.some((t) => !world.opaque(Math.floor(t.x), Math.floor(t.y), t.level) && world.sight(p.pos, t))) return core.toast(p.id, 'warning', 'error.tooFar');
     const other = content.objects.need(door.toggles);
     // Nobody is shut inside a door.
     if (other.solid && world.near(at, 1).some((e) => e.kind !== 'item' && Math.abs(e.pos.x - at.x) < 0.8 && Math.abs(e.pos.y - at.y) < 0.8)) return core.toast(p.id, 'warning', 'error.wayBlocked');
