@@ -324,3 +324,90 @@ test('nobody walks away with the animal of another, nor looks into its bags', as
   expect(ctx.allowed('attack', { id: 99 }, core.world.entities.get(cow)!)).toBeUndefined();
   expect(core.world.entities.get(cow)!.comps.animal!.keeper).toBe(keeper.id);
 });
+
+test('a closed stable says nothing of who sleeps inside, until its door opens', async () => {
+  const game = await start('stable', 1);
+  const core = game.cores[0]!;
+  const middle: Pos = { x: ramp.x - 8.5, y: border.y - 0.5, level: 0 };
+  const keeper = await enter(game, 0, ramp);
+  await keeper.command('tp', middle.x, middle.y);
+  await keeper.until('in the house', () => core.world.roomOf(keeper.pos) > 0);
+  const [goat] = (await made(keeper, 'goat', 1, 'tame')) as [number];
+  await keeper.until('seen', () => keeper.entities.has(goat));
+  expect(core.world.roomOf(core.world.entities.get(goat)!.pos)).toBeGreaterThan(0);
+  const shut = content.objects.need('door-closed').id;
+  const door = Array.from({ length: 576 }, (_, i) => ({ x: Math.floor(middle.x) + (i % 24) - 12, y: Math.floor(middle.y) + Math.floor(i / 24) - 12 })).find((t) => core.world.tile(t.x, t.y, 0)?.object === shut)!;
+  const way = door.y > middle.y ? 1 : -1;
+  const passer = await enter(game, 0, { x: door.x + 0.5, y: door.y + 0.5 + 2 * way, level: 0 });
+  await pause(800);
+  passer.send('animal.feed', { entity: goat });
+  await toast(passer, 'error.tooFar');
+  expect(passer.entities.has(goat)).toBe(false);
+  core.world.place(core.world.entities.get(goat)!, { x: door.x + 0.5, y: door.y + 0.5 - 1.2 * way, level: 0 });
+  passer.send('door.toggle', door);
+  await passer.until('seen through the door', () => passer.entities.has(goat));
+});
+
+test('a process that dies loses its last seconds and nothing else: one saddle, one bird, one litter', async () => {
+  const game = await start('crash', 1, { BML_FLUSH_MS: '600000' });
+  let core = game.cores[0]!;
+  let { c } = await settle(game);
+  const at = { ...c.pos };
+  for (const key of ['saddle', 'paper']) await c.command('give', item(key), 1);
+  const [horse] = (await made(c, 'horse', 1, 'tame')) as [number];
+  const [bird] = (await made(c, 'pigeon', 1, 'tame')) as [number];
+  const [doe] = (await made(c, 'goat', 1, 'tame')) as [number];
+  await c.until('seen', () => [horse, bird, doe].every((id) => c.entities.has(id)));
+  const loft = core.spawn({ kind: 'structure', def: content.structures.need('pigeon-loft').id, pos: { ...at, x: at.x + 2 }, containers: [] }, 'g-survival')!;
+  await pause(1500);
+  // It was raised there, and is far from it now.
+  stateOf(core, bird).nest = { ...at, x: at.x - 30, loft: loft.id, name: 'Ida', raiser: c.id };
+  Object.assign(stateOf(core, doe), { dueAt: core.clock.now() + 60_000 });
+  for (const id of [bird, doe]) createContext(core, 'r-animals').touch(core.world.entities.get(id)!);
+  await core.persistence.flush();
+
+  const act = async (): Promise<void> => {
+    c.send('animal.gear', { entity: horse, gear: 'saddle', on: true });
+    await c.until('saddled', () => c.entities.get(horse)?.comps.animal?.gear.length);
+    c.send('letter.send', { pigeon: bird, text: 'Tout va bien.' });
+    await toast(c, 'animals.flewOff');
+    await c.command('clock', 1, 2);
+    await c.until('born', () => [...c.entities.values()].some((e) => e.comps.animal?.age === 'young'));
+  };
+  /** What PostgreSQL holds: saddles in a bag or on a back, birds on the ground or in the air, sheets not written, kids. */
+  const counted = async (): Promise<number[]> => {
+    const one = async (sql: string): Promise<number> => Number((await core.db.query<{ n: string }>(sql)).rows[0]!.n);
+    const kind = (key: string, more = ''): string => `SELECT count(*) AS n FROM entities WHERE kind = 'animal' AND def = ${content.animals.need(key).id} ${more}`;
+    const stacks = (key: string): string => `SELECT count(*) AS n FROM containers, jsonb_array_elements(slots) s WHERE jsonb_typeof(s) = 'object' AND (s->>'item')::int = ${item(key)}`;
+    return [
+      (await one(stacks('saddle'))) + (await one(kind('horse', `AND comps->'animal'->'gear' ? 'saddle'`))),
+      (await one(kind('pigeon', `AND comps->'animal' ? 'keeper'`))) + (await one('SELECT count(*) AS n FROM letters WHERE bird IS NOT NULL')),
+      (await one(stacks('paper'))) + (await one('SELECT count(*) AS n FROM letters')),
+    ];
+  };
+  const die = async (): Promise<void> => {
+    await core.db.query('UPDATE zones SET epoch = epoch + 1');
+    await expect(core.stop()).rejects.toThrow();
+    core = await game.start(0);
+    const back = await TestClient.resume(game.ports[0]!, c.token);
+    open.clients.push(back);
+    c = back;
+    await c.until('there', () => c.entities.has(horse));
+  };
+  await act();
+  await die();
+  expect(await counted()).toEqual([1, 1, 1]);
+  expect(c.entities.get(horse)!.comps.animal!.gear).toEqual([]);
+  expect([c.count(item('saddle')), c.count(item('paper')), c.entities.has(bird)]).toEqual([1, 1, true]);
+  const kids = (): number => [...core.world.entities.values()].filter((e) => e.kind === 'animal' && stateOf(core, e.id).parents[0] === doe).length;
+  // The same gestures again, saved this time: the birth of the first life was never written.
+  await c.until('at hand', () => Math.hypot(c.entities.get(bird)!.comps.pos!.x - c.pos.x, c.entities.get(bird)!.comps.pos!.y - c.pos.y) < 2.5 || void c.send('animal.whistle', {}), 20_000);
+  await act();
+  const born = kids();
+  await core.persistence.flush();
+  await die();
+  expect(await counted()).toEqual([1, 1, 1]);
+  expect([c.count(item('saddle')), c.count(item('paper')), c.entities.has(bird)]).toEqual([0, 0, false]);
+  expect(kids()).toBe(born);
+  expect(born).toBeLessThanOrEqual(2);
+});

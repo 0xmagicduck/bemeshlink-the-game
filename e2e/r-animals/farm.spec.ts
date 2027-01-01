@@ -175,10 +175,3 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   }).toPass({ timeout: 20_000 });
   await p.command('weather');
 });
-
-test.afterEach(async ({ page }, info) => {
-  if (info.status === info.expectedStatus) return;
-  const n = `data/tmp/stuck-${Date.now()}`;
-  await page.screenshot({ path: `${n}.png` });
-  console.log('STUCK', n, await page.evaluate(() => { const b = (globalThis as any).bml; const w = b.world; const q = w.predicted; const s = (e: any) => [e.id, e.kind, e.def, e.shown.x - q.x, e.shown.y - q.y, e.comps.animal, e.comps.carrier, e.comps.dir]; return JSON.stringify({ q, me: s(w.entities.get(w.me.value.id)), near: [...w.entities.values()].filter((e: any) => Math.hypot(e.shown.x - q.x, e.shown.y - q.y) < 8).map(s), blocked: [-2, -1, 0, 1, 2].map((dy) => [-3, -2, -1, 0, 1, 2, 3].map((dx) => +w.blocked(Math.floor(q.x) + dx, Math.floor(q.y) + dy))) }); }));
-});

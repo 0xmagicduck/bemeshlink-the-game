@@ -30,7 +30,7 @@ const recipes: RecipeDef[] = (
     [203, 'pack-bags', 'Sacoches', 'Saddlebags', 'pack-bags', { in: { reed: 10, rope: 2 }, s: 40, skill: 'crafting' }],
     [204, 'tomme', 'Mouler une tomme', 'Press a cheese', 'tomme', { in: { milk: 5, salt: 1 }, s: 60, skill: 'cooking' }],
     [205, 'waffle', 'Cuire des gaufres', 'Bake waffles', 'waffle', { in: { flour: 2, egg: 2, milk: 2 }, out: 3, s: 20, at: 'campfire', skill: 'cooking' }],
-    [206, 'amadou', 'Battre l’amadou', 'Beat amadou', 'raw-hide', { in: { mushroom: 6 }, s: 40, tool: 'hammer', skill: 'crafting' }],
+    [206, 'amadou', 'Battre l’amadou', 'Beat amadou', 'raw-hide', { in: { mushroom: 8 }, s: 180, tool: 'hammer', skill: 'crafting' }],
     [207, 'hazel-fat', 'Presser les noisettes', 'Press hazelnuts', 'tallow', { in: { hazelnut: 2 }, s: 15, skill: 'cooking' }],
     [208, 'nettle-sinew', 'Retordre l’ortie', 'Twist nettle yarn', 'sinew', { in: { nettle: 2 }, s: 20, skill: 'crafting' }],
     [209, 'nitre-bed', 'Lessiver le fumier', 'Leach manure', 'saltpetre', { in: { manure: 6 }, s: 90, tool: 'bucket', skill: 'husbandry' }],
