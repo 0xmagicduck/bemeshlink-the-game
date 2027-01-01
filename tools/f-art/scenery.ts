@@ -3,7 +3,7 @@ import { type Draw, type Pic, type Point, dice } from './draw.ts';
 import { stone } from './items.ts';
 
 /** What stands on the map. A drawing stands on the bottom of its frame, in the middle; `w` and `h` leave room for its shadow. */
-export type Piece = { w: number; h: number; paint: Draw; /** Absent: under its feet. `false`: it is flat, or fills its tile */ shadow?: false | readonly [cx: number, cy: number, rx: number, ry: number] };
+export type Piece = { w: number; h: number; paint: Draw; /** Absent: under its feet. `false`: it is flat, or fills its tile */ shadow?: false | readonly [cx: number, cy: number, rx: number, ry: number]; /** No outline */ soft?: true };
 export type Scenery = Record<string, Piece>;
 export const piece = (w: number, h: number, paint: Draw, shadow?: Piece['shadow']): Piece => ({ w, h, paint, ...(shadow !== undefined && { shadow }) });
 const tile = (paint: Draw): Piece => piece(32, 32, paint, false);
@@ -32,7 +32,7 @@ function crown(g: Pic, cx: number, cy: number, rx: number, ry: number, ramp: Ram
     if (roll(3)) g.f(Math.round(x), Math.round(y), 2, 2, ramp, (a > 130 && a < 300 ? 3 : 1) + lift);
   }
 }
-const snow = (g: Pic, ...on: [x: number, y: number, w: number][]): void => on.forEach(([x, y, w]) => void g.f(x, y, w, 2, 'bone', 5).f(x + 1, y + 2, Math.max(w - 3, 1), 1, 'steel', 4));
+const snow = (g: Pic, ...on: [x: number, y: number, w: number][]): void => on.forEach(([x, y, w]) => void g.e(x + w / 2, y + 1, w / 2 + 0.8, 1.3, 'bone', 5, 5));
 /** Branches without leaves, from a fork. */
 const bare = (g: Pic, x: number, top: number, foot: number, spread: number, ramp: Ramp = 'wood', seed = 1): void => {
   const roll = dice(seed);
@@ -67,7 +67,15 @@ const pine = (season: Season, seed: number): Piece =>
         for (let x = -half + 1; x < half - 1; x += 3) g.p([[18 + x - 1.6, top + deep - 1], [18 + x + 1.8, top + deep - 1], [18 + x + roll(2), top + deep + 2.4]], 'pine', x < -half * 0.3 ? 4 : x < half * 0.3 ? 3 : 2, 0);
         for (let i = 0; i < half; i++) g.tone(18 - Math.floor(half * 0.7) + roll(Math.floor(half * 1.4)), top + 5 + roll(deep - 6), 2, 1, roll(2) ? 1 : -1);
       });
-      if (season === 'winter') snow(g, [Math.round(18 - half * 0.5), top + Math.floor(deep * 0.55), Math.round(half * 0.7)], [18, top + Math.floor(deep * 0.8), 4], [17, top, 2]);
+      // Snow lies on the lit side of each bough, in lumps.
+      if (season === 'winter') {
+        for (const [at, w] of [[0.3, 1], [0.58, 1], [0.86, 1]] as const) {
+          const y = top + deep * at;
+          const r = half * at;
+          g.e(18 - r * 0.45, y, r * 0.5 * w, 1.9, 'bone', 4, 5).e(18 + r * 0.3, y + 1.4, r * 0.3, 1.3, 'bone', 3, 4);
+        }
+        if (top === 3) g.e(18, 4.5, 1.6, 2, 'bone', 5, 5);
+      }
     }
   }, [20, 56, 13, 3.4]);
 const birch = (season: Season, seed: number): Piece =>
@@ -126,14 +134,14 @@ const PLANTS: Scenery = {
   'fallen-branch': piece(34, 20, (g) => void g.l(3, 15, 27, 9, 4, 'wood', 3, 2).l(27, 9, 32, 5, 1.8, 'wood', 3, 1).l(17, 11, 20, 4, 1.8, 'wood', 3, 1).l(12, 13, 17, 17, 1.6, 'wood', 3, 1).e(4, 15, 1.4, 2, 'wood', 5, 5).p([[20, 5], [25, 2], [24, 6]], 'leaf', 4)),
   ...seasons('bush', (s) => piece(34, 28, (g) => { if (s === 'winter') for (let i = 0; i < 7; i++) g.l(17, 25, 5 + i * 4, 6 + Math.abs(i - 3) * 2, 1.4, 'wood', 3, 1); else crown(g, 17, 14, 14, 10.5, s === 'autumn' ? 'rust' : 'pine', 21, 1); })),
   ...seasons('hedge', (s) => piece(32, 32, (g) => {
-    g.b(0, 6, 32, 23, 'pine', 2, 0).f(0, 6, 32, 9, 'pine', 3).f(0, 4, 32, 4, 'pine', 4);
+    g.f(0, 6, 32, 23, 'pine', 1).f(0, 29, 32, 2, 'wood', 1);
     const roll = dice(31);
-    for (let i = 0; i < 46; i++) { const [x, y] = [roll(31), 4 + roll(22)]; g.f(x, y, 2, 1, s === 'autumn' && i % 3 === 0 ? 'rust' : 'pine', y < 12 ? 5 - roll(2) : 1 + roll(3)); }
-    for (let x = 1; x < 32; x += 5) g.f(x, 3, 3, 1, 'pine', 4);
-    if (s === 'winter') for (const [x, w] of [[2, 7], [12, 9], [25, 6]] as const) g.f(x, 3, w, 2, 'bone', 5);
+    for (const [y, lo, hi] of [[24, 0, 2], [17, 1, 3], [10, 2, 4]] as const) for (let x = y % 3 ? 0 : 4; x <= 32; x += 8) for (const dx of x === 0 ? [0, 32] : x === 32 ? [] : [0]) g.e(x + dx, y + ((x * 7) % 3), 5.6, 5.4, 'pine', lo, hi);
+    for (let i = 0; i < 22; i++) { const [x, y] = [1 + roll(29), 6 + roll(20)]; g.f(x, y, 2, 1, s === 'autumn' && i % 2 === 0 ? 'rust' : 'pine', y < 13 ? 5 : 3); }
+    if (s === 'winter') for (const [x, w] of [[2, 7], [12, 9], [25, 6]] as const) g.e(x + w / 2, 7, w / 2 + 1, 2.4, 'bone', 4, 5);
   }, false)),
   ...seasons('berry-bush', (s) => piece(36, 28, (g) => {
-    for (const p of [[[4, 24], [9, 8], [18, 6]], [[16, 25], [20, 7], [29, 9]], [[30, 25], [33, 13], [26, 6]]] as Point[][]) g.c(p, 1.3, 'plum', 3);
+    for (const p of [[[16, 25], [10, 12], [3, 14]], [[17, 25], [16, 8], [9, 4]], [[18, 25], [23, 8], [30, 7]], [[19, 25], [27, 15], [33, 19]], [[17, 25], [20, 12], [18, 3]]] as Point[][]) g.c(p, 1.3, 'plum', 3);
     if (s !== 'winter') crown(g, 18, 15, 14, 9.5, 'leaf', 33, s === 'autumn' ? 1 : 0);
     if (s === 'spring') for (const [x, y] of [[9, 12], [17, 8], [26, 13], [21, 18]] as const) g.e(x, y, 2, 1.8, 'bone', 4, 5);
     if (s === 'summer' || s === 'autumn') for (const [x, y] of [[8, 14], [13, 9], [20, 12], [27, 11], [15, 18], [24, 19]] as const) g.e(x, y, 2.4, 2.4, 'plum', 2, 5);
@@ -178,7 +186,7 @@ const STONES: Scenery = {
   'pyrite-vein': ore('straw', (g, x, y, i) => void g.over((g) => g.b(x - 2, y - 2, 4.9 - (i % 2), 4.9 - (i % 2), 'straw', 4)).d('straw', 5, [x - 2, y - 2], [x - 1, y - 2], [x - 2, y - 1]), 'stone', 2),
   'sand-bank': piece(38, 20, (g) => void (g.p([[2, 17], [8, 9], [18, 5], [27, 8], [36, 16]], 'straw', 4, 0), g.p([[18, 5], [27, 8], [36, 16], [22, 17]], 'straw', 3, 0), g.c([[7, 13], [13, 11], [19, 13]], 1, 'straw', 2).c([[15, 9], [21, 8], [25, 10]], 1, 'straw', 2).d('straw', 5, [12, 9], [17, 7]))),
   'salt-pan': piece(36, 20, (g) => void (g.p([[3, 12], [10, 5], [25, 4], [33, 10], [28, 17], [9, 17]], 'bone', 4), g.c([[9, 6], [14, 11], [12, 16]], 1, 'bone', 2).c([[14, 11], [22, 10], [26, 5]], 1, 'bone', 2).c([[22, 10], [25, 16]], 1, 'bone', 2), g.d('bone', 5, [11, 8], [18, 7], [19, 14], [28, 11]), g.over((g) => g.p([[17, 7], [20, 2], [23, 7]], 'bone', 5))), false),
-  'cellar-wall': piece(32, 30, (g) => { const roll = dice(51); for (let i = 0; i < 9; i++) { const [x, y] = [5 + roll(20), 6 + roll(18)]; g.e(x, y, 2 + roll(3), 1.5 + roll(2), 'bone', 3, 5); for (let k = 0; k < 2; k++) g.l(x, y, x + roll(7) - 3, y - 3 - roll(3), 1, 'bone', 5); } }, false),
+  'cellar-wall': piece(32, 30, (g) => void ([[16, 24, 13, 3], [8, 18, 6, 4], [21, 15, 8, 5], [13, 10, 5, 4], [25, 22, 5, 3]].forEach(([x, y, a, b]) => g.e(x!, y!, a!, b!, 'bone', 3, 4)), g.p([[6, 21], [8, 12], [10, 20]], 'bone', 5).p([[11, 17], [14, 4], [16, 17]], 'bone', 5).p([[18, 19], [21, 8], [24, 18]], 'bone', 5).p([[24, 24], [27, 15], [29, 23]], 'bone', 5), g.f(9, 22, 5, 1, 'bone', 2).f(19, 21, 6, 1, 'bone', 2)), false),
   driftwood: piece(40, 20, (g) => void (g.over((g) => g.l(3, 15, 34, 10, 5, 'bone', 3, 3)), g.l(8, 13, 22, 11, 1, 'bone', 1), g.over((g) => g.l(26, 11, 36, 3, 2.6, 'bone', 3, 1.4)), g.over((g) => g.l(14, 13, 10, 6, 2.4, 'bone', 4, 1.4)))),
   shells: piece(28, 14, (g) => void (g.over((g) => g.p([[4, 10], [2, 6], [5, 3], [9, 3], [12, 6], [10, 10]], 'bone', 5).l(7, 4, 7, 9, 1, 'bone', 3)), g.over((g) => g.p([[15, 8], [20, 3], [25, 6], [23, 9]], 'flesh', 4).l(18, 8, 21, 4, 1, 'flesh', 3)), g.d('bone', 5, [13, 12], [14, 12])), false),
   'fishing-spot': piece(36, 24, (g) => void (g.o(18, 13, 14, 7, 1.2, 'woad', 5, 200, 330).o(18, 13, 14, 7, 1.2, 'woad', 4, 20, 150).o(18, 13, 8, 4, 1, 'woad', 5, 10, 170).o(18, 13, 8, 4, 1, 'woad', 5, 190, 330), g.p([[16, 13], [18, 8], [20, 10], [20, 13]], 'steel', 4, 0)), false),
@@ -309,7 +317,8 @@ const FX: Scenery = {
   'roof-ridge': tile((g) => (slates(g, 3), void g.f(0, 0, 32, 5, 'stone', 4).f(0, 0, 32, 1, 'stone', 5).f(0, 5, 32, 2, 'stone', 0).f(7, 1, 1, 4, 'stone', 2).f(15, 1, 1, 4, 'stone', 2).f(23, 1, 1, 4, 'stone', 2).f(31, 1, 1, 4, 'stone', 2))),
   'roof-eave': tile((g) => { g.f(0, 0, 32, 1, 'steel', 4).f(0, 1, 32, 2, 'steel', 2); for (let y = 3; y < 7; y++) for (let x = 0; x < 32; x++) g.set(x, y, 1); }),
   'roof-edge': tile((g) => void g.f(0, 0, 1, 32, 'stone', 0).f(1, 0, 2, 32, 'stone', 4).f(3, 0, 1, 32, 'stone', 1)),
-  ...Object.fromEntries([0, 1, 2, 3].map((i) => [`smoke.${i}`, piece(16, 16, (g) => void ([[8, 9, 3 + i], [5, 7, 1 + i], [11, 6, 1.4 + i * 0.8]].forEach(([x, y, r]) => g.e(x!, y!, r!, r! * 0.9, 'stone', 3, 5)), i > 1 && g.cut(6 + i, 6, 2, 1)), false)])),
+  // No line around a smoke: it has no edge.
+  ...Object.fromEntries([0, 1, 2, 3].map((i) => [`smoke.${i}`, { ...piece(18, 18, (g) => void g.e(9, 10.5, 3.6 + i, 3 + i, 'stone', 3, 4).e(7.4 - i * 0.3, 8.6, 2.6 + i * 0.7, 2.2 + i * 0.7, 'stone', 4, 5).e(12 + i * 0.3, 8.8, 1.8 + i * 0.5, 1.6 + i * 0.5, 'stone', 4, 5), false), soft: true }])),
   ...Object.fromEntries([0, 1, 2].map((i) => [`spark.${i}`, piece(12, 12, (g) => void (i < 2 ? g.d('lamp', 5, [6, 6]).l(6, 6 - 4 + i, 6, 10 - i, 1, 'lamp', 4).l(2 + i, 6, 10 - i, 6, 1, 'lamp', 4) : g.d('lamp', 3, [4, 4], [8, 7], [6, 9])), false)])),
   ...Object.fromEntries([0, 1, 2].map((i) => [`flame.${i}`, piece(16, 20, (g) => void (g.p([[8 + [0, 1, -1][i]!, 1 + i], [12, 8], [13, 14], [11, 18], [5, 18], [3, 14], [4, 9], [6, 11]], 'lamp', 3, 0), g.p([[8 - [0, 1, -1][i]!, 7 + i], [11, 13], [9, 17], [6, 17], [5, 13]], 'lamp', 5, 0)), false)])),
   ...Object.fromEntries([0, 1, 2].map((i) => [`splash.${i}`, piece(14, 8, (g) => void g.o(7, 5, 2 + i * 2, 1 + i * 0.8, 1, 'woad', 5 - i), false)])),
@@ -325,10 +334,10 @@ export const OBJECTS: Scenery = { ...PLANTS, ...STONES, ...HOUSES, ...LEFT };
 export const EFFECTS: Scenery = FX;
 
 /** Cleaned, outlined, then its shadow. What fills its tile has no outline: it would draw the grid. */
-export function stand(g: Pic, { paint, shadow }: Piece): Pic {
+export function stand(g: Pic, { paint, shadow, soft }: Piece): Pic {
   paint(g);
   g.clean();
-  if (shadow === false && g.w === 32 && g.h === 32) return g;
+  if (soft || (shadow === false && g.w === 32 && g.h === 32)) return g;
   g.rim();
   if (shadow === false) return g;
   if (shadow) return g.shadow(...shadow);

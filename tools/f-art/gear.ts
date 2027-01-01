@@ -103,7 +103,7 @@ export const TOOLS: Record<string, { draw: Draw; low?: true }> = {
   'iron-hammer': { draw: hammer(IRON, 13, 6) },
   sledgehammer: { draw: hammer(STEEL, 17, 9) },
   'iron-wrench': { draw: wrench('coal', 4) },
-  'spanner-set': { draw: (g) => void [-26, 0, 26].forEach((a, i) => g.at(0, 4, a, i === 1 ? 0.95 : 0.85, wrench('steel', 3 + (i === 1 ? 1 : 0)))) },
+  'spanner-set': { draw: (g) => void (g.over((g) => g.p([[-11, -2], [11, -2], [10, 9], [-10, 9]], 'rust', 3)), [-7, 0, 7].forEach((x, i) => g.at(x, -1, 0, 0.62 + i * 0.1, wrench('steel', 4))), g.over((g) => g.b(-11, 1, 22, 4, 'rust', 4).f(-4, 1, 1, 4, 'rust', 1).f(3.5, 1, 1, 4, 'rust', 1))) },
   'torque-wrench': { draw: (g) => void (g.over((g) => g.l(0, 4, 0, -15, 3.4, 'steel', 4)), g.over((g) => g.e(0, -18, 5, 5, 'steel', 2, 5)).e(0, -18, 2, 2, 'coal', 0, 1), g.over((g) => g.b(-3, -9, 6, 5, 'bone', 4).f(-1, -8, 1, 3, 'coal', 1)), g.over((g) => g.l(0, 8, 0, -2, 5, 'plum', 3))) },
   'hazel-rod': { draw: rod('wood', 4, false) },
   'glass-fibre-rod': { draw: rod('verdi', 4, true) },
@@ -118,7 +118,7 @@ export const TOOLS: Record<string, { draw: Draw; low?: true }> = {
   'rebar-mace': { draw: (g) => void (g.over((g) => g.l(0, 8, 0, -14, 2.6, 'rust', 3)), g.over((g) => g.e(0, -17, 5.5, 5.5, 'stone', 2, 5)), [0, 60, 120, 180, 240, 300].forEach((a) => g.over((g) => g.at(0, -17, a, 1, (g) => g.l(5, 0, 8.5, 0, 2, 'rust', 4)))), g.over((g) => g.l(0, 8, 0, 1, 4, 'coal', 3))) },
   sabre: { draw: (g) => void (g.over((g) => g.p([[-1.5, -3], [1.8, -3], [3.5, -12], [7, -23], [1, -16], [-1, -9]], 'steel', 4)), g.over((g) => g.l(0, 6, 0, -3, 3.4, 'coal', 3)), g.over((g) => g.o(1.5, 1, 4.5, 5, 1.8, 'lamp', 4, 250, 450))) },
   'shock-pole': { draw: (g) => void (g.over((g) => g.l(0, 11, 0, -16, 3, 'lamp', 3)), g.over((g) => g.b(-3, -18, 6, 4, 'coal', 3)), g.l(-2.5, -18, -3.5, -24, 1.4, 'steel', 5).l(2.5, -18, 3.5, -24, 1.4, 'steel', 5).c([[-3, -23], [-1, -21], [1, -24], [3, -22]], 1, 'woad', 5), g.over((g) => g.b(-2.5, 0, 5, 7, 'coal', 3))) },
-  'titanium-halberd': { draw: (g) => void (g.over((g) => g.l(0, 13, 0, -18, 2.6, 'coal', 3)), g.over((g) => g.p([[1, -19], [7, -22], [10, -15], [7, -9], [1, -12]], 'plum', 4)).over((g) => g.p([[-1, -16], [-7, -18], [-5, -14], [-1, -12]], 'plum', 3)).over((g) => g.p([[-2, -18], [2, -18], [0, -27]], 'plum', 4))) },
+  'titanium-halberd': { draw: (g) => void (g.over((g) => g.l(0, 13, 0, -20, 2.6, 'coal', 3)), g.over((g) => g.p([[1, -17], [5, -17], [11, -22], [12, -13], [9, -6], [4, -11], [1, -11]], 'plum', 4)), g.over((g) => g.p([[-1, -16], [-8, -18], [-5, -14], [-1, -12]], 'plum', 3)), g.over((g) => g.p([[-2, -19], [2, -19], [0, -28]], 'plum', 5))) },
   sling: { draw: (g) => void (g.c([[0, 4], [-3, -6], [2, -14]], 1.4, 'straw', 4).c([[0, 4], [5, -6], [5, -14]], 1.4, 'straw', 4), g.over((g) => g.e(3.5, -16, 6, 4, 'rust', 2, 4)), g.over((g) => g.e(3.5, -17.5, 3, 2.6, 'stone', 3, 5)), g.o(0, 6, 1.6, 1.6, 1, 'straw', 4)) },
   'hunting-bow': { draw: bow },
   crossbow: { draw: crossbow },
@@ -128,7 +128,7 @@ export const TOOLS: Record<string, { draw: Draw; low?: true }> = {
   'bolt-rifle': { draw: gun('leaf', 'coal', 24, (g) => g.over((g) => g.l(3.4, -17, 3.4, -7, 3.4, 'coal', 4)).d('woad', 5, [3, -18])) },
   'coil-gun': { draw: (g) => void (g.over((g) => g.l(0, 0, 0, -23, 3, 'steel', 4)), [-19, -14, -9].forEach((y) => g.over((g) => g.b(-3.5, y - 1.5, 7, 3.4, 'rust', 4).f(-3.5, y, 7, 1, 'rust', 2))), g.over((g) => g.p([[-3, -5], [3, -5], [5, 9], [-1, 10]], 'plum', 3)), g.over((g) => g.b(2.6, -6, 4, 7, 'verdi', 3)), g.d('woad', 5, [-1, -24], [0, -24])) },
 };
-const held = (key: string): Draw => TOOLS[key]!.low ? (g) => void g.at(16, 6, 0, 1, TOOLS[key]!.draw) : (g) => void g.at(10.5, 21.5, 45, 1, TOOLS[key]!.draw);
+const held = (key: string): Draw => key === 'hunting-bow' ? (g) => void g.at(14, 17, 45, 0.82, bow) : key === 'spanner-set' ? (g) => void g.at(16, 20, 0, 1.05, TOOLS[key]!.draw) : TOOLS[key]!.low ? (g) => void g.at(16, 6, 0, 1, TOOLS[key]!.draw) : (g) => void g.at(10.5, 21.5, 45, 1, TOOLS[key]!.draw);
 
 const arrow = (head: Ramp, tone: number, feather: Ramp): Draw => (g) => void g.at(16, 16, 45, 1, (g) => g.over((g) => g.l(0, -12, 0, 13, 1.8, 'wood', 4)).over((g) => g.p([[-3.4, -10], [0, -17], [3.4, -10], [0, -11.5]], head, tone)).over((g) => g.p([[0, 7], [-3.4, 10], [-3.4, 15], [0, 12], [3.4, 15], [3.4, 10]], feather, 4)));
 const round = (g: Pic, x: number, y: number, r: number, ramp: Ramp): Pic => g.over((g) => g.e(x, y, r, r, ramp, 1, 5));
@@ -159,7 +159,7 @@ const GEAR: Book = {
   'expedition-pack': (g) => void (g.over((g) => g.p([[8, 8], [24, 8], [27, 13], [27, 26], [23, 29], [9, 29], [5, 26], [5, 13]], 'woad', 3)), g.over((g) => g.l(4, 6, 28, 6, 6, 'lamp', 3)), g.over((g) => g.p([[8, 10], [24, 10], [25, 16], [7, 16]], 'woad', 4)), g.over((g) => g.b(10, 19, 12, 9, 'woad', 2)), g.over((g) => g.b(2, 15, 4, 10, 'coal', 3)).over((g) => g.b(26, 15, 4, 10, 'coal', 3)), g.f(12, 15, 2, 5, 'bone', 4).f(18, 15, 2, 5, 'bone', 4)),
   'madder-dye': dye('rust'), 'woad-dye': dye('woad'), 'weld-dye': dye('lamp'), 'bark-dye': dye('wood'), 'iron-black-dye': dye('coal'), 'lime-white-dye': dye('bone'), 'verdigris-dye': dye('verdi'), 'ochre-dye': dye('straw'),
   'fleece-lining': (g) => void (lining(g, 'bone', 3), [[10, 9], [16, 11], [21, 9], [11, 16], [20, 16], [15, 20], [11, 24], [20, 24]].forEach(([x, y]) => g.o(x!, y!, 2.4, 2, 1.2, 'bone', 5, 120, 380))),
-  'vent-panel': (g) => void (lining(g, 'verdi', 4), g.at(0, 0, 0, 1, (g) => { for (let y = 10; y < 27; y += 3) for (let x = 10; x < 23; x += 3) g.f(x, y, 1, 1, 'verdi', 0); })),
+  'vent-panel': (g) => void (lining(g, 'verdi', 4), g.b(10, 12, 12, 14, 'verdi', 2).d('verdi', 0, ...[14, 17, 20, 23].flatMap((y) => [12, 14, 16, 18, 20].map((x) => [x - (y % 2), y] as const)))),
   'steel-insert': (g) => void (g.p([[7, 4], [25, 4], [28, 9], [26, 24], [16, 29], [6, 24], [4, 9]], 'steel', 4), g.f(9, 9, 2, 13, 'steel', 5), g.d('coal', 0, [8, 6], [23, 6], [25, 20], [7, 20], [16, 26]), g.over((g) => g.b(12, 13, 9, 3, 'rust', 3))),
   'rubber-lining': (g) => void (lining(g, 'coal', 3), g.p([[18, 10], [12, 18], [15.5, 18], [14, 24], [20, 16], [16.5, 16]], 'lamp', 5, 0)),
   'aramid-insert'(g) {
