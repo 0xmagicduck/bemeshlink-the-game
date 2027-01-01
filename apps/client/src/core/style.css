@@ -66,7 +66,7 @@ input, select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-
 .hud-hand { display: grid; gap: 0.75rem; justify-items: end; flex: none; }
 .hud-dock:not(:empty) { background: var(--deep); }
 .hud-dock:empty { height: env(safe-area-inset-bottom); }
-.hint { position: absolute; left: var(--edge); right: var(--edge); bottom: calc(100% + 2rem); text-align: center; text-shadow: var(--relief); }
+.hint { position: fixed; left: var(--edge); right: var(--edge); top: max(4.5rem, calc(env(safe-area-inset-top) + 4rem)); text-align: center; text-shadow: var(--relief); }
 
 .bar { display: grid; gap: 0.5rem; }
 .bar-button, .main-action { border: 0; border-radius: 3px; cursor: pointer; }

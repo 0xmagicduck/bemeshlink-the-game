@@ -225,7 +225,7 @@ export function App({ ui, input, playing, connection, retry, readouts }: { ui: U
           <div class="hud-bottom">
             <div class="hud-play">
               <Slot ui={ui} slot="bottomLeft" readouts={readouts} />
-              {!input.walked.value && !panel && <p class="hint">{t(input.touch.value ? 'hint.touch' : 'hint.keys')}</p>}
+              {!input.walked.value && !panel && connection.value === 'online' && <p class="hint">{t(input.touch.value ? 'hint.touch' : 'hint.keys')}</p>}
               <div class="hud-hand">
                 <Slot ui={ui} slot="bottomRight" readouts={readouts} />
                 <nav class="bar" aria-label={t('ui.panels')}>
