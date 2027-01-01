@@ -1,0 +1,6 @@
+/* Development only. Each panel in its phone width, side by side. */
+.kit { position: fixed; inset: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); align-items: start; gap: 1.5rem; padding: 1.5rem; background: var(--ink); }
+.specimen .sheet { position: static; width: auto; max-height: none; animation: none; }
+.kit-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.kit-toasts { display: grid; gap: 0.5rem; }
+@media (max-width: 30rem) { .kit { padding: 0; } }

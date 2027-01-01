@@ -4,6 +4,9 @@ import { lang } from './i18n.ts';
 
 const TOKEN = 'bml.token';
 type Handler = (data: never) => void;
+/** A phone that changes network keeps a socket that looks open: silence says that it is dead. */
+const PING_MS = 4000;
+const SILENCE_MS = 10_000;
 
 /** The socket: opens, resumes the session by itself, and hands each message to those who asked for it. */
 export class Net {
@@ -14,6 +17,9 @@ export class Net {
   #handlers = new Map<string, Handler[]>();
   #retry = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** `performance.now()` of the last sign of life, or of the attempt. */
+  #heard = 0;
+  #asked = 0;
 
   constructor() {
     this.on('hello', ({ test }) => {
@@ -38,11 +44,46 @@ export class Net {
       this.connection.value = 'ended';
     });
     // A phone that wakes up should not wait for the next attempt.
-    addEventListener('online', () => this.#now());
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.#now());
+    addEventListener('online', () => this.retry());
+    addEventListener('offline', () => this.#lost());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      // Timers slept with the page: what matters is the answer to come, and it is asked for now.
+      this.#heard = performance.now() - SILENCE_MS / 2;
+      this.#asked = 0;
+      this.retry();
+    });
+    setInterval(() => {
+      const now = performance.now();
+      const state = this.connection.peek();
+      if (document.visibilityState !== 'visible' || (state !== 'online' && state !== 'connecting')) return;
+      if (now - this.#heard > SILENCE_MS) return this.#lost();
+      if (state === 'online' && now - this.#asked > PING_MS) {
+        this.#asked = now;
+        this.send('ping', { t: Math.floor(now) });
+      }
+    }, 1000);
   }
-  #now(): void {
+  /** At once, without waiting for the next attempt. */
+  retry(): void {
     if (this.connection.peek() === 'offline') this.connect();
+  }
+  /** The socket will never say that it is closed, or too late. */
+  #lost(): void {
+    const ws = this.#ws;
+    if (!ws || ws.readyState === WebSocket.CLOSED) return;
+    this.#ws = undefined;
+    ws.close();
+    this.#again();
+  }
+  #again(): void {
+    const state = this.connection.peek();
+    if (state === 'outdated' || state === 'ended') return;
+    this.connection.value = 'offline';
+    clearTimeout(this.#timer);
+    // 0.5 s, 1, 2, 4, 8, with some noise so that everyone does not come back at once after a restart.
+    const delay = Math.min(500 * 2 ** this.#retry++, 8000) * (0.7 + Math.random() * 0.6);
+    this.#timer = setTimeout(() => this.connect(), delay);
   }
 
   get hasToken(): boolean {
@@ -57,23 +98,17 @@ export class Net {
     clearTimeout(this.#timer);
     this.#ws?.close();
     this.connection.value = 'connecting';
+    this.#heard = performance.now();
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.binaryType = 'arraybuffer';
     this.#ws = ws;
     ws.addEventListener('open', () => this.send('hello', { version: PROTOCOL_VERSION, lang: lang.peek() }));
     ws.addEventListener('message', (e: MessageEvent<ArrayBuffer>) => {
       if (ws !== this.#ws) return;
+      this.#heard = performance.now();
       for (const m of serverProtocol.decodeAll(new Uint8Array(e.data))) for (const h of this.#handlers.get(m.name) ?? []) h(m.data as never);
     });
-    ws.addEventListener('close', () => {
-      if (ws !== this.#ws) return;
-      const state = this.connection.peek();
-      if (state === 'outdated' || state === 'ended') return;
-      this.connection.value = 'offline';
-      // 0.5 s, 1, 2, 4, 8, with some noise so that everyone does not come back at once after a restart.
-      const delay = Math.min(500 * 2 ** this.#retry++, 8000) * (0.7 + Math.random() * 0.6);
-      this.#timer = setTimeout(() => this.connect(), delay);
-    });
+    ws.addEventListener('close', () => ws === this.#ws && this.#again());
   }
 
   on<K extends ServerMessageName>(name: K, handler: (data: ServerMessages[K]) => void): void {

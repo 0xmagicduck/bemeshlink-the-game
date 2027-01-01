@@ -1,7 +1,9 @@
 import { content } from '@bml/content';
-import { FLAG, LOTS, type Lot, type Pos, chunkIdAt, dayFraction, daylight, distance } from '@bml/shared';
+import { FLAG, LOTS, type Lot, type Pos, type Vec, chunkIdAt, dayFraction, daylight, deltaX, distance } from '@bml/shared';
+import { computed, signal } from '@preact/signals';
 import { render } from 'preact';
 import type { Action, ClientContext, ClientEntity, ClientFeature } from './api.ts';
+import { Away } from './away.tsx';
 import { addTexts, lang, nameOf, t, text } from './i18n.ts';
 import { Input } from './input.ts';
 import { Net } from './net.ts';
@@ -9,11 +11,17 @@ import { Scene } from './scene.ts';
 import { createSound } from './sound.ts';
 import { Sprites } from './sprites.ts';
 import { App, Ui } from './ui.tsx';
+import { keepShell } from './update.ts';
 import { ClientWorld } from './world.ts';
 import * as coreTexts from './texts.ts';
 
 /** A little less than what the server allows. */
 const HAND_TILES = 2.5;
+/** In tiles: what one faces, and what was already chosen, seem that much nearer. The choice does not flicker. */
+const FACING = 0.5;
+const KEPT = 0.35;
+const AWAY_MS = 2500;
+type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; name: string | undefined; actions: Action[] };
 
 const modules = import.meta.glob<{ feature: ClientFeature }>('../features/*/index.{ts,tsx}', { eager: true });
 
@@ -35,31 +43,50 @@ export async function boot(): Promise<void> {
     const tile = world.tile(x, y);
     return tile ? tileProviders.flatMap((p) => p({ x, y, level: world.predicted.level }, tile)) : [];
   };
+  const defOf = ({ kind, def }: ClientEntity) => ({ structure: content.structures, item: content.items, mob: content.mobs, npc: content.characters, vehicle: content.vehicles, animal: content.animals } as Partial<Record<string, { byId(id: number): { name: { fr: string; en: string } } | undefined }>>)[kind]?.byId(def);
+  const entityTarget = (e: ClientEntity): Target => {
+    const def = defOf(e);
+    const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
+    const tiles = size ? Math.max(size.w, size.h) : 1;
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (tiles - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+  };
+  const tileTarget = (x: number, y: number): Target => {
+    const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
+    return { key: `t${x},${y}`, at: { x: x + 0.5, y: y + 0.5 }, tiles: 1, /* "Open" is enough in front of a door. */ name: def && !def.toggles && !def.leads ? nameOf(def) : undefined, actions: tileActionsOf(x, y) };
+  };
   scene.onTap(0, (at, entity) => {
-    const actions = [...(entity ? actionsOf(entity) : []), ...tileActionsOf(Math.floor(at.x), Math.floor(at.y))];
+    const on = entity && entityTarget(entity);
+    const tile = tileTarget(Math.floor(at.x), Math.floor(at.y));
+    const actions = [...(on?.actions ?? []), ...tile.actions];
     if (actions.length === 1) actions[0]!.run();
-    ui.menu.value = actions.length > 1 ? { label: entity?.comps.name ?? t('ui.actions'), actions } : undefined;
+    const place = scene.toPage(at);
+    ui.menu.value = actions.length > 1 ? { label: (on?.actions.length ? on : tile).name ?? t('ui.actions'), actions, at: place } : undefined;
   });
   /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
-  const nearest = (): Action | undefined => {
+  let chosen = '';
+  const nearest = (): Target | undefined => {
     const me = world.me.peek();
     if (!me || (me.comps.flags ?? 0) & FLAG.dead) return undefined;
-    if (me.comps.ride) return { label: 'act.dismount', run: () => net.send('ride.dismount', {}) };
+    if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
     const here = world.centre;
-    let best: Action | undefined;
-    let gap = HAND_TILES;
-    for (const e of world.entities.values()) {
-      const away = e.id === me.id ? Infinity : distance(here, e.shown);
-      const action = away < gap ? actionsOf(e)[0] : undefined;
-      if (action) [best, gap] = [action, away];
-    }
-    for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) {
-      for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) {
-        const away = distance(here, { x: x + 0.5, y: y + 0.5 });
-        const action = away < gap ? tileActionsOf(x, y)[0] : undefined;
-        if (action) [best, gap] = [action, away];
-      }
-    }
+    const { heading } = world;
+    const weigh = (at: Vec, key: string): number => {
+      const away = distance(here, at);
+      if (away >= HAND_TILES) return Infinity;
+      const ahead = away > 0.2 ? (deltaX(here.x, at.x) * heading.x + (at.y - here.y) * heading.y) / away : 0;
+      return away - ahead * FACING - (key === chosen ? KEPT : 0);
+    };
+    let best: Target | undefined;
+    let gap = Infinity;
+    const offer = (at: Vec, key: string, make: () => Target): void => {
+      const weight = weigh(at, key);
+      if (weight >= gap) return;
+      const target = make();
+      if (target.actions.length) [best, gap] = [target, weight];
+    };
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e));
+    for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => tileTarget(x, y));
+    chosen = best?.key ?? '';
     return best;
   };
   // What the core handles itself on the server.
@@ -114,13 +141,14 @@ export async function boot(): Promise<void> {
       screen(screen) {
         ui.screens.value = [...ui.screens.peek(), screen].toSorted((a, b) => b.priority - a.priority);
       },
+      confirm: (question) => ui.confirm(question),
       toast: (level, key, params) => ui.toast(level, t(key, params)),
     },
     actions: (provider) => void providers.push(provider),
     tileActions: (provider) => void tileProviders.push(provider),
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
-    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
+    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
     sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
@@ -132,13 +160,43 @@ export async function boot(): Promise<void> {
     addTexts(feature.i18n);
     feature.setup(context(lot));
   }
-  input.bind('KeyE', 'keys.act', () => nearest()?.run());
+  const act = (): void => {
+    const target = nearest();
+    if (!target) return;
+    scene.confirm();
+    sound.cue('ui.act', { at: target.at });
+    target.actions[0]!.run();
+  };
+  ui.act = act;
+  // The title says that it connects; after that, the truth.
+  const away = signal(false);
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  net.connection.subscribe((state) => {
+    if (state === 'offline' || state === 'connecting') return void (silence ??= setTimeout(() => (away.value = true), AWAY_MS));
+    clearTimeout(silence);
+    silence = undefined;
+    away.value = false;
+  });
+  ui.screens.value = [{ id: 'away', priority: 90, when: computed(() => away.value && !world.playing.value), component: () => <Away retry={() => net.retry()} /> }, ...ui.screens.peek()].toSorted((a, b) => b.priority - a.priority);
+  input.bind('KeyE', 'keys.act', act);
   let looked = 0;
   scene.onFrame(() => {
-    if (performance.now() - looked < 120) return;
+    if (performance.now() - looked < 100) return;
     looked = performance.now();
-    ui.main.value = nearest();
+    const target = nearest();
+    const action = target?.actions[0];
+    const before = ui.main.peek();
+    if (before?.label !== action?.label || before?.name !== target?.name) ui.main.value = action && { label: action.label, danger: action.danger, name: target!.name };
+    scene.mark = target?.tiles ? target : undefined;
+    // The mouse shows what it would do before one clicks.
+    const at = input.touch.peek() ? undefined : scene.pointer;
+    const entity = at && scene.under(at);
+    const over = at && [entity && entityTarget(entity), tileTarget(Math.floor(at.x), Math.floor(at.y))].find((o) => o?.actions.length);
+    scene.hovered = over && over.key !== target?.key ? over : undefined;
+    scene.app.canvas.style.cursor = over ? 'pointer' : '';
   });
+  scene.onFlash = () => sound.cue('sky.thunder');
+  scene.onStep = (at, material) => sound.cue(`step.${material || 'dirt'}`, { at });
   input.touchOn(document.querySelector('#world')!);
 
   scene.onFrame((_ms, { centre }) => {
@@ -147,11 +205,12 @@ export async function boot(): Promise<void> {
     sound.describe({ time: light === 1 ? 'day' : light === 0 ? 'night' : now < 0.5 ? 'dawn' : 'dusk', biome });
   });
 
-  render(<App ui={ui} input={input} playing={world.playing} connection={net.connection} readouts={world.readouts} />, document.querySelector('#ui')!);
+  render(<App ui={ui} input={input} playing={world.playing} connection={net.connection} retry={() => net.retry()} readouts={world.readouts} />, document.querySelector('#ui')!);
   // Pixi draws a text once: with the fallback font if its own comes later.
   await Promise.allSettled(['700 15px B612', '15px B612', 'italic 17px Alegreya', '25px Alegreya'].map((f) => document.fonts.load(f)));
   ui.covered = (left, bottom) => scene.cover(left, bottom);
   await scene.start(document.querySelector('#world')!, () => (ui.screen.peek() ? { dx: 0, dy: 0, run: false } : input.read()));
+  keepShell(net.connection);
   net.connect();
   // Handle for the end-to-end tests, only against a server in test mode.
   net.test.subscribe((test) => test && Object.assign(globalThis, { bml: { world, net, scene, send: net.send.bind(net) } }));

@@ -6,12 +6,17 @@ import type { Net } from './net.ts';
 
 /** Others are shown this late, so that there is almost always a position on each side to interpolate. */
 const DELAY_MS = 150;
+const TICK_MS = 100;
+/** The server has stalled, or another one speaks: its time starts again. */
+const LATE_MS = 400;
 /** Farther than this, it is a teleport. */
 const JUMP_TILES = 4;
 
+/** `at`: in the time of the server, one tick every 100 ms, whatever the network did on the way. */
 type Sample = { at: number; pos: Pos };
 type Tracked = { -readonly [K in keyof ClientEntity]: ClientEntity[K] } & { trail: Sample[] };
-export type Chunk = { id: number; biome: number; ground: Uint8Array; objects: Uint16Array; /** Changes when it must be drawn again */ version: number };
+/** `stamp` and `version` change when the ground, or what stands on it, must be drawn again. */
+export type Chunk = { id: number; biome: number; ground: Uint8Array; objects: Uint16Array; stamp: number; version: number };
 
 const between = (a: Pos, b: Pos, t: number): Pos => ({ level: b.level,  x: wrapX(a.x + deltaX(a.x, b.x) * t), y: a.y + (b.y - a.y) * t });
 
@@ -33,6 +38,9 @@ export class ClientWorld {
   #net: Net;
   #clock = { now: Date.now(), real: performance.now(), scale: 1 };
   #solid = new Map<number, number>();
+  /** `performance.now()` at tick 0. */
+  #began: number | undefined;
+  #stamps = 0;
 
   // Prediction.
   #id = 0;
@@ -45,6 +53,8 @@ export class ClientWorld {
   #error: Vec = { x: 0, y: 0 };
   #rest = 0;
   #moving = false;
+  /** Where the player last went, as a unit vector. */
+  heading: Vec = { x: 0, y: 1 };
 
   constructor(net: Net) {
     this.#net = net;
@@ -52,7 +62,7 @@ export class ClientWorld {
       this.#id = w.player;
       this.#clock = { now: w.now, real: performance.now(), scale: w.scale };
       this.#pending = [];
-      this.#warp(w.pos);
+      this.#correct(w.pos, w.pos);
       this.containers.value = new Map();
       this.playing.value = true;
     });
@@ -62,16 +72,17 @@ export class ClientWorld {
       const old = this.chunks.get(chunk);
       // Sent again after a change of server process: nothing to redraw if it is the same.
       const same = old && old.ground.every((v, i) => v === ground[i]) && old.objects.every((v, i) => v === objects[i]);
-      if (!same) this.chunks.set(chunk, { id: chunk, biome, ground, objects, version: (old?.version ?? 0) + 1 });
+      if (!same) this.chunks.set(chunk, { id: chunk, biome, ground, objects, stamp: ++this.#stamps, version: this.#stamps });
     });
     net.on('tiles', ({ chunk, changes }) => {
       const c = this.chunks.get(chunk);
       if (!c) return;
+      c.version = ++this.#stamps;
       for (const { at, ground, object } of changes) {
+        if (c.ground[at] !== ground) c.stamp = this.#stamps;
         c.ground[at] = ground;
         c.objects[at] = object;
       }
-      c.version++;
     });
     net.on('chunk.drop', ({ chunks }) => chunks.forEach((id) => this.chunks.delete(id)));
     net.on('snapshot', (s) => this.#snapshot(s));
@@ -115,7 +126,8 @@ export class ClientWorld {
   };
 
   #snapshot(s: ServerMessages['snapshot']): void {
-    const at = performance.now();
+    const at = s.tick * TICK_MS;
+    this.#follow(performance.now() - at);
     if (s.reset) {
       const told = new Set(s.enter.map((e) => e.id));
       for (const id of this.entities.keys()) if (!told.has(id)) this.#forget(id);
@@ -142,6 +154,15 @@ export class ClientWorld {
     // A new object: signals compare by identity.
     this.me.value = me && { id: me.id, kind: me.kind, def: me.def, comps: me.comps, shown: me.shown };
     this.revision.value++;
+  }
+  /** The quickest snapshots give the time of the server: one that was held up on the way does not move anybody late. */
+  #follow(began: number): void {
+    const before = this.#began;
+    if (before !== undefined && Math.abs(began - before) < LATE_MS) this.#began = Math.min(began, before + 2);
+    else {
+      this.#began = began;
+      for (const e of this.entities.values()) for (const sample of e.trail) sample.at += (before ?? began) - began;
+    }
   }
   #forget(id: number): void {
     this.#cover(this.entities.get(id), false);
@@ -175,6 +196,10 @@ export class ClientWorld {
       before = p;
       p = stepMovement(p, m, speed, this.blocked);
     }
+    this.#correct(p, before);
+  }
+  /** Goes to `p` at once in the rules, and little by little on the screen. */
+  #correct(p: Pos, before: Pos): void {
     const gap = distance(this.#predicted, p);
     if (gap > JUMP_TILES || p.level !== this.#predicted.level) return this.#warp(p);
     if (gap > 0) {
@@ -194,6 +219,7 @@ export class ClientWorld {
     while (this.#rest >= MOVE_STEP_MS) {
       this.#rest -= MOVE_STEP_MS;
       const active = input.dx !== 0 || input.dy !== 0;
+      if (active) this.heading = { x: input.dx / Math.hypot(input.dx, input.dy), y: input.dy / Math.hypot(input.dx, input.dy) };
       if (active || this.#moving) {
         const m = { ...input, seq: ++this.#seq };
         this.#net.send('move', m);
@@ -209,7 +235,7 @@ export class ClientWorld {
     }
     const fade = Math.exp(-ms / 90);
     this.#error = { x: this.#error.x * fade, y: this.#error.y * fade };
-    const late = performance.now() - DELAY_MS;
+    const late = performance.now() - (this.#began ?? 0) - DELAY_MS;
     for (const e of this.entities.values()) {
       if (e.id === this.#id) {
         const p = between(this.#before, this.#predicted, this.#rest / MOVE_STEP_MS);
@@ -223,7 +249,7 @@ export class ClientWorld {
       if (!b || distance(a.pos, b.pos) > JUMP_TILES) e.shown = a.pos;
       // Someone who starts walking after a pause has an old first sample: one tick is the longest honest interval.
       else {
-        const from = Math.max(a.at, b.at - 100);
+        const from = Math.max(a.at, b.at - TICK_MS);
         e.shown = between(a.pos, b.pos, Math.min(Math.max((late - from) / (b.at - from || 1), 0), 1));
       }
     }
@@ -233,8 +259,5 @@ export class ClientWorld {
   }
   get predicted(): Pos {
     return this.#predicted;
-  }
-  get walking(): boolean {
-    return this.#moving;
   }
 }
