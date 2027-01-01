@@ -45,7 +45,6 @@ declare module '@bml/shared/registry' {
 const PUBLIC = 1;
 /** Real time. */
 const GONE_MS = 15_000;
-const NEWS_MS = 60_000;
 const KEPT = { contacts: 256, channels: 64, posts: 200, edges: 20_000, senders: 5000, heard: 200 };
 const HEARD_MS = 10 * 60_000;
 const ADVERT_MS = DAY_MS / 4;
@@ -53,7 +52,7 @@ const LISTEN_MS = 2000;
 const PAGE = 12;
 /** Members a room writes to at once. The others wait their turn: one message must not fill the air. */
 const AT_ONCE = 3;
-/** One who does not answer is tried again twice, later and later, then no more until he gives a sign: each try floods the region. */
+/** One who does not answer is tried again twice, later and later, then once for what is said after that, until he gives a sign: each try floods the region. */
 const WAIT_MS = 5 * 60_000;
 const CALLS = 3;
 
@@ -61,7 +60,7 @@ type Person = { id: number; seen: number; /** He was told what he has */ greeted
 type Contact = { node: number; callsign: string; role: NodeRole; band: RadioBand; route?: number[]; at: number; signal: Signal; cell?: number; who?: number };
 type Channel = { id: number; name: string; kind: 'private' | 'clan' | 'alliance'; key: string; members: Set<number> };
 type Post = { id: number; /** Order of arrival in this room */ seq: number; at: number; from: string; player?: number; text: string };
-type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Calls without an answer */ failed?: number; /** Not before */ wait?: number };
+type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Calls without an answer */ failed?: number; /** Not before */ wait?: number; /** Order of the last message of the room at the last call */ tried?: number };
 type Room = { hash?: string; guests: boolean; /** `last`: order of the last one they have */ members: Record<number, Member>; notices: { notice: number; until: number; /** Who wrote it: a room only passes it on */ from?: string }[]; posts: Post[] };
 type Heard = { player: number; at: number; band: RadioBand; /** Where he was when he heard it */ here: Pos; /** Cell it came from. Absent: from everywhere */ from?: number };
 type Reply = { posts: Post[]; refused?: true; /** Member whose turn it is */ turn?: number };
@@ -84,8 +83,6 @@ export function radioService(ctx: ServerContext): void {
   let heard = new Map<number, Heard>();
   let quiet = new Map<string, number>();
   let ways = new Map<number, Way>();
-  /** News of their messages for those who are changing process: for a moment, nobody can reach them. */
-  let news = new Map<number, ServerMessages['radio.progress'][]>();
   let turns = new Map<number, Set<number>>();
   let salt = 0;
   let next = 0;
@@ -119,7 +116,7 @@ export function radioService(ctx: ServerContext): void {
   };
   const reset = (): void => {
     rows.clear();
-    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, ways, news, turns]) m.clear();
+    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, ways, turns]) m.clear();
     air = new Air({
       now, rng: ctx.rng, newId: ctx.newId, weather, storm, extra: (zone) => events('radioNoise', zone).level,
       attended: (id) => (ears.get(id)?.size ?? 0) > 0 || air.nodes.get(id)?.beacon !== undefined,
@@ -234,6 +231,8 @@ export function radioService(ctx: ServerContext): void {
     air.set({ ...spec, callsign });
     if (spec.radio.role === 'room' && !rooms.has(spec.id)) rooms.set(spec.id, { guests: false, members: {}, notices: [], posts: [] });
     saveNode(spec.id);
+    // Switched on again: the rooms that had given up on it hear nothing of that, and owe it what was said.
+    if (before && !before.on && spec.on) for (const room of rooms.values()) for (const m of Object.values(room.members)) if (m.node === spec.id) sign(m);
   }
   /** In the database too: after a restart, whoever took the station would read it all. */
   function emptyRoom(id: number): void {
@@ -292,8 +291,6 @@ export function radioService(ctx: ServerContext): void {
     const player = p.id;
     if (!show(p)) return;
     p.greeted = true;
-    for (const m of news.get(player) ?? []) if (now() - m.at < NEWS_MS) ctx.send(player, 'radio.progress', m);
-    news.delete(player);
     tellChannels(player);
     p.stale = true;
     // Back after an absence: the rooms kept what was said.
@@ -473,9 +470,7 @@ export function radioService(ctx: ServerContext): void {
       // The name of the room itself, without a place.
       ...(hop.why === 'refused' && at && { callsign: at.callsign }),
     };
-    if (people.has(p.player!)) return void ctx.send(p.player!, 'radio.progress', m);
-    news.set(p.player!, [...(news.get(p.player!) ?? []), m].slice(-64));
-    trim(news, KEPT.senders);
+    ctx.send(p.player!, 'radio.progress', m);
   }
   /** Nothing took the message up: why not the repeater he knows best? It is public, so he may be told. */
   function nearestRepeater(p: Packet): { node: Node; why: HopFailure } | undefined {
@@ -487,7 +482,7 @@ export function radioService(ctx: ServerContext): void {
     const got = air.hears(by, close);
     return { node: close, why: 'why' in got ? got.why : 'collision' };
   }
-  function ended(p: Packet, done: boolean, path: number[], refused = false): void {
+  function ended(p: Packet, done: boolean, path: number[], refused = false, silent = false): void {
     if (p.player !== undefined && typeof p.to === 'object' && 'node' in p.to) {
       const c = contacts.get(p.player)?.get(p.to.node);
       if (c) {
@@ -508,10 +503,14 @@ export function radioService(ctx: ServerContext): void {
       if (done) {
         [member.last, member.route] = [Math.max(member.last, posts.at(-1)!.seq), path];
         sign(member);
+      } else if (silent) {
+        // Nobody was called, and no region was flooded.
+        member.wait = now() + WAIT_MS;
+        delete member.tried;
       } else {
         delete member.route;
         member.failed = (member.failed ?? 0) + 1;
-        member.wait = now() + WAIT_MS * 2 ** (member.failed - 1);
+        member.wait = now() + WAIT_MS * 2 ** (Math.min(member.failed, CALLS) - 1);
       }
       saveNode(p.origin);
     }
@@ -575,15 +574,18 @@ export function radioService(ctx: ServerContext): void {
     const [node, room] = [air.nodes.get(id), rooms.get(id)];
     if (!node || !room) return;
     const busy = turns.get(id) ?? new Set();
+    const latest = room.posts.at(-1)?.seq ?? 0;
     for (const [key, m] of Object.entries(room.members)) {
       const player = Number(key);
       if ((turns.get(id)?.size ?? 0) >= AT_ONCE) return;
       // Whoever is away will ask when he comes back.
-      if (!busy.has(player) && (m.failed ?? 0) < CALLS && (m.wait ?? 0) <= now() && people.has(player) && missed(room, player)) serve(node, room, player);
+      if (!busy.has(player) && ((m.failed ?? 0) < CALLS || latest > (m.tried ?? 0)) && (m.wait ?? 0) <= now() && people.has(player) && missed(room, player)) serve(node, room, player);
     }
   }
   function serve(node: Node, room: Room, player: number): void {
-    const { node: to, last: after, route } = room.members[player]!;
+    const member = room.members[player]!;
+    const { node: to, last: after, route } = member;
+    member.tried = room.posts.at(-1)!.seq;
     if (!turns.has(node.id)) turns.set(node.id, new Set());
     turns.get(node.id)!.add(player);
     sendPosts(node, to, room, after, route, player);
@@ -648,7 +650,7 @@ export function radioService(ctx: ServerContext): void {
     }
     if (p.kind !== 'text') return 'refused';
     // Members too: the last post may have been erased with its author.
-    const before = Math.max(room.posts.at(-1)?.seq ?? 0, ...Object.values(room.members).map((m) => m.last));
+    const before = Math.max(room.posts.at(-1)?.seq ?? 0, ...Object.values(room.members).flatMap((m) => [m.last, m.tried ?? 0]));
     const post: Post = { id: p.id, seq: before + 1, at: now(), from: p.from, player, text: p.body as string };
     if (!missed(room, player)) member.last = post.seq;
     room.posts.push(post);

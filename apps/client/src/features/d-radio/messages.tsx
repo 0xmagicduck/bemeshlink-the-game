@@ -178,15 +178,18 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
 function Door({ r, room, known }: { r: Radio; room: number; known: boolean }) {
   const { t, send } = r.ctx;
   const again = useSignal(false);
-  const field = useRef<HTMLInputElement>(null);
-  // The button he pressed gives its place to the form.
-  useLayoutEffect(() => void (again.value && field.current?.focus()), [again.value]);
+  const asks = !known || again.value;
+  const box = useRef<HTMLFormElement & HTMLDivElement>(null);
+  // The form and its buttons replace each other: the focus that was in one goes to the other.
+  const held = box.current?.contains(document.activeElement);
+  useLayoutEffect(() => void ((held || again.value) && box.current?.querySelector<HTMLElement>(asks ? 'input' : 'button:last-child')?.focus()), [asks]);
   const node = r.node.value!;
   const asked = (): void => r.ctx.ui.toast('info', 'radio.room.asked');
-  if (!known || again.value) {
+  if (asks) {
     return (
       <form
         class="radio-send"
+        ref={box}
         onSubmit={(e) => {
           e.preventDefault();
           send('radio.room.login', { node: node.id, room, password: (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value });
@@ -195,14 +198,14 @@ function Door({ r, room, known }: { r: Radio; room: number; known: boolean }) {
         }}
       >
         <Field label={t('radio.room.password')} hint={t('radio.room.hint')}>
-          <input name="password" type="password" maxLength={32} autoComplete="off" ref={field} />
+          <input name="password" type="password" maxLength={32} autoComplete="off" />
         </Field>
         <Button type="submit">{t('radio.room.enter')}</Button>
       </form>
     );
   }
   return (
-    <div class="radio-choice">
+    <div class="radio-choice" ref={box}>
       <Button
         onClick={() => {
           send('radio.room.history', { node: node.id, room, after: r.threads.value[`r:${room}`]?.findLast((l) => l.from)?.id ?? 0 });
