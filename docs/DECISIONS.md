@@ -11,3 +11,23 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **La cellule affichée pour un répéteur est celle du zoom 14** (environ 1,5 km en Belgique), la même que pour le décalage du point de départ : une seule unité de confidentialité, plus large que le kilomètre demandé.
 - **Un coffre situé de l'autre côté d'une frontière entre processus n'est pas accessible** : il faut faire un pas de plus. Tout échange d'objets reste ainsi dans une seule transaction.
 - **Dependabot passe une fois par mois, en PR groupées**, pour économiser les minutes Actions du dépôt privé.
+
+## Tranche verticale et contrats
+- **Un jour dure 2 heures réelles, une saison 7 jours** : on voit la nuit et l'aube dans une même partie, et chaque saison dure assez pour s'y préparer.
+- **Le relief ne dépend pas de la graine du monde** : le client le calcule seul pour dessiner les courbes et prévoir une liaison, sans rien demander.
+- **Une seule suite d'identifiants pour tout le jeu**, prise par blocs : un identifiant désigne une seule chose, dans tous les processus.
+- **4096 identifiants de contenu par lot** : deux lots ajoutent du contenu en parallèle sans conflit.
+- **Un processus qui se fait refuser une écriture oublie tout et recharge** : quelques secondes perdues valent mieux que deux versions d'un même coffre. Les connexions restent ouvertes.
+- **Un processus voisin reçoit les mêmes octets qu'un client** pour les entités proches de la frontière : un seul format à maintenir.
+- **Un objet change de processus uniquement par courrier durable** (`mail`), écrit et effacé dans les transactions des deux côtés : ni perte ni copie. La trésorerie d'un clan utilisera le même chemin.
+- **Les créatures ne traversent pas une frontière entre processus** : elles font demi-tour. Leur passage coûterait autant que celui d'un joueur pour un gain invisible.
+- **Un véhicule monté fait partie du joueur** : il traverse la frontière avec lui.
+- **Une zone ne change pas de processus tant qu'elle est occupée**, sauf à la mort de celui-ci.
+- **Sans géolocalisation, on choisit une ville dans une liste courte** : aucune recherche d'adresse n'est envoyée à un service externe.
+- **Voix : 20 tuiles**, environ 60 mètres.
+- **La radio provisoire fait un seul saut, sans énergie** : elle prouve le trajet du message par le service mondial. Les autres méthodes du service échouent clairement jusqu'au lot D.
+- **Un message radio perdu dit à l'expéditeur que personne n'a répondu**, sans dire qui existe ni où.
+- **`/metrics` ne sort jamais par le port public** : accès local, ou jeton.
+- **PixiJS tourne sans `eval`** : la politique de sécurité de la page l'interdit.
+- **Le mot de passe local de PostgreSQL a une valeur par défaut** pour que `docker compose up` suffise : la base n'est pas publiée hors du réseau Docker.
+- **Le son devient un lot à part** (`m-audio`, treizième), après tous les autres : les lots émettent des signaux nommés, le moteur vient ensuite. L'intégration passe en phase 5.

@@ -106,6 +106,31 @@ test('radio: received far away through the global service, lost out of range', a
   expect((await sender.next('radio.progress', (p) => p.ref === 3 && p.hop === 1)).result).toBe('unheard');
 });
 
+test('a chest on the other side opens after one more step, and an effect on a ghost reaches its owner', async () => {
+  const c = await join(0, { x: border.x - 1.5, y: border.y });
+  const east = game.cores[1]!;
+  const crate = east.spawn({ kind: 'structure', def: content.structures.need('crate').id, pos: { x: Math.floor(border.x) + 1.5, y: border.y - 1 }, containers: [{ kind: 'chest', slots: [{ item: item('stone'), qty: 3 }] }] }, 'g-survival')!;
+  await c.until('see the crate', () => c.entities.has(crate.id));
+  c.send('container.open', { entity: crate.id });
+  expect((await c.next('toast')).text.key).toBe('error.acrossBorder');
+
+  const healed = new Promise((resolve) => east.hooks.effects.set('heal', [(target, payload) => resolve([target.id, payload])]));
+  expect(game.cores[0]!.world.entities.get(crate.id)?.ghost).toBe(true);
+  game.cores[0]!.players.effect(crate.id, 'heal', { amount: 4 });
+  expect(await healed).toEqual([crate.id, { amount: 4 }]);
+
+  await c.walk({ x: border.x + 0.5, y: border.y });
+  await c.until('handed over', () => east.world.players.has(c.id));
+  c.send('container.open', { entity: crate.id });
+  const [id] = await c.until('open', () => [...c.containers].find(([, b]) => b.kind === 'chest'));
+  const [bag] = [...c.containers].find(([, b]) => b.kind === 'bag')!;
+  const had = c.count(item('stone'));
+  c.send('inv.move', { from: { container: id, slot: 0 }, to: { container: bag, slot: 20 }, qty: 2 });
+  await c.until('moved', () => c.containers.get(bag)!.slots[20]?.qty === 2);
+  await c.until('left in the chest', () => c.containers.get(id)!.slots[0]?.qty === 1);
+  expect(c.count(item('stone'))).toBe(had);
+});
+
 test('reconnection takes the same avatar back, through another process, with its items', async () => {
   const c = await join(0, { x: border.x - 30, y: border.y });
   const { id, token } = c;
