@@ -1,5 +1,6 @@
 import { type Surface, generate } from '../../apps/server/src/modules/a-world/generate.ts';
 import { MAP_FILES, WorldMap } from '../../apps/server/src/modules/a-world/map.ts';
+import { scatter } from '../../apps/server/src/modules/e-content/scatter.ts';
 import { content, tileSolid } from '../../packages/content/src/index.ts';
 import { type Vec, ZONE_TILES, indexInZone, lonLatToTile, zoneIdAt, zoneOrigin } from '../../packages/shared/src/index.ts';
 import type { Player } from '../game.ts';
@@ -8,10 +9,17 @@ export const BRUSSELS = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
 
 const map = WorldMap.open(MAP_FILES(process.env));
 const drawn = new Map<number, Promise<Surface>>();
-/** The ground the server has around a place: same map, same seed as `npm run dev -- --test`. */
+/** The ground the server has around a place: same map, same seed as `npm run dev -- --test`, and what the lots lay on it (`terrain.refine`). */
 export function groundAt(x: number, y: number): Promise<Surface> {
   const zone = zoneIdAt(x, y);
-  if (!drawn.has(zone)) drawn.set(zone, map.then((m) => generate(m, zone, Number(process.env.BML_SEED ?? 1))));
+  const seed = Number(process.env.BML_SEED ?? 1);
+  if (!drawn.has(zone)) {
+    drawn.set(zone, map.then((m) => generate(m, zone, seed)).then((surface) => {
+      // What another lot lays on it: a place is not open with a boulder in the middle.
+      scatter(zone, 0, surface, seed);
+      return surface;
+    }));
+  }
   return drawn.get(zone)!;
 }
 
