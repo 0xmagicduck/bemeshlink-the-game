@@ -13,7 +13,7 @@ async function findBorder(): Promise<Vec> {
   const cell = zoneOf(zoneIdAt(at.x, at.y));
   const x = (cell.x - (cell.x % 2) + 1) * ZONE_TILES;
   const y = (cell.y + 0.5) * ZONE_TILES;
-  const [west, east] = [await proceduralTerrain(zoneIdAt(x - 1, y), 1), await proceduralTerrain(zoneIdAt(x, y), 1)];
+  const [west, east] = [await proceduralTerrain(zoneIdAt(x - 1, y), 1, 0), await proceduralTerrain(zoneIdAt(x, y), 1, 0)];
   const row = clearRow((tx, ty) => {
     const t = tx < x ? west : east;
     return tileSolid(t.ground[indexInZone(tx, ty)]!, t.objects[indexInZone(tx, ty)]!);
@@ -67,18 +67,18 @@ test('two browsers meet, cross the border between two processes, talk, use the r
   await a.command('give', content.items.need('vhf-handheld').id, 1);
   await b.teleport({ x: border.x + 3 * ZONE_TILES, y: border.y });
   await expect.poll(() => a.sees(idB)).toBe(false);
-  await a.page.getByRole('button', { name: 'Radio' }).click();
+  await a.page.getByRole('button', { name: /^Radio/ }).click();
   await a.page.waitForTimeout(2500);
-  await a.page.getByLabel('Message').fill('Ici la station, à vous');
+  await a.page.getByLabel(/^Message/).fill('Ici la station, à vous');
   await a.page.getByRole('button', { name: 'Émettre' }).click();
   await expect(b.page.getByText('Ici la station, à vous')).toBeVisible();
   await expect(a.page.getByText('Entendu par quelqu’un')).toBeVisible();
   await b.teleport({ x: (border.x + WORLD_TILES / 4) % WORLD_TILES, y: border.y });
   await b.page.waitForTimeout(2500);
-  await a.page.getByLabel('Message').fill('Encore quelqu’un ?');
+  await a.page.getByLabel(/^Message/).fill('Encore quelqu’un ?');
   await a.page.getByRole('button', { name: 'Émettre' }).click();
   await expect(a.page.getByText('Personne ne l’a entendu')).toBeVisible();
-  await b.page.getByRole('button', { name: 'Radio' }).click();
+  await b.page.getByRole('button', { name: /^Radio/ }).click();
   await expect(b.page.getByText('Encore quelqu’un ?')).toHaveCount(0);
 
   // The line drops, then the page is closed and opened again: same avatar, same bag.

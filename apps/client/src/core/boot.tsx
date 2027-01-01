@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { LOTS, type Lot, chunkIdAt, dayFraction, daylight } from '@bml/shared';
+import { FLAG, LOTS, type Lot, type Pos, chunkIdAt, dayFraction, daylight, distance } from '@bml/shared';
 import { render } from 'preact';
 import type { Action, ClientContext, ClientEntity, ClientFeature } from './api.ts';
 import { addTexts, lang, nameOf, t, text } from './i18n.ts';
@@ -11,6 +11,9 @@ import { Sprites } from './sprites.ts';
 import { App, Ui } from './ui.tsx';
 import { ClientWorld } from './world.ts';
 import * as coreTexts from './texts.ts';
+
+/** A little less than what the server allows. */
+const HAND_TILES = 2.5;
 
 const modules = import.meta.glob<{ feature: ClientFeature }>('../features/*/index.{ts,tsx}', { eager: true });
 
@@ -25,10 +28,49 @@ export async function boot(): Promise<void> {
   const providers: ((entity: ClientEntity) => Action[])[] = [];
   addTexts(coreTexts);
 
+  const tileProviders: ((at: Pos, tile: { ground: number; object: number }) => Action[])[] = [];
+
   const actionsOf = (entity: ClientEntity): Action[] => providers.flatMap((p) => p(entity));
-  scene.onTap(0, (_at, entity) => {
-    const actions = entity ? actionsOf(entity) : [];
-    ui.menu.value = entity && actions.length ? { entity, actions } : undefined;
+  const tileActionsOf = (x: number, y: number): Action[] => {
+    const tile = world.tile(x, y);
+    return tile ? tileProviders.flatMap((p) => p({ x, y, level: world.predicted.level }, tile)) : [];
+  };
+  scene.onTap(0, (at, entity) => {
+    const actions = [...(entity ? actionsOf(entity) : []), ...tileActionsOf(Math.floor(at.x), Math.floor(at.y))];
+    if (actions.length === 1) actions[0]!.run();
+    ui.menu.value = actions.length > 1 ? { label: entity?.comps.name ?? t('ui.actions'), actions } : undefined;
+  });
+  /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
+  const nearest = (): Action | undefined => {
+    const me = world.me.peek();
+    if (!me || (me.comps.flags ?? 0) & FLAG.dead) return undefined;
+    if (me.comps.ride) return { label: 'act.dismount', run: () => net.send('ride.dismount', {}) };
+    const here = world.centre;
+    let best: Action | undefined;
+    let gap = HAND_TILES;
+    for (const e of world.entities.values()) {
+      const away = e.id === me.id ? Infinity : distance(here, e.shown);
+      const action = away < gap ? actionsOf(e)[0] : undefined;
+      if (action) [best, gap] = [action, away];
+    }
+    for (let y = Math.floor(here.y) - 1; y <= here.y + 1; y++) {
+      for (let x = Math.floor(here.x) - 1; x <= here.x + 1; x++) {
+        const away = distance(here, { x: x + 0.5, y: y + 0.5 });
+        const action = away < gap ? tileActionsOf(x, y)[0] : undefined;
+        if (action) [best, gap] = [action, away];
+      }
+    }
+    return best;
+  };
+  // What the core handles itself on the server.
+  providers.push((e) => {
+    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
+    return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
+  });
+  tileProviders.push(({ x, y }, { object }) => {
+    const def = content.objects.byId(object);
+    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
+    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
   });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));
   net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && ui.toast('error', t(code)));
@@ -52,6 +94,7 @@ export async function boot(): Promise<void> {
       containers: world.containers,
       hold: world.hold,
       weather: world.weather,
+      readouts: world.readouts,
       now: world.now,
       tile: world.tile,
       blocked: world.blocked,
@@ -63,7 +106,7 @@ export async function boot(): Promise<void> {
       },
       panel(panel) {
         ui.panels.value = [...ui.panels.peek(), panel].toSorted((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && ui.toggle(panel.id));
+        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && (!panel.needs || world.readouts.peek().has(panel.needs)) && ui.toggle(panel.id));
       },
       open: (id) => void (ui.opened.value = id),
       close: () => void (ui.opened.value = undefined),
@@ -74,10 +117,11 @@ export async function boot(): Promise<void> {
       toast: (level, key, params) => ui.toast(level, t(key, params)),
     },
     actions: (provider) => void providers.push(provider),
+    tileActions: (provider) => void tileProviders.push(provider),
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
     scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, draw: (kind, renderer) => scene.draw(kind, renderer) },
-    sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find) },
+    sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
 
@@ -88,24 +132,25 @@ export async function boot(): Promise<void> {
     addTexts(feature.i18n);
     feature.setup(context(lot));
   }
-  // The nearest thing one can act on.
-  input.bind('KeyE', 'keys.act', () => {
-    const me = world.me.peek();
-    if (!me) return;
-    const near = [...world.entities.values()].filter((e) => e.id !== me.id).toSorted((a, b) => Math.hypot(a.shown.x - me.shown.x, a.shown.y - me.shown.y) - Math.hypot(b.shown.x - me.shown.x, b.shown.y - me.shown.y));
-    for (const e of near) {
-      const [first] = actionsOf(e);
-      if (first) return first.run();
-    }
+  input.bind('KeyE', 'keys.act', () => nearest()?.run());
+  let looked = 0;
+  scene.onFrame(() => {
+    if (performance.now() - looked < 120) return;
+    looked = performance.now();
+    ui.main.value = nearest();
   });
+  input.touchOn(document.querySelector('#world')!);
 
   scene.onFrame((_ms, { centre }) => {
     const [light, now] = [daylight(world.now(), centre.x), dayFraction(world.now(), centre.x)];
-    const biome = content.biomes.byId(world.chunks.get(chunkIdAt(centre.x, centre.y))?.biome ?? -1)?.key ?? '';
+    const biome = content.biomes.byId(world.chunks.get(chunkIdAt(centre.x, centre.y, centre.level))?.biome ?? -1)?.key ?? '';
     sound.describe({ time: light === 1 ? 'day' : light === 0 ? 'night' : now < 0.5 ? 'dawn' : 'dusk', biome });
   });
 
-  render(<App ui={ui} input={input} playing={world.playing} connection={net.connection} />, document.querySelector('#ui')!);
+  render(<App ui={ui} input={input} playing={world.playing} connection={net.connection} readouts={world.readouts} />, document.querySelector('#ui')!);
+  // Pixi draws a text once: with the fallback font if its own comes later.
+  await Promise.allSettled(['700 15px B612', '15px B612', 'italic 17px Alegreya', '25px Alegreya'].map((f) => document.fonts.load(f)));
+  ui.covered = (left, bottom) => scene.cover(left, bottom);
   await scene.start(document.querySelector('#world')!, () => (ui.screen.peek() ? { dx: 0, dy: 0, run: false } : input.read()));
   net.connect();
   // Handle for the end-to-end tests, only against a server in test mode.

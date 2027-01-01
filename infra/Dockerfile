@@ -11,6 +11,7 @@ RUN npm ci --no-audit --no-fund
 FROM deps AS client
 COPY tsconfig.json ./
 COPY packages packages
+COPY assets/brand assets/brand
 COPY apps/client apps/client
 RUN npm run build
 

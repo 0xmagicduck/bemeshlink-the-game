@@ -27,14 +27,16 @@ for (const [name, options] of [
     const before = await shot('world');
 
     if (name === 'phone') {
-      const stick = (await page.locator('.stick').boundingBox())!;
-      await page.mouse.move(stick.x + stick.width / 2, stick.y + stick.height / 2);
-      await page.mouse.down();
-      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0]] as const) {
-        await page.mouse.move(stick.x + stick.width * (0.5 + dx * 0.45), stick.y + stick.height * (0.5 + dy * 0.45));
+      // The stick appears under the thumb, anywhere on the map.
+      const touch = await context.newCDPSession(page);
+      const at = (x: number, y: number) => ({ touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', ...at(150, 500) });
+      for (const [dx, dy] of [[60, 0], [0, 60], [-60, 0]] as const) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', ...at(150 + dx, 500 + dy) });
         await page.waitForTimeout(700);
       }
-      await page.mouse.up();
+      await shot('thumb');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft']) {
         await page.keyboard.down(key);
@@ -52,9 +54,15 @@ for (const [name, options] of [
     await expect(page.getByRole('button', { name: 'Bois, 5' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     // The action key picks up the nearest thing.
+    await expect(page.getByRole('button', { name: 'Ramasser' })).toBeVisible();
     await page.keyboard.press('e');
-    await bar.getByRole('button', { name: 'Radio' }).click();
-    await expect(page.getByText('145,000 MHz')).toBeVisible();
+    // The dial is there because the character owns a receiver: tuned from the keyboard, opened by its reading.
+    const dial = page.getByRole('slider', { name: 'Fréquence' });
+    await dial.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await expect(dial).toHaveAttribute('aria-valuetext', '145,03 MHz');
+    await page.getByRole('button', { name: 'Radio 145,03' }).click();
+    await expect(page.getByText('Ce récepteur écoute seulement')).toBeVisible();
     await shot('radio');
     await page.reload();
     await bar.waitFor();

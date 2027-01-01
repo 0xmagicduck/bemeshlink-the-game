@@ -1,8 +1,8 @@
-import { type Vec, dayFraction } from '@bml/shared';
 import { signal } from '@preact/signals';
 import { Container, Graphics, Text } from 'pixi.js';
 import type { ClientFeature } from '../../core/api.ts';
-import { Button, Field } from '../../core/kit.tsx';
+import { Button, Crease, Field } from '../../core/kit.tsx';
+import { clockText } from '../../core/time.ts';
 import './style.css';
 
 const TALK_ICON = 'M4 5h16v11H11l-5 4v-4H4z';
@@ -13,11 +13,11 @@ export const feature: ClientFeature = {
   i18n: {
     fr: {
       'talk.title': 'Parler', 'talk.text': 'À portée de voix', 'talk.say': 'Dire', 'talk.quiet': 'Seuls ceux qui sont tout près vous entendent. Pour aller plus loin, il faut une radio.',
-      'sky.label': 'Heure et météo', 'sky.clear': 'Ciel clair', 'sky.cloudy': 'Nuageux', 'sky.rain': 'Pluie', 'sky.storm': 'Orage', 'sky.snow': 'Neige', 'sky.fog': 'Brouillard',
+      'sky.clock': 'Heure', 'sky.clear': 'ciel clair', 'sky.cloudy': 'nuages', 'sky.rain': 'pluie', 'sky.storm': 'orage', 'sky.snow': 'neige', 'sky.fog': 'brouillard', 'sky.below': 'sous terre',
     },
     en: {
       'talk.title': 'Talk', 'talk.text': 'Within voice range', 'talk.say': 'Say', 'talk.quiet': 'Only those close to you can hear. To go farther, you need a radio.',
-      'sky.label': 'Time and weather', 'sky.clear': 'Clear sky', 'sky.cloudy': 'Cloudy', 'sky.rain': 'Rain', 'sky.storm': 'Storm', 'sky.snow': 'Snow', 'sky.fog': 'Fog',
+      'sky.clock': 'Time', 'sky.clear': 'clear sky', 'sky.cloudy': 'clouds', 'sky.rain': 'rain', 'sky.storm': 'storm', 'sky.snow': 'snow', 'sky.fog': 'fog', 'sky.below': 'underground',
     },
   },
   setup(ctx) {
@@ -30,18 +30,18 @@ export const feature: ClientFeature = {
     ctx.on('talk', ({ from, name, text }) => {
       heard.value = [...heard.value, { id: next++, name, text }].slice(-50);
       bubbles.get(from)?.view.destroy({ children: true });
-      const label = new Text({ text, resolution: 2, style: { fontFamily: 'Georgia, serif', fontSize: 14, fill: '#dbe9e4', wordWrap: true, wordWrapWidth: 200, breakWords: true } });
+      const label = new Text({ text, resolution: 2, style: { fontFamily: 'B612, sans-serif', fontSize: 14, fill: '#e0eee6', wordWrap: true, wordWrapWidth: 200, breakWords: true } });
       const [w, h] = [label.width + 16, label.height + 10];
       const view = new Container();
-      view.addChild(new Graphics().roundRect(-w / 2, -h, w, h, 4).fill({ color: 0x0d2229, alpha: 0.95 }).stroke({ color: 0x2f6069, width: 1 }), label);
+      view.addChild(new Graphics().rect(-w / 2, -h, w, h).fill({ color: 0x0c2b33, alpha: 0.95 }), label);
       label.position.set(-w / 2 + 8, -h + 5);
       ctx.scene.layer(400).addChild(view);
       bubbles.set(from, { view, until: performance.now() + BUBBLE_MS });
       ctx.sound.cue('talk.hear', {});
     });
-    let place: Vec | undefined;
+    let place: number | undefined;
     ctx.scene.onFrame((_ms, view) => {
-      place = view.centre;
+      place = view.centre.x;
       for (const [id, { view: bubble, until }] of bubbles) {
         const speaker = ctx.state.entities.get(id);
         if (!speaker || performance.now() > until) {
@@ -54,25 +54,23 @@ export const feature: ClientFeature = {
       }
     });
     setInterval(() => {
-      if (!place || !ctx.state.playing.peek()) return;
-      const minutes = Math.floor((dayFraction(ctx.state.now(), place.x) * 1440) / 10) * 10;
-      clock.value = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      if (place !== undefined && ctx.state.playing.peek()) clock.value = clockText(ctx.state.now(), place, ctx.lang.value, 10);
     }, 500);
 
+    const Clock = () => (
+      <p class="sky-clock" aria-label={t('sky.clock')}>
+        {clock.value}
+      </p>
+    );
+    /** The sky is seen; the figure takes a thermometer. */
     const Sky = () => {
       const w = ctx.state.weather.value;
-      return (
-        <p class="sky" aria-label={t('sky.label')}>
-          <b>{clock.value}</b>
-          {w && (
-            <span>
-              {t(`sky.${w.kind}`)}, {w.celsius} °C
-            </span>
-          )}
-        </p>
-      );
+      if (!w) return null;
+      const seen = t(`sky.${(ctx.state.me.value?.shown.level ?? 0) < 0 ? 'below' : w.kind}`);
+      return <p class="sky">{ctx.state.readouts.value.has('temperature') ? `${seen}, ${w.celsius} °C` : seen}</p>;
     };
-    ctx.ui.hud('topLeft', { order: 10, component: Sky });
+    ctx.ui.hud('topRight', { order: 10, component: Clock, needs: 'clock' });
+    ctx.ui.hud('topRight', { order: 20, component: Sky });
 
     const Talk = () => (
       <>
@@ -84,6 +82,7 @@ export const feature: ClientFeature = {
             </li>
           ))}
         </ol>
+        <Crease>
         <form
           class="talk-form"
           onSubmit={(e) => {
@@ -101,6 +100,7 @@ export const feature: ClientFeature = {
             {t('talk.say')}
           </Button>
         </form>
+        </Crease>
       </>
     );
     ctx.ui.panel({ id: 'talk', title: 'talk.title', component: Talk, icon: TALK_ICON, order: 30, key: 'KeyT' });

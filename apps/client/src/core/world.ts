@@ -1,6 +1,6 @@
 import { content, tileSolid } from '@bml/content';
-import { type MoveInput, MOVE_STEP_MS, type ServerMessages, type Vec, type Weather, WALK_SPEED, chunkIdAt, deltaX, distance, footprint, indexInChunk, stepMovement, tileKey, wrapX } from '@bml/shared';
-import { signal } from '@preact/signals';
+import { DRIVER, type MoveInput, MOVE_STEP_MS, type Pos, type Readout, type ServerMessages, type Vec, type Weather, WALK_SPEED, chunkIdAt, chunkOf, deltaX, distance, footprint, indexInChunk, stepMovement, tileKey, wrapX } from '@bml/shared';
+import { computed, signal } from '@preact/signals';
 import type { ClientContainer, ClientEntity } from './api.ts';
 import type { Net } from './net.ts';
 
@@ -9,11 +9,11 @@ const DELAY_MS = 150;
 /** Farther than this, it is a teleport. */
 const JUMP_TILES = 4;
 
-type Sample = { at: number; pos: Vec };
+type Sample = { at: number; pos: Pos };
 type Tracked = { -readonly [K in keyof ClientEntity]: ClientEntity[K] } & { trail: Sample[] };
 export type Chunk = { id: number; biome: number; ground: Uint8Array; objects: Uint16Array; /** Changes when it must be drawn again */ version: number };
 
-const between = (a: Vec, b: Vec, t: number): Vec => ({ x: wrapX(a.x + deltaX(a.x, b.x) * t), y: a.y + (b.y - a.y) * t });
+const between = (a: Pos, b: Pos, t: number): Pos => ({ level: b.level,  x: wrapX(a.x + deltaX(a.x, b.x) * t), y: a.y + (b.y - a.y) * t });
 
 /** What the client knows: terrain, entities, containers, and its own predicted movement. */
 export class ClientWorld {
@@ -25,6 +25,11 @@ export class ClientWorld {
   readonly weather = signal<Weather | undefined>(undefined);
   readonly playing = signal(false);
   readonly me = signal<ClientEntity | undefined>(undefined);
+  /** What the objects carried let the interface show. */
+  readonly readouts = computed<ReadonlySet<Readout>>(() => {
+    const own = [...this.containers.value.values()].filter((c) => c.entity === undefined);
+    return new Set(own.flatMap((c) => c.slots.flatMap((s) => (s && content.items.byId(s.item)?.readouts) ?? [])));
+  });
   #net: Net;
   #clock = { now: Date.now(), real: performance.now(), scale: 1 };
   #solid = new Map<number, number>();
@@ -34,8 +39,8 @@ export class ClientWorld {
   #seq = 0;
   #pending: (MoveInput & { seq: number })[] = [];
   #speed = WALK_SPEED;
-  #before: Vec = { x: 0, y: 0 };
-  #predicted: Vec = { x: 0, y: 0 };
+  #before: Pos = { x: 0, y: 0, level: 0 };
+  #predicted: Pos = { x: 0, y: 0, level: 0 };
   /** Gap left by a correction, absorbed little by little. */
   #error: Vec = { x: 0, y: 0 };
   #rest = 0;
@@ -54,6 +59,7 @@ export class ClientWorld {
     net.on('clock', (c) => (this.#clock = { ...c, real: performance.now() }));
     net.on('weather', (w) => (this.weather.value = w));
     net.on('chunk', ({ chunk, biome, ground, objects }) => {
+      if (chunkOf(chunk).level !== this.#predicted.level) return;
       const old = this.chunks.get(chunk);
       // Sent again after a change of server process: nothing to redraw if it is the same.
       const same = old && old.ground.every((v, i) => v === ground[i]) && old.objects.every((v, i) => v === objects[i]);
@@ -98,14 +104,15 @@ export class ClientWorld {
 
   now = (): number => Math.floor(this.#clock.now + (performance.now() - this.#clock.real) * this.#clock.scale);
 
+  /** On the level where the player stands: the client knows nothing of the others. */
   tile = (x: number, y: number): { ground: number; object: number } | undefined => {
-    const c = this.chunks.get(chunkIdAt(x, y));
+    const c = this.chunks.get(chunkIdAt(x, y, this.#predicted.level));
     const i = indexInChunk(wrapX(x), y);
     return c && { ground: c.ground[i]!, object: c.objects[i]! };
   };
   blocked = (x: number, y: number): boolean => {
     const t = this.tile(x, y);
-    return !t || tileSolid(t.ground, t.object) || this.#solid.has(tileKey(wrapX(x), y));
+    return !t || tileSolid(t.ground, t.object) || this.#solid.has(tileKey(wrapX(x), y, this.#predicted.level));
   };
 
   #snapshot(s: ServerMessages['snapshot']): void {
@@ -116,7 +123,7 @@ export class ClientWorld {
     }
     for (const e of s.enter) {
       this.#cover(this.entities.get(e.id), false);
-      const pos = e.comps.pos ?? { x: 0, y: 0 };
+      const pos = e.comps.pos ?? { x: 0, y: 0, level: 0 };
       const known = this.entities.get(e.id);
       const entity: Tracked = { id: e.id, kind: e.kind, def: e.def, comps: e.comps, shown: known?.shown ?? pos, trail: [...(known?.trail ?? []), { at, pos }] };
       this.entities.set(e.id, entity);
@@ -145,20 +152,21 @@ export class ClientWorld {
     const def = e?.kind === 'structure' ? content.structures.byId(e.def) : undefined;
     if (!e || !def?.solid || !e.comps.pos || (on && e.comps.open)) return;
     for (const t of footprint(e.comps.pos.x, e.comps.pos.y, def.size, e.comps.build?.rot ?? 0)) {
-      const key = tileKey(t.x, t.y);
+      const key = tileKey(t.x, t.y, e.comps.pos.level);
       if (on) this.#solid.set(key, e.id);
       else if (this.#solid.get(key) === e.id) this.#solid.delete(key);
     }
   }
 
   // ---- Own movement ------------------------------------------------------------------------------------------------
-  #warp(pos: Vec): void {
+  #warp(pos: Pos): void {
+    if (pos.level !== this.#predicted.level) for (const id of this.chunks.keys()) if (chunkOf(id).level !== pos.level) this.chunks.delete(id);
     this.#before = pos;
     this.#predicted = pos;
     this.#error = { x: 0, y: 0 };
   }
   /** The server said where we were at `seq`: replay what it has not seen yet from there. */
-  #reconcile({ seq, pos, speed }: { seq: number; pos: Vec; speed: number }): void {
+  #reconcile({ seq, pos, speed }: { seq: number; pos: Pos; speed: number }): void {
     this.#speed = speed;
     this.#pending = this.#pending.filter((m) => m.seq > seq);
     let p = pos;
@@ -168,7 +176,7 @@ export class ClientWorld {
       p = stepMovement(p, m, speed, this.blocked);
     }
     const gap = distance(this.#predicted, p);
-    if (gap > JUMP_TILES) return this.#warp(p);
+    if (gap > JUMP_TILES || p.level !== this.#predicted.level) return this.#warp(p);
     if (gap > 0) {
       this.#error = { x: this.#error.x + deltaX(p.x, this.#predicted.x), y: this.#error.y + this.#predicted.y - p.y };
       this.#before = before;
@@ -177,8 +185,11 @@ export class ClientWorld {
   }
 
   /** Each frame: sends one intent per fixed step and moves everything that is shown. */
-  frame(ms: number, input: MoveInput): void {
+  frame(ms: number, wanted: MoveInput): void {
     if (!this.playing.peek()) return;
+    const ride = this.me.peek()?.comps.ride;
+    // Same rules as the server: a carrier has one pace, and a passenger does not steer.
+    const input = !ride ? wanted : ride.seat === DRIVER ? { ...wanted, run: false } : { dx: 0, dy: 0, run: false };
     this.#rest = Math.min(this.#rest + ms, MOVE_STEP_MS * 5);
     while (this.#rest >= MOVE_STEP_MS) {
       this.#rest -= MOVE_STEP_MS;
@@ -202,7 +213,7 @@ export class ClientWorld {
     for (const e of this.entities.values()) {
       if (e.id === this.#id) {
         const p = between(this.#before, this.#predicted, this.#rest / MOVE_STEP_MS);
-        e.shown = { x: wrapX(p.x + this.#error.x), y: p.y + this.#error.y };
+        e.shown = { x: wrapX(p.x + this.#error.x), y: p.y + this.#error.y, level: p.level };
         continue;
       }
       const { trail } = e;
@@ -217,10 +228,10 @@ export class ClientWorld {
       }
     }
   }
-  get centre(): Vec {
+  get centre(): Pos {
     return this.entities.get(this.#id)?.shown ?? this.#predicted;
   }
-  get predicted(): Vec {
+  get predicted(): Pos {
     return this.#predicted;
   }
   get walking(): boolean {

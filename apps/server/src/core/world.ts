@@ -1,6 +1,6 @@
 import { content, tileSolid } from '@bml/content';
 import {
-  COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type TileChange, type Vec, type ZoneTerrain,
+  COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type TileChange, type ZoneTerrain,
   CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, Writer, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, roomAround, tileKey, tileOf, wrapX,
   writeComponents, zoneIdAt,
 } from '@bml/shared';

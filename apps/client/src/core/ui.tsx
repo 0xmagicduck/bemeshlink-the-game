@@ -1,9 +1,10 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
 import type { ComponentType } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
-import type { Action, ClientEntity, ClientContext, HudSlot } from './api.ts';
-import type { Input } from './input.ts';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import type { Readout } from '@bml/shared';
+import type { Action, ClientContext, HudSlot } from './api.ts';
+import { type Input, STICK_PX } from './input.ts';
 import { lang, t } from './i18n.ts';
 import { Button, Icon, Panel } from './kit.tsx';
 
@@ -14,12 +15,16 @@ const TOAST_MS = 5000;
 
 /** What the features registered, and what is open. */
 export class Ui {
-  hud = signal<Record<HudSlot, { order: number; component: ComponentType }[]>>({ topLeft: [], topRight: [], bottomLeft: [], bottomRight: [], centre: [] });
+  hud = signal<Record<HudSlot, { order: number; component: ComponentType; needs?: Readout }[]>>({ topLeft: [], topRight: [], bottomLeft: [], bottomRight: [], centre: [], dock: [] });
   panels = signal<PanelEntry[]>([]);
   screens = signal<ScreenEntry[]>([]);
   opened = signal<string | undefined>(undefined);
   toasts = signal<Toast[]>([]);
-  menu = signal<{ entity: ClientEntity; actions: Action[] } | undefined>(undefined);
+  menu = signal<{ label: string; actions: Action[] } | undefined>(undefined);
+  /** What the main button does now. */
+  main = signal<Action | undefined>(undefined);
+  /** Told how much of the screen a sheet takes, on the left and at the bottom. */
+  covered: (left: number, bottom: number) => void = () => undefined;
   screen = computed(() => this.screens.value.find((s) => s.when.value));
   #next = 1;
 
@@ -42,44 +47,22 @@ export class Ui {
   }
 }
 
+/** Where the thumb steers from, while it does. */
 function Stick({ input }: { input: Input }) {
-  const knob = useRef<HTMLDivElement>(null);
-  const move = (e: PointerEvent): void => {
-    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const radius = box.width / 2;
-    let [x, y] = [(e.clientX - box.left - radius) / radius, (e.clientY - box.top - radius) / radius];
-    const length = Math.hypot(x, y);
-    if (length > 1) [x, y] = [x / length, y / length];
-    input.stick = length < 0.15 ? { x: 0, y: 0 } : { x, y };
-    knob.current!.style.transform = `translate(${x * radius * 0.6}px, ${y * radius * 0.6}px)`;
-  };
-  const end = (): void => {
-    input.stick = { x: 0, y: 0 };
-    knob.current!.style.transform = '';
-  };
-  useEffect(() => end, []);
+  const thumb = input.thumb.value;
+  if (!thumb) return null;
   return (
-    <div
-      class="stick"
-      aria-hidden="true"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        move(e);
-      }}
-      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e)}
-      onPointerUp={end}
-      onPointerCancel={end}
-    >
-      <div class="stick-knob" ref={knob} />
+    <div class="stick" aria-hidden="true" style={{ left: thumb.x, top: thumb.y, width: STICK_PX * 2, height: STICK_PX * 2 }}>
+      <div style={{ transform: `translate(${thumb.dx}px, ${thumb.dy}px)` }} />
     </div>
   );
 }
 
-const Slot = ({ ui, slot }: { ui: Ui; slot: HudSlot }) => (
+type Readouts = ReadonlySignal<ReadonlySet<Readout>>;
+const granted = (readouts: Readouts, { needs }: { needs?: Readout }): boolean => !needs || readouts.value.has(needs);
+const Slot = ({ ui, slot, readouts }: { ui: Ui; slot: HudSlot; readouts: Readouts }) => (
   <div class={`hud-slot hud-${slot}`}>
-    {ui.hud.value[slot].map(({ component: Entry }, i) => (
-      <Entry key={i} />
-    ))}
+    {ui.hud.value[slot].map((entry, i) => granted(readouts, entry) && <entry.component key={i} />)}
   </div>
 );
 
@@ -90,7 +73,7 @@ function Menu({ ui }: { ui: Ui }) {
   if (!menu) return null;
   const close = (): void => void (ui.menu.value = undefined);
   return (
-    <div class="menu" ref={first} role="menu" aria-label={menu.entity.comps.name ?? t('ui.actions')}>
+    <div class="menu" ref={first} role="menu" aria-label={menu.label}>
       {menu.actions.map((a) => (
         <Button
           key={a.label}
@@ -110,44 +93,65 @@ function Menu({ ui }: { ui: Ui }) {
   );
 }
 
-export function App({ ui, input, playing, connection }: { ui: Ui; input: Input; playing: ReadonlySignal<boolean>; connection: ReadonlySignal<string> }) {
+export function App({ ui, input, playing, connection, readouts }: { ui: Ui; input: Input; playing: ReadonlySignal<boolean>; connection: ReadonlySignal<string>; readouts: Readouts }) {
   const Screen = ui.screen.value;
-  const panel = ui.panels.value.find((p) => p.id === ui.opened.value);
+  const panels = ui.panels.value.filter((p) => granted(readouts, p));
+  const panel = panels.find((p) => p.id === ui.opened.value);
   const offline = connection.value !== 'online' && connection.value !== 'ended';
+  const main = ui.main.value;
+  const hud = useRef<HTMLDivElement>(null);
   void lang.value;
+  useLayoutEffect(() => {
+    const measure = (): void => {
+      const sheet = hud.current?.querySelector('.sheet')?.getBoundingClientRect();
+      const dock = hud.current?.querySelector('.hud-dock')?.getBoundingClientRect();
+      const wide = !!sheet && sheet.width < innerWidth;
+      ui.covered(wide ? sheet.width : 0, sheet && !wide ? innerHeight - sheet.top : (dock?.height ?? 0));
+    };
+    measure();
+    addEventListener('resize', measure);
+    return () => removeEventListener('resize', measure);
+  });
   return (
     <>
       {playing.value && !Screen && (
-        <div class="hud">
-          <Slot ui={ui} slot="topLeft" />
-          <Slot ui={ui} slot="topRight" />
-          <Slot ui={ui} slot="centre" />
+        <div class={`hud ${panel ? 'hud-open' : ''}`} ref={hud}>
+          <Slot ui={ui} slot="topLeft" readouts={readouts} />
+          <Slot ui={ui} slot="topRight" readouts={readouts} />
+          <Slot ui={ui} slot="centre" readouts={readouts} />
+          <Stick input={input} />
           <div class="hud-bottom">
-            <div class="hud-slot hud-bottomLeft">
-              {ui.hud.value.bottomLeft.map(({ component: Entry }, i) => (
-                <Entry key={i} />
-              ))}
-              {input.touch.value && <Stick input={input} />}
-            </div>
-            <Slot ui={ui} slot="bottomRight" />
-            <nav class="bar" aria-label={t('ui.panels')}>
-              {ui.panels.value
-                .filter((p) => p.icon)
-                .map((p) => (
-                  <button key={p.id} type="button" class="bar-button" aria-expanded={ui.opened.value === p.id} onClick={() => ui.toggle(p.id)}>
-                    <Icon path={p.icon!} />
-                    <span>{t(p.title)}</span>
-                    {!!p.badge?.value && <b class="badge">{p.badge.value}</b>}
+            <div class="hud-play">
+              <Slot ui={ui} slot="bottomLeft" readouts={readouts} />
+              {!input.walked.value && !panel && <p class="hint">{t(input.touch.value ? 'hint.touch' : 'hint.keys')}</p>}
+              <div class="hud-hand">
+                <Slot ui={ui} slot="bottomRight" readouts={readouts} />
+                <nav class="bar" aria-label={t('ui.panels')}>
+                  {panels
+                    .filter((p) => p.icon)
+                    .map((p) => (
+                      <button key={p.id} type="button" class="bar-button" aria-expanded={panel === p} onClick={() => ui.toggle(p.id)}>
+                        <Icon path={p.icon!} />
+                        <span>{t(p.title)}</span>
+                        {!!p.badge?.value && <b class="badge">{p.badge.value}</b>}
+                      </button>
+                    ))}
+                </nav>
+                {main && (
+                  <button type="button" class="main-action" onClick={main.run}>
+                    {t(main.label)}
                   </button>
-                ))}
-            </nav>
+                )}
+              </div>
+            </div>
+            {panel && (
+              <Panel key={panel.id} title={t(panel.title)} closeLabel={t('ui.close')} onClose={() => (ui.opened.value = undefined)}>
+                <panel.component />
+              </Panel>
+            )}
+            <Slot ui={ui} slot="dock" readouts={readouts} />
           </div>
           <Menu ui={ui} />
-          {panel && (
-            <Panel key={panel.id} title={t(panel.title)} closeLabel={t('ui.close')} onClose={() => (ui.opened.value = undefined)}>
-              <panel.component />
-            </Panel>
-          )}
         </div>
       )}
       {Screen && (

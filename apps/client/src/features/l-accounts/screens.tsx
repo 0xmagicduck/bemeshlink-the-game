@@ -24,16 +24,16 @@ function Relief({ cell = false }: { cell?: boolean }) {
       const ctx = canvas.getContext('2d')!;
       ctx.scale(ratio, ratio);
       const side = Math.max(w, h);
-      drawContours(ctx, ELSEWHERE, 2048, side, { cell: 16, step: 12, color: 'rgba(120, 185, 170, .22)', strong: 'rgba(140, 205, 185, .45)' });
+      drawContours(ctx, ELSEWHERE, 2048, side, { cell: 16, step: 12, color: 'rgba(79, 143, 136, .4)', strong: 'rgba(79, 143, 136, .8)' });
       if (!cell) return;
       const s = Math.min(w, h) * 0.56;
       const [x, y] = [(w - s) / 2, (h - s) / 2];
-      ctx.fillStyle = 'rgba(242, 178, 92, .1)';
+      ctx.fillStyle = 'rgba(242, 182, 92, .1)';
       ctx.fillRect(x, y, s, s);
-      ctx.strokeStyle = '#f2b25c';
+      ctx.strokeStyle = '#f2b65c';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, s, s);
-      ctx.fillStyle = '#f2b25c';
+      ctx.fillStyle = '#f2b65c';
       for (const [dx, dy] of [[0.2, 0.3], [0.72, 0.18], [0.5, 0.62], [0.85, 0.8], [0.13, 0.82], [0.42, 0.12], [0.9, 0.45]] as const) {
         ctx.beginPath();
         ctx.arc(x + dx * s, y + dy * s, 3, 0, 7);
@@ -65,7 +65,10 @@ export function makeScreens(ctx: ClientContext) {
         <Relief />
         <Language />
         <div class="title-text">
-          <h1>BeMeshLink</h1>
+          <h1>
+            <img src="/logo.svg" alt="BeMeshLink: The Game" width="652" height="128" />
+          </h1>
+          <p class="slogan">{t('title.slogan')}</p>
           <p class="lead">{t('title.lead')}</p>
           <Button tone="primary" disabled={!online || resuming} onClick={() => ctx.send('session.guest', {})}>
             {t(resuming ? 'title.resuming' : online ? 'title.play' : 'title.connecting')}

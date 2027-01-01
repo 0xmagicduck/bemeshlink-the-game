@@ -1,6 +1,7 @@
 import type { Dictionary } from '../../core/api.ts';
 
 export const fr: Dictionary = {
+  'title.slogan': 'Quelqu’un m’entend ?',
   'title.lead': 'Survivez près de chez vous. Bâtissez une station radio. Rejoignez les autres, de relais en relais.',
   'title.play': 'Jouer',
   'title.connecting': 'Connexion…',
@@ -30,6 +31,7 @@ export const fr: Dictionary = {
   'error.alreadySpawned': 'Votre personnage est déjà dans le monde.',
 };
 export const en: Dictionary = {
+  'title.slogan': 'Can anyone hear me?',
   'title.lead': 'Survive near home. Build a radio station. Reach the others, one relay at a time.',
   'title.play': 'Play',
   'title.connecting': 'Connecting…',

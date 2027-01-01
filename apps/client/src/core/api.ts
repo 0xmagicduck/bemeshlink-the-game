@@ -1,4 +1,4 @@
-import type { ClientMessageName, ClientMessages, I18nText, ItemStack, Lot, PartialComponents, ServerMessageName, ServerMessages, Vec, Weather, EntityKind } from '@bml/shared';
+import type { ClientMessageName, ClientMessages, I18nText, ItemStack, Lot, PartialComponents, Pos, Readout, ServerMessageName, ServerMessages, Vec, Weather, EntityKind } from '@bml/shared';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { ComponentType } from 'preact';
 import type { Container as Layer, Texture } from 'pixi.js';
@@ -14,14 +14,14 @@ export type ClientFeature = {
   setup(ctx: ClientContext): void;
 };
 
-export type ClientEntity = { readonly id: number; readonly kind: EntityKind; readonly def: number; readonly comps: PartialComponents; /** Interpolated position, what is on screen */ readonly shown: Vec };
+export type ClientEntity = { readonly id: number; readonly kind: EntityKind; readonly def: number; readonly comps: PartialComponents; /** Interpolated position, what is on screen */ readonly shown: Pos };
 export type ClientContainer = { id: number; kind: ServerMessages['inv.container']['container']['kind']; slots: (ItemStack | undefined)[]; /** Entity it belongs to, if it is not the player */ entity?: number };
 export type Params = Record<string, string | number>;
 
 /** Places of the HUD. Lot K owns the arrangement; each place stacks its entries by `order`. */
-export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre';
+export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre' | /** Full width along the bottom edge: the dial */ 'dock';
 export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean };
-export type View = { /** World position at the centre of the screen */ centre: Vec; /** Pixels per tile */ scale: number; width: number; height: number };
+export type View = { /** World position at the centre of the visible part of the world */ centre: Pos; /** Pixels per tile */ scale: number; width: number; height: number };
 
 export type ClientContext = {
   readonly lot: Lot;
@@ -51,16 +51,19 @@ export type ClientContext = {
     /** Hotbar slot in hand. */
     readonly hold: ReadonlySignal<number>;
     readonly weather: ReadonlySignal<Weather | undefined>;
+    /** Granted by the objects carried (`ItemDef.readouts`). */
+    readonly readouts: ReadonlySignal<ReadonlySet<Readout>>;
     /** Game time, in ms. */
     now(): number;
+    /** On the level of the player. */
     tile(x: number, y: number): { ground: number; object: number } | undefined;
     blocked(x: number, y: number): boolean;
   };
 
   readonly ui: {
-    hud(slot: HudSlot, entry: { order: number; component: ComponentType }): void;
+    hud(slot: HudSlot, entry: { order: number; component: ComponentType; /** Hidden until the player owns an object that gives it */ needs?: Readout }): void;
     /** A sheet on a phone, a side panel on a computer. One at a time. It gets a button in the bar when it has an icon. */
-    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string }): void;
+    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout }): void;
     open(id: string): void;
     close(): void;
     readonly opened: ReadonlySignal<string | undefined>;
@@ -70,8 +73,10 @@ export type ClientContext = {
   };
   /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
   actions(provider: (entity: ClientEntity) => Action[]): void;
+  /** The same for a tile within reach: door, stair, ore. The nearest action of all is the main button. */
+  tileActions(provider: (at: Pos, tile: { ground: number; object: number }) => Action[]): void;
   /** Tap or click on the world. Return true to keep the others from seeing it: placing a building, for example. */
-  onTap(priority: number, handler: (at: Vec, entity: ClientEntity | undefined) => boolean | void): void;
+  onTap(priority: number, handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void): void;
   keys: {
     /** `code` is a KeyboardEvent.code, so a physical key: AZERTY and QWERTY behave alike. */
     bind(code: string, label: string, down: () => void, up?: () => void): void;
@@ -79,7 +84,7 @@ export type ClientContext = {
   };
 
   readonly scene: {
-    /** A Pixi layer relative to the camera, in pixels. Between: ground 0, objects 100, entities 200, sky 300, labels 400. */
+    /** A Pixi layer relative to the camera, in pixels. Between: ground 0, objects 100, entities 200, roofs 250, sky 300, labels 400. */
     layer(z: number): Layer;
     onFrame(run: (ms: number, view: View) => void): void;
     /** Pixels from the centre of the screen: what to give to a sprite. Never give world coordinates to Pixi. */
@@ -92,6 +97,8 @@ export type ClientContext = {
     get(key: string): Texture;
     /** Lot F gives its atlas here; the last one to answer wins. */
     provide(find: (key: string) => Texture | undefined): void;
+    /** The same drawing in the interface: `<canvas ref={(c) => c && ctx.sprites.paint(c, 'items.wood')} />`. */
+    paint(canvas: HTMLCanvasElement, key: string): void;
   };
   readonly sound: Sound;
 };

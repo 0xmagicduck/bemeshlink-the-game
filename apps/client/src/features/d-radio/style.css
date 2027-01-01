@@ -1,14 +1,25 @@
-/* The only place, with the badge of the bar, where red is allowed. */
-.radio-dial { display: flex; justify-content: space-between; padding-bottom: 0.5rem; border-bottom: 2px solid var(--radio); font-family: var(--serif); font-size: 1.125rem; font-variant-numeric: tabular-nums; }
-.radio-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.radio-log b { color: var(--radio-text); }
-.radio-log p { overflow-wrap: anywhere; }
-.radio-log small { color: var(--soft); }
-.radio-log meter { width: 5rem; height: 0.5rem; vertical-align: middle; }
-.radio-log meter::-webkit-meter-bar { background: var(--ink-3); border: 0; border-radius: 1px; height: 0.5rem; }
-.radio-log meter::-webkit-meter-optimum-value { background: var(--radio); }
-.radio-quiet { color: var(--soft); }
-.radio-send { display: grid; gap: 0.5rem; }
-.radio-button, .radio-button:hover { background: var(--radio); border-color: var(--radio); color: #fff; text-align: center; }
-.radio-heard { max-width: min(22rem, calc(100vw - 1.5rem)); padding: 0.5rem 0.75rem; text-align: start; background: color-mix(in srgb, var(--ink-1) 92%, transparent); border: 1px solid var(--line); border-inline-start: 4px solid var(--radio); border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
-.radio-heard b { color: var(--radio-text); }
+/* The only place where red is allowed: marks, lines and the button that transmits. */
+.dial { padding: 0.625rem 0 max(0.25rem, env(safe-area-inset-bottom)); }
+.dial-read { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0 var(--edge); color: var(--muted); }
+.dial-open { min-height: 2.75rem; margin: -0.5rem 0 -0.25rem -0.5rem; padding: 0 0.5rem; border: 0; background: none; cursor: pointer; color: var(--text); font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dial-open:hover { background: var(--ink); }
+.dial-name { font-size: 0.9375rem; font-weight: 400; color: var(--muted); }
+.dial canvas { display: block; width: 100%; height: 62px; cursor: ew-resize; touch-action: none; }
+.dial canvas:focus-visible { outline-offset: -2px; }
+
+.radio-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+.radio-log li { overflow-wrap: anywhere; }
+.radio-log header { display: flex; justify-content: space-between; gap: 1rem; }
+.radio-log time, .radio-log small { font-size: 0.8125rem; color: var(--muted); }
+.radio-quiet { color: var(--muted); }
+.lost { display: inline-block; height: 0.9em; vertical-align: -0.1em; background: repeating-conic-gradient(var(--contour) 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
+.way-line { display: flex; align-items: center; margin: 0.625rem 0 0.25rem; }
+.way-line i { flex: 1; display: flex; align-items: center; border-top: 2px dashed var(--contour); position: relative; }
+.way-line .way-done { border-top: 2px solid var(--radio); }
+.way-line i::before, .way-line b { content: ''; width: 9px; height: 9px; background: var(--text); }
+.way-line i::before { position: absolute; top: -5.5px; left: 0; }
+.way-line i + i::before { rotate: 45deg; }
+.way-failed b { background: none; border: 2px solid var(--contour); }
+.radio-send { display: grid; grid-template-columns: 1fr auto; gap: 0.625rem; align-items: end; }
+.radio-button, .radio-button:hover { background: var(--radio); color: #fff; }
+.radio-heard { max-width: min(20rem, calc(100vw - 9rem)); padding: 0.5rem 0.75rem; text-align: start; background: var(--sheet); border: 0; border-inline-start: 4px solid var(--radio); cursor: pointer; overflow-wrap: anywhere; }
