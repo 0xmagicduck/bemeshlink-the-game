@@ -38,6 +38,12 @@ export class Bus {
   #nextCall = 1;
   /** Live processes, this one included. */
   peers: readonly string[] = [];
+  /** Messages may have been lost, in one direction or the other. */
+  #lost = false;
+  #left = false;
+  #stopped = false;
+  /** Valkey answers again after a cut. */
+  onLost: () => void = () => undefined;
 
   constructor(config: Config, log: Log) {
     this.id = config.id;
@@ -60,12 +66,21 @@ export class Bus {
       if (from !== this.id) this.#receive(packets, from);
     });
     await this.#sub.subscribe(this.key(`to:${this.id}`), this.key('to:all'));
+    this.#sub.on('close', () => (this.#lost = true));
+    // At once: until its lease of life ends, the others would go on asking this one.
+    this.on<null>('bus.bye', (_d, from) => void (this.peers = this.peers.filter((p) => p !== from)));
     await this.heartbeat();
   }
 
+  /** The others stop counting on this process, which still has things to tell them. */
+  async leave(): Promise<void> {
+    this.#left = true;
+    await this.valkey.zrem(this.key('procs'), this.id).catch(() => undefined);
+    this.broadcast('bus.bye', null);
+  }
   async stop(): Promise<void> {
     this.#send();
-    await this.valkey.zrem(this.key('procs'), this.id).catch(() => undefined);
+    this.#stopped = true;
     for (const call of this.#calls.values()) {
       clearTimeout(call.timer);
       call.reject(new Error('stopping'));
@@ -75,7 +90,11 @@ export class Bus {
   }
 
   async heartbeat(): Promise<void> {
+    if (this.#left) return;
     this.peers = ((await this.valkey.eval(HEARTBEAT, 1, this.key('procs'), this.id, this.#leaseMs)) as string[]).toSorted();
+    if (!this.#lost || this.#sub.status !== 'ready') return;
+    this.#lost = false;
+    this.onLost();
   }
 
   // ---- Leases ---------------------------------------------------------------------------------------------------
@@ -134,9 +153,12 @@ export class Bus {
     const out = this.#out;
     this.#out = new Map();
     for (const [to, packets] of out) {
-      if (to !== this.id) {
+      if (to !== this.id && !this.#stopped) {
         // Lost if Valkey is away: what matters goes through PostgreSQL.
-        this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).catch((e: Error) => this.#log('warn', 'bus message lost', { error: e.message }));
+        this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).catch((e: Error) => {
+          if (!this.#lost) this.#log('warn', 'bus messages lost', { error: e.message });
+          this.#lost = true;
+        });
       }
       if (to === this.id || to === 'all') this.#receive(packets, this.id);
     }

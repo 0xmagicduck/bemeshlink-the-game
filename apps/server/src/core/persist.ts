@@ -61,6 +61,10 @@ export class Persistence {
   /** Called when a copy can never be written: the whole process must forget its state. */
   onFenced: (why: Fenced) => void = () => undefined;
   lastMs = 0;
+  /** Copies waiting for PostgreSQL. */
+  get pending(): number {
+    return this.#backlog.length;
+  }
 
   constructor(pool: Pool, world: World, log: Log, now: () => number) {
     this.#pool = pool;
@@ -174,9 +178,28 @@ export class Persistence {
     this.mailDone = [];
   }
 
+  /**
+   * The connection was cut while PostgreSQL was committing, so it alone knows. Writing again what is already there would
+   * send a mail a second time, after the first has been delivered and erased.
+   */
+  async #settle(): Promise<void> {
+    const unsure = this.#backlog.filter((c) => c.tx);
+    if (!unsure.length) return;
+    const { rows } = await this.#pool.query<{ tx: number; status: string | null }>('SELECT t AS tx, pg_xact_status(t::text::xid8) AS status FROM unnest($1::bigint[]) AS t', [[...new Set(unsure.map((c) => c.tx))]]);
+    const status = new Map(rows.map((r) => [r.tx, r.status]));
+    for (const copy of unsure) {
+      if (status.get(copy.tx) === 'in progress') throw new Error('the last transaction is not over');
+      if (status.get(copy.tx) !== 'committed') copy.tx = 0;
+      else if (copy.state === 'pending') copy.state = 'written';
+    }
+    this.#backlog = this.#backlog.filter((c) => c.state === 'pending');
+  }
+
   async #drain(): Promise<void> {
+    await this.#settle();
     // Several flushes may have been asked while one was running: one transaction takes them all.
     const copies = [...this.#backlog];
+    if (!copies.length) return;
     const started = performance.now();
     let refused = false;
     try {
@@ -262,12 +285,15 @@ async function write(tx: PoolClient, c: Copy): Promise<void> {
     );
   }
   if (c.removedContainers.length) await tx.query('DELETE FROM containers WHERE id = ANY($1)', [c.removedContainers]);
-  if (c.tiles.length) {
+  // Neither ground nor object: as it was generated.
+  const [restored, tiles] = [c.tiles.filter((t) => t.ground === null && t.object === null), c.tiles.filter((t) => t.ground !== null || t.object !== null)];
+  if (restored.length) await tx.query('DELETE FROM tile_changes WHERE tile = ANY($1)', [restored.map((t) => t.tile)]);
+  if (tiles.length) {
     await tx.query(
       `INSERT INTO tile_changes (tile, zone_id, ground, object, changed_at)
        SELECT d.tile, d.zone_id, d.ground, d.object, $2 FROM jsonb_to_recordset($1::jsonb) AS d(tile bigint, zone_id bigint, ground int, object int)
        ON CONFLICT (tile) DO UPDATE SET ground = excluded.ground, object = excluded.object, changed_at = excluded.changed_at`,
-      [JSON.stringify(c.tiles), c.now],
+      [JSON.stringify(tiles), c.now],
     );
   }
   if (c.mailOut.length) {

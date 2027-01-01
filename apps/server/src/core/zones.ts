@@ -8,6 +8,8 @@ import { type Box, Ent, type OwnedZone, chunksAround, zoneOfChunk } from './worl
 export const VIEW_CHUNKS = 2;
 const MAINTAIN_MS = 250;
 const SUBSCRIPTION_MS = 2000;
+/** Between two zones given to another process: it has to generate each of them. */
+const BALANCE_PAUSE_MS = 500;
 /** Kinds that change process by themselves. */
 const CROSSING = new Set<EntityKind>(['vehicle', 'animal']);
 
@@ -31,7 +33,9 @@ export class Zones {
   #peers: readonly string[] = [];
   #timer: NodeJS.Timeout | undefined;
   #renewedAt = performance.now();
-  /** A process has died since the last recovery. One at a time: a second would read again what the first brings back. */
+  /** From then on, zones that belong elsewhere may go. */
+  #settledAt = 0;
+  /** A process has died, or could not hand something over, since the last recovery. One at a time: a second would read again what the first brings back. */
   #orphans = false;
   #recovering = false;
 
@@ -41,6 +45,7 @@ export class Zones {
     bus.on<number>('zone.want', (zone) => this.ensure(zone));
     bus.on<Watch>('zone.watch', (watch, from) => this.#watch(from, watch));
     bus.on<number>('zone.forget', (id, from) => this.#forgotten(id, from));
+    bus.on<null>('zone.orphans', () => void (this.#orphans = true));
     bus.on<GhostFrame>('zone.ghosts', (frame, from) => this.#ghosts(frame, from));
   }
 
@@ -51,7 +56,10 @@ export class Zones {
       } catch (e) {
         this.#core.log('warn', 'maintenance failed', { error: (e as Error).message });
         // Leases expire by themselves in Valkey: past that point another process may own our zones.
-        if (performance.now() - this.#renewedAt > this.#core.config.leaseMs) this.#core.reset('leases expired');
+        if (performance.now() - this.#renewedAt > this.#core.config.leaseMs) {
+          this.#renewedAt = performance.now();
+          void this.#core.restart('leases expired');
+        }
       }
       if (this.#timer) this.#timer = setTimeout(() => void loop(), MAINTAIN_MS);
     };
@@ -112,7 +120,7 @@ export class Zones {
     const { bus, db, world, config, log, clock } = this.#core;
     // Ours, and still being saved by `#unload`: it will be free in a moment.
     const held = this.#held;
-    if (held.has(id) || this.#core.stopping || !(await bus.acquire(`zone:${id}`))) return;
+    if (held.has(id) || this.#core.leaving || !(await bus.acquire(`zone:${id}`))) return;
     held.add(id);
     try {
       // Waits for a transaction of the previous owner that would be in flight, then shuts the door behind it.
@@ -127,9 +135,9 @@ export class Zones {
         ...this.#core.hooks.zonePreload.map((read) => read(id)),
       ]);
       // The state was dropped in the meantime, and the lease given back.
-      if (this.#held !== held || this.#core.stopping) throw new Error('dropped while loading');
+      if (this.#held !== held || this.#core.leaving) throw new Error('dropped while loading');
       const { epoch, last, data } = rows[0]!;
-      const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), wantedAt: performance.now(), read: entities.snapshot };
+      const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), generated: new Map(), wantedAt: performance.now(), read: entities.snapshot };
       for (const { tile, ground, object } of tiles.rows) {
         const change: TileChange = { ...tileOf(tile), ...(ground !== null && { ground }), ...(object !== null && { object }) };
         zone.changes.set(tile, change);
@@ -160,7 +168,7 @@ export class Zones {
     const list = rows.flatMap((row) => {
       if (row.id === null) return [];
       const e = new Ent(row.id, row.kind, row.def, { x: row.x, y: row.y, level: row.level }, row.comps);
-      // Nobody is in the saddle any more: players come back on foot, beside it.
+      // The riders come back one by one: see `Riding.remount`.
       if (e.comps.carrier) e.comps.carrier = { ...e.comps.carrier, riders: [] };
       e.persistent = true;
       e.data = row.data;
@@ -190,6 +198,7 @@ export class Zones {
         // Even from a live process: `#adopt` refuses what this has read.
         this.#core.guarded('entity recovery', () => {
           world.add(e);
+          for (const p of world.players.values()) if (p.saddle?.carrier === e.id) this.#core.riding.remount(p);
           log('warn', 'entity recovered from a dead process', { kind: e.kind });
         });
       }
@@ -225,26 +234,50 @@ export class Zones {
     return load;
   }
 
-  /** Saves and forgets idle zones, then gives their lease back. Nobody is inside. */
+  /** Saves and forgets zones with everyone inside, then gives their lease back. Players enter again where the zone goes. */
   async #unload(zones: OwnedZone[]): Promise<void> {
-    const { world, persistence, bus, hooks } = this.#core;
+    const { world, persistence, bus, hooks, players } = this.#core;
     const held = this.#held;
+    const ids = new Set(zones.map((z) => z.id));
     for (const z of zones) for (const hook of hooks.zoneUnload) this.#core.guarded('zone unload', () => hook(z));
-    await persistence.commit([], () => {
-      for (const z of zones) {
-        for (const e of world.entities.values()) if (!e.ghost && e.zone === z.id) world.forget(e);
-        world.zones.delete(z.id);
-      }
-    });
-    // Given back with all the others, and perhaps taken again.
-    if (this.#held !== held) return;
-    await Promise.all(
-      zones.map(async (z) => {
-        // First: a renewal in between would find the lease lost, and drop everything.
-        held.delete(z.id);
-        await bus.release(`zone:${z.id}`);
-      }),
-    );
+    const inside = [...world.players.values()].filter((p) => ids.has(p.zone));
+    for (const p of inside) this.#core.emit('player.left', { player: p.id });
+    const work = (async (): Promise<void> => {
+      await persistence.commit(inside.map((entity) => ({ entity, owner: null })), () => {
+        for (const e of world.entities.values()) if (!e.ghost && ids.has(e.zone)) world.forget(e);
+        for (const id of ids) world.zones.delete(id);
+      });
+      // Given back with all the others, and perhaps taken again.
+      if (this.#held !== held) return;
+      await Promise.all(
+        [...ids].map(async (id) => {
+          // First: a renewal in between would find the lease lost, and drop everything.
+          held.delete(id);
+          await bus.release(`zone:${id}`);
+        }),
+      );
+    })();
+    players.track(inside, work);
+    try {
+      await work;
+    } finally {
+      players.sendBack(inside);
+    }
+  }
+
+  /**
+   * A process that has just come, or come back, gets the zones it would have had: after a rolling restart, the last one to
+   * stop would otherwise stay empty until the players of the others go home. One zone at a time: its players wait for a moment.
+   */
+  #balance(now: number): void {
+    const { bus, world, config } = this.#core;
+    if (bus.peers.join() !== this.#peers.join()) this.#settledAt = now + config.rebalanceMs;
+    if (now < this.#settledAt) return;
+    const zone = [...world.zones.values()].find((z) => this.assigned(z.id) !== config.id);
+    if (!zone) return;
+    this.#settledAt = now + BALANCE_PAUSE_MS;
+    this.#core.log('info', 'zone given', { players: [...world.players.values()].filter((p) => p.zone === zone.id).length });
+    this.#core.detached('balance', this.#unload([zone]));
   }
 
   async #maintain(): Promise<void> {
@@ -253,10 +286,11 @@ export class Zones {
     await bus.heartbeat();
     const services = this.#core.services.held();
     const lost = await bus.renew([...[...this.#held].map((z) => `zone:${z}`), ...services.map((s) => `service:${s}`)]);
-    if (lost.length) return this.#core.reset('leases lost');
+    if (lost.length) return void this.#core.restart('leases lost');
     this.#renewedAt = performance.now();
     // Not awaited: a service may take longer to load than a lease lasts.
     this.#core.detached('election', this.#core.services.elect());
+    this.#balance(now);
     if (this.#peers.some((p) => !bus.peers.includes(p))) this.#orphans = true;
     if (this.#orphans && !this.#recovering) this.#core.detached('recovery', this.#recover());
     this.#peers = bus.peers;
@@ -326,7 +360,7 @@ export class Zones {
     if (entry?.proc !== proc) {
       // A new owner: everything the former one told us may be out of date.
       if (entry) this.#dropForeign(zone);
-      entry = { proc, levels: new Map(), changes: new Map() };
+      entry = { proc, levels: new Map(), changes: new Map(), generated: new Map() };
       world.foreign.set(zone, entry);
     }
     const current = entry;
@@ -391,6 +425,7 @@ export class Zones {
     for (const { chunk, changes } of frame.chunks) {
       const o = chunkOrigin(chunk);
       if (world.foreign.get(zoneIdAt(o.x, o.y))?.proc !== from) continue;
+      world.forgetChanges(chunk);
       for (const change of changes) world.applyTile(change);
       world.knowChunk(chunk, true);
     }

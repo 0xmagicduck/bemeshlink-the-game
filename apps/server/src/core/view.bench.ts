@@ -20,10 +20,10 @@ content.structures.byId = (id) => defs[id - 1];
 const SIDE = 12;
 const TICKS = 300;
 
-function measure(what: string, glass: (x: number, y: number) => boolean, running: boolean, door = false): void {
+function measure(what: string, glass: (x: number, y: number) => boolean, running: boolean, door = false, works = false): void {
   const world = new World();
   const area = ZONE_TILES * ZONE_TILES;
-  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), wantedAt: 0, read: '' };
+  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), generated: new Map(), wantedAt: 0, read: '' };
   world.zones.set(zone.id, zone);
   world.addLevel(zone, 0, { ground: new Uint8Array(area).fill(content.grounds.need('grass').id), objects: new Uint16Array(area), biomes: new Uint8Array(256), pois: [] });
   let id = 1;
@@ -33,12 +33,14 @@ function measure(what: string, glass: (x: number, y: number) => boolean, running
     return e;
   };
   let first: Ent | undefined;
+  let pane: Ent | undefined;
   for (const left of [34, 50]) {
     for (let y = 0; y < SIDE; y++) {
       for (let x = 0; x < SIDE; x++) {
         build(ROOF, left + x, 40 + y);
         const edge = x === 0 || y === 0 || x === SIDE - 1 || y === SIDE - 1;
         const isDoor = door && !first && edge;
+        if (works && left + x === 40 && y === 0) continue;
         const e = build(isDoor ? DOOR : !edge ? LAMP : glass(x, y) ? WINDOW : WALL, left + x, 40 + y);
         if (isDoor) first = e;
       }
@@ -59,6 +61,11 @@ function measure(what: string, glass: (x: number, y: number) => boolean, running
       }
     }
     if (first) world.set(first, { open: tick % 2 === 0 });
+    if (works) {
+      // The same pane of glass, taken away and put back.
+      if (pane) world.remove(pane);
+      pane = tick % 2 ? undefined : build(WINDOW, 40, 40);
+    }
     const from = performance.now();
     for (const p of players) writeSnapshot(world, tick, { known: p.known, chunks: chunksAround(p.pos, 1), reset: false, ghosts: true, eye: p });
     times.push(performance.now() - from);
@@ -79,3 +86,4 @@ for (const running of [false, true]) {
 }
 measure('windows, a door moves every tick', middle, true, true);
 measure('all glass, a door moves every tick', () => true, true, true);
+measure('all glass, a wall moves every tick', () => true, true, false, true);

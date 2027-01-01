@@ -112,7 +112,7 @@ async function play(n: number, until: number): Promise<void> {
   const gestures: (() => void | Promise<unknown>)[] = [
     () => { const from = full(players[n]!); if (from) players[n]!.send('inv.drop', from); },
     () => { for (const entity of near(players[n]!, 'item', 3).slice(0, 3)) players[n]!.send('inv.pickup', { entity }); },
-    () => { const c = players[n]!; const id = near(c, pick(['structure', 'vehicle', 'animal']), 3)[0]; if (id) c.send('container.open', { entity: id }); },
+    () => { const c = players[n]!; const id = near(c, pick(['structure', 'vehicle', 'animal', 'corpse', 'corpse']), 3)[0]; if (id) c.send('container.open', { entity: id }); },
     () => {
       const c = players[n]!;
       const chests = [...c.containers].filter(([, b]) => b.kind !== 'bag' && b.kind !== 'hotbar' && b.kind !== 'gear');
@@ -127,6 +127,8 @@ async function play(n: number, until: number): Promise<void> {
     () => { const c = players[n]!; const [carrier, cart] = [near(c, 'animal', 3)[0], near(c, 'vehicle', 3)[0]]; if (carrier && cart) c.send('ride.hitch', { carrier, cart }); },
     () => players[n]!.send('ride.dismount', {}),
     () => { const from = full(players[n]!); if (from) players[n]!.send('admin.command', { name: 'mail', args: [String(pick(players).id), String(pick(ITEMS)), String(from.qty)] }); },
+    () => { const c = players[n]!; const other = near(c, 'player', 20).find((id) => id !== c.id); if (other) c.send('admin.command', { name: 'trade', args: [String(other), String(pick(ITEMS)), String(1 + Math.floor(r.next() * 20))] }); },
+    () => { if (r.next() < 0.3) players[n]!.send('admin.command', { name: 'die', args: [] }); },
     () => { const at = pick(SITES); if (r.next() < 0.3) players[n]!.send('admin.command', { name: 'tp', args: [String(at.x + r.next() * 12 - 6), String(at.y), String(at.level)] }); },
     async () => {
       if (r.next() > 0.25) return;
@@ -179,7 +181,7 @@ async function disturb(until: number): Promise<void> {
 
 beforeAll(async () => {
   const url = await freshDatabase('test_chaos');
-  env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: url, VALKEY_URL: valkeyUrl, BML_PREFIX: `test:chaos:${crypto.randomUUID().slice(0, 8)}`, BML_TEST_MODE: '1', BML_ZONE_ASSIGNMENT: 'parity', BML_PORT: '0', BML_FLUSH_MS: '300', BML_LEASE_MS: '3000', BML_LINGER_MS: '1000', BML_ZONE_IDLE_MS: '1000' };
+  env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: url, VALKEY_URL: valkeyUrl, BML_PREFIX: `test:chaos:${crypto.randomUUID().slice(0, 8)}`, BML_TEST_MODE: '1', BML_ZONE_ASSIGNMENT: 'parity', BML_PORT: '0', BML_FLUSH_MS: '300', BML_LEASE_MS: '3000', BML_LINGER_MS: '1000', BML_ZONE_IDLE_MS: '1000', BML_REBALANCE_MS: '1500' };
   db = openDb(url);
   db.on('error', () => undefined);
   await migrate(db);
