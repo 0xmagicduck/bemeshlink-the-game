@@ -10,7 +10,7 @@ import { proceduralTerrain } from '../modules/a-world/procedural.ts';
 export type Game = { cores: Core[]; ports: number[]; start(index: number): Promise<Core>; stop(): Promise<void> };
 
 /** Every zone alike: a clearing with a house and a ramp in the middle, a gallery under it. Tests of the core do not depend on the map. */
-const plainWorld = async (core: Core): Promise<void> => {
+export const plainWorld = async (core: Core): Promise<void> => {
   await loadModules(core);
   core.terrainSource = (zone, level) => proceduralTerrain(zone, core.config.seed, level);
 };

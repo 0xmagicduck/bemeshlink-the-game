@@ -81,7 +81,15 @@ A module replaces the generator with `ctx.terrain.provide`. `ctx.terrain.read` g
 
 ## Client
 
-PixiJS draws the world, relative to the camera. The interface is DOM, with Preact and signals. Features register themselves: `apps/client/src/features/*/index.ts`. The player moves at once with the same step function as the server (`stepMovement`, 50 ms) and replays the steps the server has not confirmed; others are drawn 150 ms late, interpolated. The service worker (lot C) keeps the shell available offline.
+PixiJS draws the world, relative to the camera. The interface is DOM, with Preact and signals. Features register themselves: `apps/client/src/features/*/index.ts`. The player moves at once with the same step function as the server (`stepMovement`, 50 ms) and replays the steps the server has not confirmed; others are drawn 150 ms late, interpolated.
+
+**Drawing.** Each chunk of ground is drawn once by the graphics card into a texture of 32 pixels per tile (`core/ground.ts`): hypsometric tone and contour lines from the relief function, rounded shores, roads and rocks. Its look follows the content (`water`, `speed`, `step`, `cover`, `solid`), never a list of names. Above it, `core/scene.ts` stacks objects and entities by the bottom of their frame, then roofs, which fade when one enters, then rain, then light: two passes at the grain of the drawings, one that multiplies by the sky, one that adds the warmth of at most 48 lamps. Walls and closed roofs stop a lamp (`core/shade.ts`, 256 rays per lamp). A lot adds to it with `ctx.scene` (`draw`, `light`, `burst`, `push`) and draws its panels with the kit (`apps/client/src/core/KIT.md`). `tools/c-render/bench.ts` measures a frame. A machine that stays under 25 images a second draws one dot per pixel of the drawings, then gives up the glow and the shadows; it tries again after 30 s of calm, and waits twice as long after each failure (`core/pace.ts`). Where the processor draws, as in headless Chromium, it starts there and is held at 20 images: for captures, launch the browser with `--enable-gpu --ignore-gpu-blocklist --use-angle=gl`.
+
+**Time of the others.** Snapshots carry a tick; the client places them on the time line of the server, set by the quickest ones, so a late packet does not make anybody stutter. When the line becomes slower for good, the clock steps back at once and catches up by 5 %. What carries the player is shown where he is, ahead like him; a cart is pulled behind its carrier.
+
+**Line cut.** A ping every 4 s, and a socket silent for 10 s is given up. The client comes back by itself; the map stays in view.
+
+**Versions.** `sw.js` is at the root and carries the hash of the build, so each build is a new worker. The page comes from the network first and from the cache only without one; files with a hash in their name come from the cache first. A server that refuses the protocol makes the page clear its caches and reload once. An open page looks for a new version when it is hidden and when the line comes back, and moves to it if nothing is open or being typed (`core/update.ts`).
 
 Sounds go through `core/sound.ts`: features emit cues and describe the situation, lot M provides the engine. It is silent until then.
 

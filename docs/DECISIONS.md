@@ -73,6 +73,24 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Un invité suspendu garde son jeton** et lit qu'il est suspendu : sans mot de passe, ce jeton est sa seule clé. Tant qu'un jeton est gardé, « Jouer » reprend la partie et n'en crée jamais une autre. Une déconnexion révoque le jeton de l'appareil.
 - **Les plafonds par adresse reviennent au lot L**, par la question `connect` : le cœur ne limite que ce que fait une connexion.
 
+## Rendu et interface (lot C)
+- **Une courbe de niveau tous les 0,5 m, la cinquième plus forte** : le relief proche est doux, un pas plus grand laisserait la feuille vide.
+- **Une route est un sol où l'on marche plus vite ou dont le pas sonne comme une route, un plancher un sol couvert en bois** : le rendu lit le contenu, pas les noms. Une nouvelle définition est dessinée sans toucher au client.
+- **On ne voit pas son propre nom**, et deux noms ne se chevauchent jamais : le second monte, au-delà de quatre rangs il disparaît.
+- **Une fenêtre ne s'éclaire que si une pièce est ouverte à la vue** : une lumière dans une maison dont on ne sait rien trahirait une présence.
+- **Chaque joueur porte une lampe**, sans objet à posséder. Les murs, les portes fermées et les toits fermés arrêtent sa lumière, une fenêtre la laisse passer. C'est du dessin : ce que l'on a le droit de savoir reste décidé par le serveur.
+- **Un seul bouton d'action, pour la cible la plus proche dans le sens de la marche** ; il dit le verbe et la chose. Il agit dès l'appui au doigt : avec le pouce sur le manche, un téléphone n'envoie pas de clic pour l'autre main.
+- **On ne se déplace pas à la souris** : elle vise et agit, le clavier marche.
+- **Une coupure se dit après 1,5 s, un bouton pour réessayer après 12 s** : la plupart des coupures d'un téléphone passent sans qu'on ait à les lire.
+- **La page vient d'abord du réseau**, du cache seulement sans réseau : on perd quelques millisecondes, personne ne reste sur une vieille version. Si le protocole a changé, la page se recharge seule, une fois.
+- **Sans réseau, le jeu ne se joue pas** : l'écran d'attente le dit et la partie reprend d'elle-même.
+- **Une machine lente dessine moins, et remonte après 30 s de calme** : un point par pixel du dessin, puis sans la chaleur ni les ombres des lampes. L'attente double à chaque rechute, pour que l'image ne change pas sans cesse de finesse. Le plafond de 20 images par seconde ne vaut que là où le processeur dessine.
+- **Une page restée ouverte passe seule à la version suivante**, mais seulement cachée ou au retour d'une coupure, sans panneau ouvert ni texte en cours : on ne perd jamais ce que l'on faisait.
+- **« Autres actions », touche F** : le menu de la cible était réservé au clic droit et à l'appui long, il est maintenant à la portée du clavier et d'un lecteur d'écran.
+- **Le nom de quelqu'un qui se tient juste en dessous passe sous ses pieds**, pour ne pas cacher son propre personnage.
+- **Une monture suit l'avance de son cavalier, une charrette est tirée à 1,3 tuile** : pour le serveur elle est au même endroit que l'attelage, l'écart n'existe qu'à l'écran.
+- **Les dessins du lot sont provisoires** : le lot F fournit l'atlas par `ctx.sprites.provide`, aux mêmes clés.
+
 ## Lot B : zones, frontières, intégrité
 - **Une zone occupée rejoint son processus quand la liste des processus est stable depuis 15 secondes**, une à la fois. Sinon, après un redémarrage tour à tour, un seul processus porterait tout le monde jusqu'au départ des joueurs. Ils voient une courte pause, leur connexion reste ouverte. La zone attend si PostgreSQL ne répond pas, ou si un joueur qui vient de couper sa connexion y est encore exposé. Cela remplace la règle « une zone occupée ne bouge pas ».
 - **Un processus qui a perdu Valkey enregistre, puis recommence**, au lieu de tout oublier. PostgreSQL refuse de toute façon l'écriture si un autre a repris la zone. Il attend ensuite une seconde, pour que les autres enregistrent aussi avant qu'on prenne leurs zones.
