@@ -8,8 +8,6 @@ declare module '@bml/shared/registry' {
     listen: [{ zone: number; player: number; wanted: Wanted[] }, void];
     /** Somebody has changed the batteries of the relay near this zone, or taken them. */
     tend: [{ zone: number; dry: boolean }, void];
-    /** Test mode: so many cities linked. */
-    cities: [{ total: number }, void];
   }
   interface Replicas {
     /** Key: zone. `dry`: nobody has changed its batteries. */
@@ -35,6 +33,7 @@ declare module '@bml/shared/registry' {
   interface BusMessages {
     /** A character has just spoken on a relay. `story`: the one he was asking about. */
     'story.said': { zone: number; character: string; story?: string };
+    /** Test mode: so many cities linked. */
     'story.cities': { total: number };
   }
 }

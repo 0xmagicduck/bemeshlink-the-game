@@ -31,8 +31,33 @@ const chapters = content.chapters.list.toSorted((a, b) => a.order - b.order);
 /** Lot J may have storms among its events: the last link then has to hold through one. */
 const storms = new Set(content.events.list.filter((e) => /storm/.test(e.key)).map((e) => e.key));
 
+/** The map when it has cities, otherwise the last count announced: links that break are seen at once. Test mode has the last word. */
+export type Cities = { now(): number; onChange(then: () => void): void };
+export function linkedCities(ctx: ServerContext): Cities {
+  let told = 0;
+  let forced: number | undefined;
+  const then: (() => void)[] = [];
+  const changed = (): void => then.forEach((f) => f());
+  ctx.events.on('city.linked', ({ total }) => {
+    told = total;
+    changed();
+  });
+  ctx.bus.on('story.cities', ({ total }) => {
+    forced = total;
+    changed();
+  });
+  ctx.replica('city').onChange(changed);
+  return {
+    now() {
+      const map = [...ctx.replica('city').values()];
+      return forced ?? (map.length ? map.filter((c) => c.connected).length : told);
+    },
+    onChange: (f) => void then.push(f),
+  };
+}
+
 /** What outlives every player: the chapters, the vote, the relays of the Watchers and who speaks on them. */
-export function storyService(ctx: ServerContext): void {
+export function storyService(ctx: ServerContext, cities: Cities): void {
   const now = (): number => ctx.clock.now();
   const radio = ctx.service('radio');
   let handle: ServiceHandle | undefined;
@@ -41,12 +66,9 @@ export function storyService(ctx: ServerContext): void {
   const ears = new Map<number, { zone: number; until: number; wanted: Wanted[] }>();
   const spoke = new Map<number, { at: number; turn: number }>();
   let dirty = new Set<string>();
-  /** Cities said by test mode, or by the events of lot J. */
-  let cities = 0;
   /** `shortcut: a change of process starts the night again`, keep it in the table if nights are lost. */
   let holds: { since: number; storm: boolean } | undefined;
   let looked = 0;
-  const linked = (): number => Math.max(cities, [...ctx.replica('city').values()].filter((c) => c.connected).length);
 
   // ---- Chapters -----------------------------------------------------------------------------------------------------------
   const show = ({ key, state: s, openedAt, outcome }: Chapter): void => handle?.publish('chapter', key, { key, state: s, ...(openedAt !== undefined && { openedAt }), ...(outcome && { outcome }) });
@@ -64,7 +86,7 @@ export function storyService(ctx: ServerContext): void {
   }
   function lookAtChapters(): void {
     const next = chapters.find((c) => (state.get(c.key)?.state ?? 'closed') === 'closed');
-    const enough = next && linked() >= next.opens.citiesLinked;
+    const enough = next && cities.now() >= next.opens.citiesLinked;
     if (!enough) holds = undefined;
     else if (!next.choice) open(next);
     else {
@@ -148,9 +170,6 @@ export function storyService(ctx: ServerContext): void {
     }
   }
 
-  ctx.events.on('city.linked', ({ total }) => void (cities = Math.max(cities, total)));
-  ctx.bus.on('story.cities', ({ total }) => void (cities = total));
-
   ctx.defineService('story', {
     async start(h) {
       const [rows, boxes, homes] = await Promise.all([
@@ -222,9 +241,6 @@ export function storyService(ctx: ServerContext): void {
         r.tendedAt = empty ? now() - BATTERY_MS - 1 : now();
         await save(r);
         declare(r);
-      },
-      cities({ total }) {
-        cities = total;
       },
     },
     persist: {

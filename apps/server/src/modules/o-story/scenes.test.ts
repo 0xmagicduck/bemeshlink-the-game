@@ -1,6 +1,6 @@
 import { content, tileSolid } from '@bml/content';
 import { SCENES } from '@bml/content/o-story/index';
-import { type Poi, ZONE_TILES, emptyTerrain, indexInZone, zoneIdAt } from '@bml/shared';
+import { type Poi, ZONE_TILES, emptyTerrain, zoneIdAt } from '@bml/shared';
 import { expect, test } from 'vitest';
 import { leaveScenes } from './scenes.ts';
 

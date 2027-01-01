@@ -130,8 +130,11 @@ export const feature: ClientFeature = {
       write(t('pages.asked', { name: q.name, page: ctx.name(content.fragments.byId(q.mine)) }), true);
       tab.value = 'pages';
     });
+    // Who stands near changes without a message: the open notebook looks again every second.
+    const beat = signal(0);
+    setInterval(() => ui.opened.peek() === 'notebook' && beat.value++, 1000);
     const beside = (): ClientEntity[] => {
-      void state.revision.value;
+      void beat.value;
       const me = state.me.value;
       return me ? [...state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me.id && e.shown.level === me.shown.level && distance(e.shown, me.shown) <= HAND) : [];
     };
@@ -145,6 +148,13 @@ export const feature: ClientFeature = {
             <b>{ctx.name(f)}</b>
             {!readable && <small>{t('pages.half')}</small>}
           </summary>
+          {near.map((p) =>
+            readable || !other ? (
+              <Button key={p.id} onClick={() => ctx.send('fragment.share', { fragment: id, to: { t: 'hand', player: p.id } })}>{t('pages.show', { name: p.comps.name ?? '' })}</Button>
+            ) : (
+              <Button key={p.id} tone="primary" onClick={() => ctx.send('fragment.combine', { player: p.id, mine: id, theirs: other.id })}>{t('pages.join', { name: p.comps.name ?? '' })}</Button>
+            ),
+          )}
           {readable ? (
             <p class="story-sheet">{t(f.text)}</p>
           ) : (
@@ -154,13 +164,6 @@ export const feature: ClientFeature = {
               </div>
               <p>{t('pages.half.read')}</p>
             </>
-          )}
-          {near.map((p) =>
-            readable || !other ? (
-              <Button key={p.id} onClick={() => ctx.send('fragment.share', { fragment: id, to: { t: 'hand', player: p.id } })}>{t('pages.show', { name: p.comps.name ?? '' })}</Button>
-            ) : (
-              <Button key={p.id} tone="primary" onClick={() => ctx.send('fragment.combine', { player: p.id, mine: id, theirs: other.id })}>{t('pages.join', { name: p.comps.name ?? '' })}</Button>
-            ),
           )}
           {contacts.value.length > 0 ? (
             <form
@@ -196,7 +199,12 @@ export const feature: ClientFeature = {
             </div>
           </div>
         )}
-        {pages.value.length ? pages.value.toReversed().map((p) => <Page key={p.fragment} id={p.fragment} readable={p.readable} />) : <Empty title={t('pages.empty')} text={t('pages.empty.text')} />}
+        {pages.value.length ? pages.value.toReversed().map((p) => {
+          const { needs: [half = ''] = [] } = content.fragments.byId(p.fragment)!;
+          const other = content.fragments.get(half)?.id ?? p.fragment;
+          // Two edges put together are one page.
+          return p.readable && other < p.fragment ? null : <Page key={Math.min(other, p.fragment)} id={p.fragment} readable={p.readable} />;
+        }) : <Empty title={t('pages.empty')} text={t('pages.empty.text')} />}
       </>
     );
 
@@ -232,7 +240,7 @@ export const feature: ClientFeature = {
       const cities = next && (content.chapters.byId(next.chapter)?.opens.citiesLinked ?? 0);
       return (
         <>
-          {known.toReversed().map((c) => <ChapterView key={c.chapter} ctx={ctx} c={c} />)}
+          {known.toReversed().map((c) => <ChapterView key={c.chapter} ctx={ctx} c={c} beat={beat.value} />)}
           {next && cities ? (
             <Crease>
               <Progress label={t('world.cities')} value={next.progress} max={100} reading={t('world.cities.n', { n: Math.round((next.progress * cities) / 100), max: cities })} />
@@ -326,10 +334,10 @@ export const feature: ClientFeature = {
   },
 };
 
-function ChapterView({ ctx, c }: { ctx: ClientContext; c: Chapter }) {
+/** `beat`: drawn again with it, for the station one walks up to. */
+function ChapterView({ ctx, c }: { ctx: ClientContext; c: Chapter; beat: number }) {
   const { t, state } = ctx;
   const def = content.chapters.byId(c.chapter)!;
-  void state.revision.value;
   const me = state.me.value;
   const station = c.vote && c.state === 'open' && me ? [...state.entities.values()].find((e) => e.kind === 'structure' && content.structures.byId(e.def)?.radio && e.comps.build?.owner === me.id && distance(e.shown, me.shown) <= HAND) : undefined;
   const days = c.vote ? Math.ceil((c.vote.until - state.now()) / DAY_MS) : 0;

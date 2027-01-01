@@ -5,7 +5,7 @@ import { createEngine } from './engine.ts';
 import './names.ts';
 import { people } from './people.ts';
 import { leaveScenes } from './scenes.ts';
-import { EARSHOT, storyService } from './service.ts';
+import { EARSHOT, linkedCities, storyService } from './service.ts';
 
 /** Arm's length, for a page or for a station. */
 const HAND = 4;
@@ -16,8 +16,9 @@ const PAGE_BYTES = 120;
 
 export const module: ServerModule = {
   setup(ctx) {
-    storyService(ctx);
-    const engine = createEngine(ctx);
+    const cities = linkedCities(ctx);
+    storyService(ctx, cities);
+    const engine = createEngine(ctx, cities);
     const { spawn } = people(ctx, engine);
     const story = ctx.service('story');
     const online = (id: number): Player | undefined => {
@@ -166,12 +167,11 @@ export const module: ServerModule = {
     async function tellChapters(player: number): Promise<void> {
       const vote = [...ctx.replica('storyVote').values()][0];
       const mine = vote && (await ctx.db.query<{ option: string }>('SELECT option FROM story_votes WHERE player_id = $1 AND chapter = $2 ORDER BY at DESC LIMIT 1', [player, vote.chapter])).rows[0]?.option;
-      const linked = [...ctx.replica('city').values()].filter((c) => c.connected).length;
       ctx.send(player, 'chapter.state', {
         chapters: chapters.map((c) => {
           const now = ctx.replica('chapter').get(c.key);
           const asks = vote?.chapter === c.key && c.choice ? vote : undefined;
-          const share = now?.state === 'done' ? 1 : asks ? asks.stations / c.choice!.quorum : now?.state === 'open' || !c.opens.citiesLinked ? 0 : linked / c.opens.citiesLinked;
+          const share = now?.state === 'done' ? 1 : asks ? asks.stations / c.choice!.quorum : now?.state === 'open' || !c.opens.citiesLinked ? 0 : cities.now() / c.opens.citiesLinked;
           return { chapter: c.id, state: now?.state ?? 'closed', progress: Math.round(Math.min(share, 1) * 100), ...(now?.outcome && { vote: { until: now.openedAt ?? 0, stations: 0, shares: [{ option: now.outcome, percent: 100 }] } }), ...(asks && { vote: { until: asks.until, stations: asks.stations, shares: asks.shares, ...(mine && { mine }) } }) };
         }),
       });
@@ -188,6 +188,11 @@ export const module: ServerModule = {
         for (const p of ctx.players.list()) engine.note(p, 'story.chapter.opened', undefined, [{ key: 'chapter', value: { t: 'key', v: `chapter.${key}.name` } }]);
       }
       tellAll();
+    });
+    let counted = 0;
+    cities.onChange(() => {
+      if (cities.now() !== counted) tellAll();
+      counted = cities.now();
     });
     let shown = '';
     ctx.replica('storyVote').onChange((_key, v) => {

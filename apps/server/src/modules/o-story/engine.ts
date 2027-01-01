@@ -5,6 +5,7 @@ import type { Player, ServerContext } from '../../core/api.ts';
 import type { Note, Wanted } from './names.ts';
 import { choosePlace } from './places.ts';
 import { stillTrue } from './requests.ts';
+import type { Cities } from './service.ts';
 
 type Run = {
   step: string;
@@ -36,7 +37,7 @@ const middleOf = (zone: number): Vec => ({ x: zoneOrigin(zone).x + ZONE_TILES / 
 const capped = (v: number): number => Math.min(Math.max(v, -100), 100);
 
 export type Engine = ReturnType<typeof createEngine>;
-export function createEngine(ctx: ServerContext) {
+export function createEngine(ctx: ServerContext, cities: Cities) {
   const now = (): number => ctx.clock.now();
   const life = (p: Player): Life => ctx.data<Life>(p, () => ({ run: {}, done: {}, standing: {}, memory: [], fragments: [], again: {} }));
   const searching = new Set<string>();
@@ -71,7 +72,7 @@ export function createEngine(ctx: ServerContext) {
       inPlace: placed && inPlace(p, run?.at, radius),
       companions: placed ? companions(p, run?.at ?? p.pos, run?.at ? radius : HAND) : 0,
       night: isNight(now(), p.pos.x),
-      cities: [...ctx.replica('city').values()].filter((c) => c.connected).length,
+      cities: cities.now(),
       count: (item) => ctx.inventory.count(p, content.items.need(item).id),
       readout: (r) => p.containers.some((c) => c.slots.some((s) => s && content.items.byId(s.item)?.readouts?.includes(r))),
       standing: (f) => standing(l, f),
