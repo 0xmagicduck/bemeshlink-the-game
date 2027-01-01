@@ -1,6 +1,6 @@
 import * as c from './common.ts';
 import { snapshot } from './entity.ts';
-import { type Infer, type Message, array, bool, bytes, f32, i16, i8, messageTable, oneOf, optional, spot, str, struct, u16, u32, u8, varint } from './schema.ts';
+import { type Infer, type Message, array, bool, bytes, f32, i8, messageTable, oneOf, optional, spot, str, struct, u16, u32, u8, varint } from './schema.ts';
 
 const craftJob = struct({ recipe: c.def, times: u8, startedAt: c.time, endsAt: c.time });
 const contract = struct({
@@ -55,7 +55,7 @@ export const SERVER_MESSAGES = {
   /** The export as UTF-8 JSON, in parts. This is a file handed to the player, not a message the client interprets. */
   'account.export': struct({ part: u16, last: bool, data: bytes(32_768) }),
 
-  welcome: struct({ player: c.id, name: c.name, pos: spot, seed: u32, now: c.time, /** Game ms per real ms, 1 outside test mode */ scale: f32 }),
+  welcome: struct({ player: c.id, name: c.name, pos: spot, now: c.time, /** Game ms per real ms, 1 outside test mode */ scale: f32 }),
   clock: struct({ now: c.time, scale: f32 }),
   weather: c.weather,
   snapshot,
@@ -132,10 +132,10 @@ export const SERVER_MESSAGES = {
   /** Approximate direction: `spread` is the half angle of the uncertainty. */
   'radio.bearing': struct({ heard: c.id, from: spot, dir: u8, spread: u8 }),
   /** Live quality of what the player is tuned to, for the meter and the hiss. */
-  'radio.signal': struct({ node: c.id, noise: i16, signal: optional(c.signal), jammed: bool }),
+  'radio.signal': struct({ node: c.id, noise: c.decibels, signal: optional(c.signal), jammed: bool }),
   'radio.room': struct({ room: c.id, name: c.name, messages: array(struct({ id: c.id, at: c.time, from: c.name, text: str(160) }), 64) }),
   /** Repeaters earned by an advert or a relayed message, at zoom 14 precision, and the links seen between them. */
-  'radio.map': struct({ repeaters: array(struct({ id: c.id, callsign: c.name, cell: c.zoneCell, lastHeard: c.time }), 1024), links: array(struct({ a: c.id, b: c.id, kind: oneOf(c.LINK_KINDS), snr: i8 }), 2048) }),
+  'radio.map': struct({ repeaters: array(struct({ id: c.id, callsign: c.name, cell: c.zoneCell, lastHeard: c.time }), 1024), links: array(struct({ a: c.id, b: c.id, kind: oneOf(c.LINK_KINDS), snr: c.decibels }), 2048) }),
   /** The logbook: one card per person heard and answered. */
   'radio.cards': struct({ cards: array(c.contactCard, 50), more: bool }),
   'radio.card': c.contactCard,

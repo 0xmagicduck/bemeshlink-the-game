@@ -74,6 +74,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       },
       changeLevel: (entity, level) => players.changeLevel(owned(entity), level),
       speed: (entity, reason, factor) => {
+        if (!Number.isFinite(factor) || factor < 0) throw new Error(`${factor} is not a speed factor`);
         const { speeds } = owned(entity);
         if (factor === 1) speeds.delete(`${lot}:${reason}`);
         else speeds.set(`${lot}:${reason}`, factor);
@@ -88,6 +89,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
         if (after !== before) world.set(owned(entity), { flags: after });
       },
       structureAt: (x, y, level) => world.structureAt(x, y, level),
+      structuresAt: (x, y, level) => world.structuresAt(x, y, level),
     },
     canPerceive: (observer, target) => world.canPerceive(observer as Ent, target as Ent),
     roomOf: (at) => world.roomOf(at),
@@ -172,6 +174,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
 
     db: core.db,
     persist: (hook) => void core.persistence.hooks.push({ hook, active: () => true }),
+    onReset: (hook) => void hooks.reset.push(hook),
     flush: () => core.persistence.flush(),
     gauge: (name, read) => once(hooks.gauges, name, read, 'gauge'),
   };
@@ -185,7 +188,7 @@ function hostOf(core: Core, id: number): string | undefined {
 
 /** What the core itself handles, and the test tools. */
 function registerCore(core: Core): void {
-  const { hooks, inventory, bus, world } = core;
+  const { hooks, inventory, bus, world, players } = core;
   const intent: ServerContext['intent'] = (name, handler, options) => once(hooks.intents, name, { handler: handler as never, dead: options?.dead ?? false }, 'intent');
   for (const name of SHARED_INTENTS) {
     hooks.intents.set(name, {
@@ -202,7 +205,7 @@ function registerCore(core: Core): void {
   intent('hold', (p, d) => inventory.hold(p as PlayerEnt, d.slot));
   intent('container.close', (p, d) => inventory.close(p as PlayerEnt, d.container));
   intent('container.open', (p, d) => {
-    const entity = world.entities.get(d.entity);
+    const entity = players.seen(p as PlayerEnt, d.entity);
     const veto = entity ? inventory.open(p as PlayerEnt, entity) : 'error.gone';
     if (veto) core.toast(p.id, 'warning', veto);
   });
@@ -215,7 +218,7 @@ function registerCore(core: Core): void {
     for (const e of world.near(p.pos, VOICE_RANGE, 'player')) if (e.id === p.id || (world.canPerceive(e, p as PlayerEnt) && !core.allowed('hear', e.id, p.id))) core.send(e.id, 'talk', { from: p.id, name: p.name, text });
   });
   const ride = (run: (p: PlayerEnt, e: Ent) => string | undefined) => (p: Entity, entity: number) => {
-    const e = world.entities.get(entity);
+    const e = players.seen(p as PlayerEnt, entity);
     const veto = e ? run(p as PlayerEnt, e) : 'error.gone';
     if (veto) core.toast(p.id, 'warning', veto);
   };
@@ -223,22 +226,30 @@ function registerCore(core: Core): void {
   intent('ride.mount', (p, d) => mount(p, d.entity));
   intent('ride.dismount', (p) => core.riding.dismount(p as PlayerEnt), { dead: true });
   intent('ride.hitch', (p, d) => ride((who, carrier) => {
-    const cart = d.cart === undefined ? undefined : world.entities.get(d.cart);
+    const cart = d.cart === undefined ? undefined : players.seen(who, d.cart);
     return d.cart !== undefined && !cart ? 'error.gone' : core.riding.hitch(who, carrier, cart);
   })(p, d.carrier));
   // Stairs and doors of the generator, and those players build: one rule each, whoever draws them.
   intent('climb', async (p, d) => {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
-    const def = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0) ?? content.structures.byId(world.structureAt(d.x, d.y, at.level)?.def ?? 0);
+    const object = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
+    const structure = object ? undefined : world.structureAt(d.x, d.y, at.level);
+    const def = object ?? content.structures.byId(structure?.def ?? 0);
     const way = def?.leads && (def.leads === 'down' ? -1 : 1);
-    if (!way || !reaches(p.pos, at, REACH)) return core.toast(p.id, 'warning', 'error.tooFar');
+    // The body goes there, so nothing solid may stand in between: seeing the stair through a window is not enough.
+    if (!way || !reaches(p.pos, at, REACH) || !world.canPerceive(p as PlayerEnt, at) || !world.sight(p.pos, at, 'blocked')) return core.toast(p.id, 'warning', 'error.tooFar');
+    const veto = structure && core.allowed('structure.use', p, structure);
+    if (veto) return core.toast(p.id, 'warning', veto);
     if (p.comps.ride && !def.ramp) return core.toast(p.id, 'warning', 'error.notRiding');
     if (!(await core.players.changeLevel(p as PlayerEnt, at.level + way, at))) core.toast(p.id, 'warning', 'error.wayBlocked');
   });
   intent('door.toggle', (p, d) => {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
     const door = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
-    if (!door?.toggles || !reaches(p.pos, at, REACH)) return;
+    if (!door?.toggles) return;
+    // From one side or the other, in view of the threshold. A door counts as outside: `canPerceive` would say yes from behind any wall.
+    const thresholds = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: wrapX(at.x + dx!), y: at.y + dy!, level: at.level }));
+    if (!reaches(p.pos, at, REACH) || !thresholds.some((t) => !world.opaque(Math.floor(t.x), Math.floor(t.y), t.level) && world.sight(p.pos, t))) return core.toast(p.id, 'warning', 'error.tooFar');
     const other = content.objects.need(door.toggles);
     // Nobody is shut inside a door.
     if (other.solid && world.near(at, 1).some((e) => e.kind !== 'item' && Math.abs(e.pos.x - at.x) < 0.8 && Math.abs(e.pos.y - at.y) < 0.8)) return core.toast(p.id, 'warning', 'error.wayBlocked');
@@ -274,9 +285,14 @@ function registerCore(core: Core): void {
     if (name === 'give') {
       const left = inventory.api.give(p, { item: Number(args[0]), qty: Number(args[1] ?? 1) });
       if (left) throw new Error(`${left} did not fit`);
+    } else if (name === 'mail') {
+      const stack = { item: Number(args[1]), qty: Number(args[2]) };
+      if (!inventory.api.take(p, [stack])) throw new Error('not in the bag');
+      core.mailbox.send({ player: Number(args[0]) }, 'items', { stacks: [stack], reason: { key: 'test.mail', params: [] } });
     } else await core.players.teleport(p, { x: Number(args[0]), y: Number(args[1]), level: Number(args[2] ?? 0) });
   });
-  for (const name of ['give', 'tp']) {
+  /** `give <item> [<qty>]`, `mail <player> <item> <qty>`, `tp <x> <y> [<level>]` */
+  for (const name of ['give', 'mail', 'tp']) {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {

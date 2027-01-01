@@ -15,8 +15,9 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 
 Own: `tools/a-world`, terrain generation, the map extract in the repository (under 20 MB), the Belgium download command, map HTTP endpoints.
 
-- At least 10 biomes from real geography; water, roads, ruined buildings; a seed adds ores, plants, caves, dungeons.
-- Same input, same bytes: a golden test covers it. The procedural fallback covers any place without data and joins real data without a visible cliff in type.
+- At least 10 biomes from real geography; water, roads, ruined buildings; the seed adds plants and the visible relief only.
+- Ores, loot, lairs, and the caves and dungeons not seen from the surface are drawn with `ctx.rng` and saved, never computed from the seed: take it as public (ARCHITECTURE, Terrain).
+- Same input, same bytes, for what comes from the map and the seed: a golden test covers it. The procedural fallback covers any place without data and joins real data without a visible cliff in type.
 - A generated zone costs little enough not to break the 10 Hz tick (worker thread or cache); measure it.
 - Attribution "© OpenStreetMap contributors" with its link.
 

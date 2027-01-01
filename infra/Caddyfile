@@ -3,6 +3,8 @@
 	auto_https off
 	servers {
 		trusted_proxies static private_ranges
+		# From the right, the first address that is not a proxy of ours: the left part is written by the client.
+		trusted_proxies_strict
 	}
 }
 :8080 {
@@ -15,7 +17,9 @@
 			lb_try_duration 5s
 			health_uri /healthz
 			health_interval 2s
-			fail_duration 5s
+			# No `fail_duration`: a request made to fail would eject a healthy server. The check above sees the dead ones.
+			# One address, the client's: the servers limit by it.
+			header_up X-Forwarded-For {client_ip}
 		}
 	}
 	handle {

@@ -1,10 +1,12 @@
 import {
   COMPONENT_BIT, type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
-  indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, stepMovement, wrapX, zoneIdAt,
+  indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, reaches, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
 import { TICK_MS } from './clock.ts';
 import { writeSnapshot } from './interest.ts';
+import { REACH } from './inventory.ts';
+import { inSnapshot } from './persist.ts';
 import { type Box, Ent, PlayerEnt, chunksAround } from './world.ts';
 import { VIEW_CHUNKS } from './zones.ts';
 
@@ -14,6 +16,9 @@ const MOVE_BURST = 10;
 const CHUNKS_PER_TICK = 6;
 const ADOPT_TIMEOUT_MS = 3000;
 const ADOPT_ATTEMPTS = 3;
+const ADOPT_RETRY_MS = 300;
+/** Well after the last attempt. */
+const ADOPT_MEMORY_MS = 60_000;
 /** Entities are shown one chunk around: wider than any screen, and the limit of what a client may know. */
 export const SIGHT_CHUNKS = 1;
 const START_BAG = 24;
@@ -25,6 +30,9 @@ type Travel = {
   id: number; kind: EntityKind; def: number; comps: PartialComponents; data: Record<string, object>; containers: Box[]; speeds: [string, number][]; waiting: Waiting[];
   player?: { name: string; account: number; epoch: number; gateway: string | undefined; moves: PlayerEnt['moves']; moveBudget: number; seq: number; detachedAt: number; lingerUntil: number };
 };
+type Handoff = { id: number; /** Transaction that saved it */ tx: number; group: Travel[] };
+/** The target has read the saved group from PostgreSQL before the message came. */
+const TOO_LATE = 'handoff already read';
 export type Presence = { player: number; gateway?: string; host?: string };
 
 /** Players of the zones of this process: arrival, movement, view, departure and change of process. */
@@ -37,6 +45,10 @@ export class Players {
   /** What reached an entity while it was changing process. */
   #waiting = new Map<number, Waiting[]>();
   #sky = new Map<number, string>();
+  /** Players being saved on their way out: until it is done, PostgreSQL holds their old state. */
+  #moving = new Map<number, Promise<unknown>>();
+  /** Groups received, by handoff. */
+  #adopted = new Map<number, number>();
 
   constructor(core: Core) {
     this.#core = core;
@@ -49,12 +61,15 @@ export class Players {
       for (const p of world.players.values()) bus.send(from, 'player.presence', this.#presence(p));
     });
     bus.on<{ player: number; gateway: string }>('player.enter', ({ player, gateway }) => this.#enter(player, gateway));
-    bus.on<{ player: number; gateway: string }>('player.attach', ({ player, gateway }) => this.#attachById(player, gateway));
+    bus.on<{ player: number; gateway: string }>('player.attach', ({ player, gateway }) => {
+      const moving = this.#moving.get(player);
+      return moving ? moving.then(() => this.#attachById(player, gateway)) : this.#attachById(player, gateway);
+    });
     bus.on<number>('player.detach', (id, from) => this.#detach(id, from));
     bus.on<number>('player.evict', (id) => this.#evictLocal(id));
     bus.on<[number, ClientMessage, number]>('player.intent', ([id, message, hops]) => this.intent(id, message, hops));
     bus.on<[number, keyof Effects, unknown, number]>('entity.effect', ([id, name, payload, hops]) => this.effect(id, name, payload, hops));
-    bus.on<Travel[]>('entity.adopt', (group) => this.#adopt(group));
+    bus.on<Handoff>('entity.adopt', (handoff) => this.#adopt(handoff));
   }
 
   #presence = (p: PlayerEnt): Presence => ({ player: p.id, host: this.#core.config.id, ...(p.gateway && { gateway: p.gateway }) });
@@ -81,6 +96,7 @@ export class Players {
   }
   async #load(id: number, gateway: string): Promise<void> {
     const { db, world, config, clock, mailbox, zones } = this.#core;
+    await this.#moving.get(id);
     if (this.#attachById(id, gateway)) return;
     const { rows: places } = await db.query<{ x: number; y: number; level: number }>('SELECT x, y, level FROM players WHERE id = $1', [id]);
     // The lease may be ours and the zone still loading.
@@ -88,6 +104,9 @@ export class Players {
       const zone = zoneIdAt(places[0].x, places[0].y);
       await zones.ensure(zone);
       await zones.level(zone, places[0].level);
+      // Before the epoch is raised: it would shut out the process that does simulate him.
+      if (!world.zones.has(zone)) throw new Error('not simulated here');
+      if (this.#attachById(id, gateway)) return;
     }
     const { rows } = await db.query<{ name: string; account_id: number; x: number; y: number; level: number; epoch: number; comps: PartialComponents; data: Record<string, object> }>(
       'UPDATE players SET epoch = epoch + 1, owner = $2 WHERE id = $1 RETURNING name, account_id, x, y, level, epoch, comps, data',
@@ -97,14 +116,22 @@ export class Players {
     if (!row) throw new Error('unknown player');
     const boxes = await db.query<{ id: number; kind: Box['kind']; slots: (ItemStack | null)[] }>("SELECT id, kind, slots FROM containers WHERE owner_kind = 'player' AND owner_id = $1 ORDER BY id", [String(id)]);
     if (!world.zones.has(zoneIdAt(row.x, row.y))) throw new Error('not simulated here');
-    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot({ x: row.x, y: row.y, level: row.level }), row.comps);
+    const adopted = world.players.get(id);
+    if (adopted) {
+      // Received from a neighbour during the query: his state is the last one, under the epoch we have just taken.
+      adopted.epoch = row.epoch;
+      return void this.#attachById(id, gateway);
+    }
+    const firstTime = !boxes.rows.length;
+    const saved = { x: row.x, y: row.y, level: row.level };
+    // Nobody is born inside the closed house of somebody else.
+    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot(saved, firstTime ? (at) => !world.roomOf(at) : undefined), row.comps);
     delete p.comps.ride;
     p.name = row.name;
     p.account = row.account_id;
     p.epoch = row.epoch;
     p.data = row.data;
     p.containers = boxes.rows.map((c) => ({ id: c.id, kind: c.kind, owner: id, slots: c.slots.map((s) => s ?? undefined) }));
-    const firstTime = !p.containers.length;
     world.add(p);
     const defaults: Partial<Components> = { dir: 64, flags: 0, look: { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 }, hp: { now: 100, max: 100 }, held: 0, gear: [] };
     world.set(p, { ...defaults, ...p.comps, name: p.name, flags: (p.comps.flags ?? 0) & ~FLAG.offline });
@@ -119,7 +146,8 @@ export class Players {
     this.#attach(p, gateway);
     void mailbox.poll();
   }
-  #freeSpot(pos: Pos): Pos {
+  /** Around a place, without going through a wall. */
+  #freeSpot(pos: Pos, fits = (at: Pos): boolean => this.#core.world.canPerceive(at, pos)): Pos {
     const { world } = this.#core;
     for (let r = 0; r < 24; r++) {
       for (let dy = -r; dy <= r; dy++) {
@@ -127,7 +155,7 @@ export class Players {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const x = Math.floor(wrapX(pos.x + dx));
           const y = Math.floor(clampY(pos.y + dy));
-          if (world.zones.has(zoneIdAt(x, y)) && !world.blocked(x, y, pos.level)) return r === 0 ? pos : { x: x + 0.5, y: y + 0.5, level: pos.level };
+          if (world.zones.has(zoneIdAt(x, y)) && !world.blocked(x, y, pos.level) && fits({ x, y, level: pos.level })) return r === 0 ? pos : { x: x + 0.5, y: y + 0.5, level: pos.level };
         }
       }
     }
@@ -141,10 +169,11 @@ export class Players {
     return true;
   }
   #attach(p: PlayerEnt, gateway: string): void {
-    const { bus, config, clock, world } = this.#core;
+    const { bus, clock, world } = this.#core;
     if (p.gateway && p.gateway !== gateway) bus.send(p.gateway, 'session.replaced', p.id);
     p.gateway = gateway;
     p.sentChunks.clear();
+    p.staleChunks.clear();
     p.reset = true;
     p.seq = 0;
     p.ackedSeq = -1;
@@ -153,7 +182,7 @@ export class Players {
     this.#sky.delete(p.id);
     world.set(p, { flags: (p.comps.flags ?? 0) & ~FLAG.offline });
     this.#announce(p);
-    this.#core.send(p.id, 'welcome', { player: p.id, name: p.name, pos: p.pos, seed: config.seed, now: clock.now(), scale: clock.scale });
+    this.#core.send(p.id, 'welcome', { player: p.id, name: p.name, pos: p.pos, now: clock.now(), scale: clock.scale });
     this.#core.inventory.sendAll(p);
     this.#core.emit('player.connected', { player: p.id });
   }
@@ -174,13 +203,28 @@ export class Players {
     this.#core.riding.dismount(p);
     p.frozen = true;
     this.#core.emit('player.left', { player: p.id });
-    await this.#core.persistence.commit([{ entity: p, owner: null }], () => this.#core.world.forget(p));
-    this.#announceGone(p.id);
+    const saved = this.#core.persistence.commit([{ entity: p, owner: null }], () => this.#core.world.forget(p));
+    this.#track([p], saved);
+    try {
+      await saved;
+    } finally {
+      this.#announceGone(p.id);
+    }
+  }
+  /** Whoever asks for these players meanwhile waits for the end, good or bad. */
+  #track(group: Ent[], work: Promise<unknown>): void {
+    const settled = work.catch(() => undefined).finally(() => {
+      for (const e of group) if (this.#moving.get(e.id) === settled) this.#moving.delete(e.id);
+    });
+    for (const e of group) this.#moving.set(e.id, settled);
   }
   async #evictLocal(id: number): Promise<void> {
+    await this.#moving.get(id);
     const p = this.#core.world.players.get(id);
-    if (!p) return;
-    await this.#leave(p);
+    if (p) return this.#leave(p);
+    // He crossed a border in the meantime.
+    const host = this.directory.get(id)?.host;
+    if (host && host !== this.#core.config.id) await this.evict(id);
   }
   async evict(id: number): Promise<void> {
     const host = this.directory.get(id)?.host;
@@ -197,15 +241,21 @@ export class Players {
     if (world.zones.has(zone)) return this.#put([p], this.#freeSpot(pos));
     world.place(p, pos);
     const { gateway } = p;
-    await this.#leave(p);
-    if (gateway) bus.send(gateway, 'session.reenter', p.id);
+    try {
+      await this.#leave(p);
+    } finally {
+      // Refused or not, he is no longer in memory: only PostgreSQL can bring him back.
+      if (gateway) bus.send(gateway, 'session.reenter', p.id);
+    }
   }
   /** Same place (or the stair, `at`), other level, with everything that moves with it. False when there is no room to stand. */
   async changeLevel(e: Ent, level: number, at: Vec = e.pos): Promise<boolean> {
     const { world, zones, riding } = this.#core;
-    const { zone } = e;
+    const { zone, pos: from } = e;
     await zones.level(zone, level);
     if (e.frozen || world.entities.get(e.id) !== e || e.zone !== zone || !world.zones.get(zone)?.levels.has(level)) return false;
+    // Generating the level takes time, and he may have gone elsewhere.
+    if (!reaches(e.pos, { ...at, level: from.level }, REACH)) return false;
     const to = this.#freeSpot({ x: at.x, y: at.y, level });
     if (distance(to, at) > 2) return false;
     const group = riding.group(e);
@@ -233,18 +283,20 @@ export class Players {
     // Still on this side: what a module drops or gives back here must find the ground.
     for (const m of group) if (m instanceof PlayerEnt) this.#core.emit('player.departed', { player: m.id });
     for (const m of group) world.place(m, to);
-    this.#core.detached('handoff', this.#handoff(group, target));
+    const handoff = this.#handoff(group, target);
+    this.#track(group, handoff);
+    this.#core.detached('handoff', handoff);
     return true;
   }
   async #handoff(group: Ent[], target: string): Promise<void> {
-    const { world, persistence, bus, log } = this.#core;
+    const { world, persistence, bus, log, ids } = this.#core;
     for (const e of group) {
       e.frozen = true;
       this.#waiting.set(e.id, []);
     }
     // Taken with the copy that goes to PostgreSQL: the target receives exactly what is saved, in one transaction.
     let states: Travel[] = [];
-    await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
+    const tx = await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
       states = group.map((e) => ({
         id: e.id, kind: e.kind, def: e.def, comps: structuredClone(e.comps), data: structuredClone(e.data), containers: structuredClone(e.containers), speeds: [...e.speeds], waiting: [],
         ...(e instanceof PlayerEnt && { player: { name: e.name, account: e.account, epoch: e.epoch + 1, gateway: e.gateway, moves: [], moveBudget: e.moveBudget, seq: e.seq, detachedAt: e.detachedAt, lingerUntil: e.lingerUntil } }),
@@ -258,6 +310,8 @@ export class Players {
       if (state.player && e instanceof PlayerEnt) {
         // He may have disconnected in the meantime.
         state.player.gateway = e.gateway;
+        state.player.detachedAt = e.detachedAt;
+        if (!e.gateway) state.comps.flags = (state.comps.flags ?? 0) | FLAG.offline;
         state.player.moves = e.moves;
         if (e.gateway) gateways.push([e.id, e.gateway]);
         // From now on, whatever still arrives here is forwarded.
@@ -265,13 +319,18 @@ export class Players {
       }
       world.toGhost(e, target);
     });
+    const id = ids.next();
     for (let attempt = 1; ; attempt++) {
       try {
-        return void (await bus.call(target, 'entity.adopt', states, ADOPT_TIMEOUT_MS));
+        return void (await bus.call(target, 'entity.adopt', { id, tx, group: states } satisfies Handoff, ADOPT_TIMEOUT_MS));
       } catch (e) {
         log('warn', 'handoff not acknowledged', { error: (e as Error).message, attempt });
-        // Receiving it twice is harmless. A carrier is only in the memory of a zone: insist while the target lives.
-        if (attempt < ADOPT_ATTEMPTS && bus.peers.includes(target)) continue;
+        // A carrier is only in the memory of a zone: insist while the target lives, and only with him. Another owner
+        // has read the group from PostgreSQL, and may have let it go since.
+        if ((e as Error).message !== TOO_LATE && attempt < ADOPT_ATTEMPTS && bus.peers.includes(target)) {
+          await new Promise((r) => setTimeout(r, ADOPT_RETRY_MS));
+          continue;
+        }
       }
       // Everything is in PostgreSQL: the players start again from there, the zone is reloaded by its next owner.
       // If the target wakes up late, its epoch is stale.
@@ -284,14 +343,19 @@ export class Players {
     }
   }
   /** Synchronous: between two messages the group is either there or not. */
-  #adopt(group: Travel[]): void {
+  #adopt({ id: handoff, tx, group }: Handoff): void {
     const { world } = this.#core;
+    // Only the answer was lost. The group may have left since: creating it again would make two of everything.
+    if (this.#adopted.has(handoff)) return;
     const pos = group[0]!.comps.pos!;
-    if (!world.zones.has(zoneIdAt(pos.x, pos.y))) throw new Error('zone not simulated here');
+    const zone = world.zones.get(zoneIdAt(pos.x, pos.y));
+    if (!zone) throw new Error('zone not simulated here');
+    // The sender has slept longer than its leases: the carriers have been brought back, and may have gone since.
+    if (inSnapshot(tx, zone.read)) throw new Error(TOO_LATE);
     const fresh: Ent[] = [];
     for (const s of group) {
       const existing = world.entities.get(s.id);
-      // Received twice, or read from PostgreSQL with its zone: what is here may have changed since.
+      // Read from PostgreSQL with its zone: what is here may have changed since.
       if (existing && !existing.ghost) continue;
       if (existing) world.forget(existing);
       const e = s.player ? new PlayerEnt(s.id, s.kind, s.def, pos, s.comps) : new Ent(s.id, s.kind, s.def, pos, s.comps);
@@ -300,6 +364,7 @@ export class Players {
       if (e instanceof PlayerEnt) this.#announce(e);
       fresh.push(e);
     }
+    this.#adopted.set(handoff, performance.now());
     for (const e of fresh) if (e instanceof PlayerEnt) this.#core.emit('player.arrived', { player: e.id });
     for (const { id, waiting } of group) {
       for (const w of waiting) {
@@ -310,6 +375,14 @@ export class Players {
   }
 
   // ---- Inputs ----------------------------------------------------------------------------------------------------
+  /**
+   * The entity an intent names, if the player may know of it. Any other answers like one that does not exist: a
+   * different refusal would tell where somebody is to whoever tries ids.
+   */
+  seen(p: PlayerEnt, id: number): Ent | undefined {
+    const e = this.#core.world.entities.get(id);
+    return e && chunksAround(p.pos, SIGHT_CHUNKS).includes(e.chunk) && this.#core.world.canPerceive(p, e) ? e : undefined;
+  }
   /** An intent from a gateway. If the player has just left, it follows him. */
   intent(id: number, m: ClientMessage, hops: number): void {
     const { world, bus, config, hooks } = this.#core;
@@ -343,73 +416,82 @@ export class Players {
 
   // ---- Tick ------------------------------------------------------------------------------------------------------
   move(now: number): void {
+    for (const p of this.#core.world.players.values()) if (!p.frozen) this.#core.guarded('movement', () => this.#advance(p, now));
+  }
+  #advance(p: PlayerEnt, now: number): void {
     const { world, config, clock, riding } = this.#core;
-    for (const p of world.players.values()) {
-      if (p.frozen) continue;
-      p.moveBudget = Math.min(p.moveBudget + STEPS_PER_TICK, MOVE_BURST);
-      const stuck = ((p.comps.flags ?? 0) & (FLAG.dead | FLAG.stunned | FLAG.sleeping)) !== 0;
-      const carrier = riding.carrierOf(p);
-      if (!carrier && p.comps.ride) world.set(p, { ride: undefined });
-      const carried = carrier && p.comps.ride?.seat !== DRIVER;
-      let { pos } = p;
-      let dir = p.comps.dir ?? 0;
-      while (p.moves.length && p.moveBudget >= 1) {
-        const m = p.moves.shift()!;
-        p.moveBudget--;
-        p.seq = Math.max(p.seq, m.seq);
-        if (stuck || carried || (!m.dx && !m.dy)) continue;
-        // An engine or a mount has no second pace: `run` is for legs.
-        pos = stepMovement(pos, carrier ? { ...m, run: false } : m, carrier ? riding.speed(carrier, pos) : WALK_SPEED * p.speedFactor, world.blockedOn(pos.level));
-        dir = Math.round((Math.atan2(m.dy, m.dx) / (2 * Math.PI)) * 256) & 255;
-      }
-      if (dir !== p.comps.dir) world.set(p, { dir });
-      if (carrier && !carried && dir !== carrier.comps.dir) world.set(carrier, { dir });
-      if (pos.x !== p.pos.x || pos.y !== p.pos.y) {
-        if (world.zones.has(zoneIdAt(pos.x, pos.y))) for (const e of riding.group(p)) world.place(e, pos);
-        else this.cross(p, pos);
-      }
-      if (!p.online && now >= Math.max(p.lingerUntil, p.detachedAt + config.lingerMs * clock.scale)) this.#core.detached('leave', this.#leave(p));
+    p.moveBudget = Math.min(p.moveBudget + STEPS_PER_TICK, MOVE_BURST);
+    const stuck = ((p.comps.flags ?? 0) & (FLAG.dead | FLAG.stunned | FLAG.sleeping)) !== 0;
+    const carrier = riding.carrierOf(p);
+    if (!carrier && p.comps.ride) world.set(p, { ride: undefined });
+    const carried = carrier && p.comps.ride?.seat !== DRIVER;
+    let { pos } = p;
+    let dir = p.comps.dir ?? 0;
+    while (p.moves.length && p.moveBudget >= 1) {
+      const m = p.moves.shift()!;
+      p.moveBudget--;
+      p.seq = Math.max(p.seq, m.seq);
+      if (stuck || carried || (!m.dx && !m.dy)) continue;
+      // An engine or a mount has no second pace: `run` is for legs.
+      pos = stepMovement(pos, carrier ? { ...m, run: false } : m, carrier ? riding.speed(carrier, pos) : WALK_SPEED * p.speedFactor, world.blockedOn(pos.level));
+      dir = Math.round((Math.atan2(m.dy, m.dx) / (2 * Math.PI)) * 256) & 255;
     }
+    if (dir !== p.comps.dir) world.set(p, { dir });
+    if (carrier && !carried && dir !== carrier.comps.dir) world.set(carrier, { dir });
+    if (pos.x !== p.pos.x || pos.y !== p.pos.y) {
+      if (world.zones.has(zoneIdAt(pos.x, pos.y))) for (const e of riding.group(p)) world.place(e, pos);
+      else this.cross(p, pos);
+    }
+    if (!p.online && now >= Math.max(p.lingerUntil, p.detachedAt + config.lingerMs * clock.scale)) this.#core.detached('leave', this.#leave(p));
   }
 
   /** End of tick: what each connected player sees. */
   publish(tick: number, now: number): void {
-    const { world, riding } = this.#core;
+    const { world } = this.#core;
     for (const p of world.players.values()) {
-      if (!p.gateway || p.frozen) continue;
-      this.#terrain(p);
-      if (tick % 10 === p.id % 10) this.#weather(p, now);
-      const carrier = riding.carrierOf(p);
-      // Pushed or carried without a step of his own: his client only knows it from here.
-      const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty || (p.dirty & COMPONENT_BIT.pos) !== 0;
-      const bytes = writeSnapshot(world, tick, {
-        known: p.known,
-        chunks: chunksAround(p.pos, SIGHT_CHUNKS),
-        reset: p.reset,
-        ghosts: true,
-        eye: p,
-        ...(moved && { self: { seq: p.seq, pos: p.pos, speed: carrier ? riding.speed(carrier, p.pos) : WALK_SPEED * p.speedFactor } }),
-      });
-      p.reset = false;
-      p.ackedSeq = p.seq;
-      if (bytes) this.#core.outbox.snapshot(p.gateway, p.id, bytes);
+      if (p.gateway && !p.frozen) this.#core.guarded('view', () => this.#show(p, p.gateway!, tick, now));
     }
+  }
+  #show(p: PlayerEnt, gateway: string, tick: number, now: number): void {
+    const { world, riding } = this.#core;
+    this.#terrain(p);
+    if (tick % 10 === p.id % 10) this.#weather(p, now);
+    const carrier = riding.carrierOf(p);
+    // Pushed or carried without a step of his own: his client only knows it from here.
+    const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty || (p.dirty & COMPONENT_BIT.pos) !== 0;
+    const bytes = writeSnapshot(world, tick, {
+      known: p.known,
+      chunks: chunksAround(p.pos, SIGHT_CHUNKS),
+      reset: p.reset,
+      ghosts: true,
+      eye: p,
+      ...(moved && { self: { seq: p.seq, pos: p.pos, speed: carrier ? riding.speed(carrier, p.pos) : WALK_SPEED * p.speedFactor } }),
+    });
+    p.reset = false;
+    p.ackedSeq = p.seq;
+    if (bytes) this.#core.outbox.snapshot(gateway, p.id, bytes);
   }
   #terrain(p: PlayerEnt): void {
     const { world } = this.#core;
-    // Nothing of another level, neither now nor later: it would tell what happens under the feet.
-    const other = [...p.sentChunks].filter((c) => chunkOf(c).level !== p.pos.level);
-    if (other.length) this.#dropChunks(p, other);
+    const wanted = chunksAround(p.pos, VIEW_CHUNKS);
+    // One more around, for those who walk back and forth on an edge. Nothing of another level.
+    const keep = new Set(chunksAround(p.pos, VIEW_CHUNKS + 1));
+    const behind = [...p.sentChunks].filter((c) => !keep.has(c));
+    if (behind.length) this.#dropChunks(p, behind);
     for (const [chunk, changes] of world.tileEvents) {
       if (!p.sentChunks.has(chunk)) continue;
+      // Out of view, a change would tell that someone is at work there: not a word until he comes back.
+      if (!wanted.includes(chunk)) {
+        p.staleChunks.add(chunk);
+        continue;
+      }
       const list = changes.map((t) => {
         const o = world.tile(t.x, t.y, t.level);
         return { at: indexInChunk(t.x, t.y), ground: o?.ground ?? 0, object: o?.object ?? 0 };
       });
       for (let i = 0; i < list.length; i += 1024) this.#core.send(p.id, 'tiles', { chunk, changes: list.slice(i, i + 1024) });
     }
-    const wanted = chunksAround(p.pos, VIEW_CHUNKS);
-    const missing = wanted.filter((c) => !p.sentChunks.has(c));
+    const missing = wanted.filter((c) => !p.sentChunks.has(c) || p.staleChunks.has(c));
     if (missing.length) {
       const near = (c: number): number => {
         const o = chunkOrigin(c);
@@ -421,16 +503,16 @@ export class Players {
         if (!data) continue;
         this.#core.send(p.id, 'chunk', data);
         p.sentChunks.add(chunk);
+        p.staleChunks.delete(chunk);
         if (--left === 0) break;
       }
     }
-    if (p.sentChunks.size > (VIEW_CHUNKS * 2 + 3) ** 2) {
-      const keep = new Set(chunksAround(p.pos, VIEW_CHUNKS + 1));
-      this.#dropChunks(p, [...p.sentChunks].filter((c) => !keep.has(c)));
-    }
   }
   #dropChunks(p: PlayerEnt, chunks: number[]): void {
-    for (const c of chunks) p.sentChunks.delete(c);
+    for (const c of chunks) {
+      p.sentChunks.delete(c);
+      p.staleChunks.delete(c);
+    }
     for (let i = 0; i < chunks.length; i += 256) this.#core.send(p.id, 'chunk.drop', { chunks: chunks.slice(i, i + 256) });
   }
   #chunk(chunk: number): { chunk: number; biome: number; ground: Uint8Array; objects: Uint16Array } | undefined {
@@ -467,6 +549,7 @@ export class Players {
   forgetDead(peers: readonly string[]): void {
     for (const p of this.#core.world.players.values()) if (p.gateway && !peers.includes(p.gateway)) this.#detach(p.id, p.gateway);
     for (const [id, { host }] of this.directory) if (host && !peers.includes(host)) this.directory.delete(id);
+    for (const [id, at] of this.#adopted) if (performance.now() - at > ADOPT_MEMORY_MS) this.#adopted.delete(id);
     for (const id of this.#sky.keys()) if (!this.#core.world.players.has(id)) this.#sky.delete(id);
   }
 }

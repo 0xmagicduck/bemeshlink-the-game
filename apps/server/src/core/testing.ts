@@ -42,6 +42,8 @@ export class TestClient {
   id = 0;
   token = '';
   seq = 0;
+  /** Last movement the server has applied. */
+  acked = 0;
   closed = false;
   #waiters = new Set<() => void>();
 
@@ -61,14 +63,18 @@ export class TestClient {
     if (m.name === 'session.ok') this.token = as('session.ok').token ?? this.token;
     else if (m.name === 'welcome') ({ player: this.id, pos: this.pos } = as('welcome'));
     else if (m.name === 'inv.container') this.containers.set(as('inv.container').container.id, structuredClone(as('inv.container').container));
-    else if (m.name === 'inv.slots') for (const s of as('inv.slots').slots) this.containers.get(as('inv.slots').container)!.slots[s.slot] = s.stack;
+    else if (m.name === 'inv.slots') for (const s of as('inv.slots').slots) {
+      // Like the real client: one that was open before a reconnection.
+      const c = this.containers.get(as('inv.slots').container);
+      if (c) c.slots[s.slot] = s.stack;
+    }
     else if (m.name === 'snapshot') {
       const s = as('snapshot');
       if (s.reset) {
         const told = new Set(s.enter.map((e) => e.id));
         for (const id of this.entities.keys()) if (!told.has(id)) this.entities.delete(id);
       }
-      if (s.self) this.pos = s.self.pos;
+      if (s.self) ({ pos: this.pos, seq: this.acked } = s.self);
       for (const e of s.enter) this.entities.set(e.id, { kind: e.kind, comps: e.comps });
       for (const e of s.change) Object.assign(this.entities.get(e.id)!.comps, e.comps);
       for (const id of s.leave) {
@@ -110,7 +116,7 @@ export class TestClient {
     await this.next('hello');
   }
   static async guest(port: number, at: Vec, name?: string): Promise<TestClient> {
-    const c = new TestClient(port);
+    const c = new this(port);
     await c.hello();
     c.send('session.guest', { ...(name && { name }) });
     await c.next('session.ok');
@@ -119,7 +125,7 @@ export class TestClient {
     return c;
   }
   static async resume(port: number, token: string): Promise<TestClient> {
-    const c = new TestClient(port);
+    const c = new this(port);
     await c.hello();
     c.token = token;
     c.send('session.resume', { token });
@@ -150,6 +156,12 @@ export class TestClient {
       this.step(Math.round((dx / left) * 127), Math.round((dy / left) * 127));
       await new Promise((r) => setTimeout(r, MOVE_STEP_MS));
     }
+  }
+  /** Resolves when the server simulates this player: the socket alone proves nothing, the gateway answers it. */
+  async alive(ms = 15_000): Promise<void> {
+    const from = this.seq;
+    const timer = setInterval(() => this.step(0, 0), 100);
+    await this.until('movements applied', () => this.acked > from, ms).finally(() => clearInterval(timer));
   }
   count(item: number): number {
     let n = 0;

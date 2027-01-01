@@ -1,7 +1,8 @@
 import {
   type ClientMessageName, type Effects, type Mail, type MailTarget, type Pos, type Questions, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
-  rng, serverProtocol, weatherAt, zoneIdAt,
+  Writer, container, rngFrom, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
+import { randomInt } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
@@ -10,7 +11,7 @@ import type { Config } from './config.ts';
 import { Ids, migrate, openDb } from './db.ts';
 import { Gateway } from './gateway.ts';
 import { Http } from './http.ts';
-import { Inventory } from './inventory.ts';
+import { Inventory, checkStack } from './inventory.ts';
 import { type Log, makeLog } from './log.ts';
 import { Mailbox } from './mailbox.ts';
 import { Persistence } from './persist.ts';
@@ -47,6 +48,7 @@ class Hooks {
   text: ((text: string) => string)[] = [];
   weather: ((weather: Weather, pos: Vec, now: number) => Weather)[] = [];
   gauges = new Map<string, () => number>();
+  reset: (() => void)[] = [];
 }
 
 /** One server process: gateway, zone host and service host. */
@@ -59,7 +61,8 @@ export class Core {
   readonly clock = new Clock();
   readonly world = new World();
   readonly hooks = new Hooks();
-  rng: Rng = rng(0);
+  /** From the system: a generator with a small state is guessed from a few draws seen in game. */
+  readonly rng: Rng = rngFrom(() => randomInt(2 ** 32) / 2 ** 32);
   readonly persistence: Persistence;
   readonly zones: Zones;
   readonly players: Players;
@@ -81,7 +84,6 @@ export class Core {
   #loop: NodeJS.Timeout | undefined;
   #flushing = false;
   #flushedAt = 0;
-  #resetting: Promise<void> | undefined;
 
   constructor(config: Config) {
     this.config = config;
@@ -113,7 +115,6 @@ export class Core {
     const applied = await migrate(this.db);
     if (applied.length) this.log('info', 'migrations applied', { applied });
     await this.ids.start();
-    this.rng = rng(this.config.seed, this.ids.next());
     await this.bus.start();
     const clock = this.config.testMode ? await this.bus.valkey.get(this.bus.key('clock')) : null;
     if (clock) this.clock.set(JSON.parse(clock));
@@ -140,11 +141,16 @@ export class Core {
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
     const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((entity) => ({ entity, owner: null }));
     for (const { entity } of leaving) this.riding.dismount(entity);
-    await Promise.race([this.persistence.commit(leaving), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
+    const close = (): void => {
+      this.world.clear();
+      this.services.halt();
+    };
+    // With the last copy: nothing that still arrives may act on what is already saved.
+    await Promise.race([this.persistence.commit(leaving, close), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
       this.log('error', 'last flush failed', { error: e.message }),
     );
     for (const { entity } of leaving) this.bus.broadcast('player.presence', { player: entity.id } satisfies Presence);
-    await this.services.stop(true);
+    await this.services.stop();
     await this.zones.releaseAll();
     await this.bus.stop();
     await this.http.close();
@@ -157,18 +163,18 @@ export class Core {
    * sockets stay.
    */
   reset(why: string): void {
-    if (this.#resetting || this.stopping) return;
+    if (this.stopping) return;
     this.log('error', 'state dropped', { why });
     const players = this.players.dropAll();
     this.persistence.forget();
     this.mailbox.forget();
     this.inventory.forget();
     this.world.clear();
-    this.#resetting = (async () => {
-      await this.services.stop(true);
-      await this.zones.releaseAll();
+    for (const hook of this.hooks.reset) this.guarded('reset', hook);
+    // Both stop using their leases at once; only the giving back takes time.
+    void Promise.all([this.services.stop(), this.zones.releaseAll()]).then(() => {
       for (const { player, gateway } of players) this.bus.send(gateway, 'session.reenter', player);
-    })().finally(() => (this.#resetting = undefined));
+    });
   }
 
   // ---- Simulation --------------------------------------------------------------------------------------------------
@@ -186,15 +192,18 @@ export class Core {
     const now = this.clock.now();
     const dt = TICK_MS * this.clock.scale;
     this.tick++;
-    this.guarded('movement', () => this.players.move(now));
+    this.players.move(now);
     for (const s of this.hooks.systems) this.guarded(s.name, () => s.run(now, dt));
     this.services.tick(now);
     this.guarded('inventory', () => this.inventory.publish());
     if (this.tick % 50 === 0) this.guarded('expire', () => this.inventory.expire(now));
-    this.guarded('players', () => this.players.publish(this.tick, now));
+    this.players.publish(this.tick, now);
     this.guarded('border', () => this.zones.publish(this.tick));
     this.world.endTick();
-    if (this.tick % 10 === 0) this.players.forgetDead(this.bus.peers);
+    if (this.tick % 10 === 0) {
+      this.players.forgetDead(this.bus.peers);
+      this.gateway.rescue();
+    }
     if (performance.now() - this.#flushedAt >= this.config.flushMs && !this.#flushing) {
       this.#flushing = true;
       this.#flushedAt = performance.now();
@@ -243,17 +252,19 @@ export class Core {
   spawn(what: Spawn, lot: string, data?: object): Ent | undefined {
     const { world } = this;
     if (!world.zones.has(zoneIdAt(what.pos.x, what.pos.y))) return undefined;
-    const e = new Ent(this.ids.next(), what.kind, what.def, what.pos, {});
+    const e = new Ent(this.ids.next(), what.kind, what.def, what.pos, what.comps ?? {});
     e.persistent = what.persistent ?? PERSISTENT.has(what.kind);
     if (data) e.data[lot] = data;
     for (const c of what.containers ?? []) {
       const box = { id: this.ids.next(), kind: c.kind, owner: e.id, slots: typeof c.slots === 'number' ? Array.from({ length: c.slots }, () => undefined) : [...c.slots] };
+      for (const s of box.slots) if (s) checkStack(s);
+      // One the protocol cannot carry would be saved, and never open.
+      container.write(new Writer(), box);
       e.containers.push(box);
-      if (e.persistent) world.dirtyContainers.add(box);
     }
-    if (what.comps) e.comps = { ...what.comps, pos: what.pos };
     world.add(e);
-    world.set(e, { pos: what.pos, ...what.comps });
+    world.set(e, e.comps);
+    if (e.persistent) for (const c of e.containers) world.dirtyContainers.add(c);
     return e;
   }
   emit<K extends keyof ServerEvents>(name: K, data: ServerEvents[K]): void {

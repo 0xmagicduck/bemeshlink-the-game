@@ -43,3 +43,4 @@ Criteria:
 - `ctx.terrain.refine` shapes a level (rock, old mines) before the changes of the players are applied, identically in the neighbouring process: a pure function of zone, level and seed. `zones.onLevel` only puts entities there. `zones.preload` reads `mine_tiles` and `mine_veins` before the zone exists.
 - Your grounds are the bytes 128 to 175, in your own content folder. A collapse sends `damage`.
 - `inv.useAt`, `inv.useOn` and `build.toggle` are shared: `ctx.use`. Moving a `rail` vehicle is yours, with `entities.move`. Draw rails, lifts and drills with a filter on `def`.
+- Veins are drawn with `ctx.rng` and saved, never computed from the seed: a player can find it from what he sees of the terrain.

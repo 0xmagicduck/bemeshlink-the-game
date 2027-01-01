@@ -35,6 +35,11 @@ export function rng(...seed: number[]): Rng {
     z = Math.imul(z, 0x735a2d97);
     return ((z ^ (z >>> 15)) >>> 0) / 2 ** 32;
   };
+  return rngFrom(next);
+}
+
+/** The same draws over any source of numbers in [0, 1). */
+export function rngFrom(next: () => number): Rng {
   return {
     next,
     int: (min, max) => min + Math.floor(next() * (max - min + 1)),

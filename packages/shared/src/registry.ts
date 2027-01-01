@@ -213,6 +213,7 @@ export interface DirectorMethods {
 }
 /** Notices, contracts and their escrow: they outlive the presence of both parties. */
 export interface EconomyMethods {
+  /** `snr` and `rssi` as given by `shownSignal`, never raw. */
   'notice.heard': [{ notice: number; player: number; snr: number; rssi: number }, void];
   /** A fact that may keep a contract: the service knows which one it concerns. */
   fact: [{ kind: 'delivered'; player: number; to: number; goods: Goods[] } | { kind: 'supplied'; player: number; to: number; wh: number } | { kind: 'relaying'; node: number; hours: number } | { kind: 'arrived'; player: number; with: number[]; zone: number }, void];

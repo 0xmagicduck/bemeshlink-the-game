@@ -54,7 +54,7 @@ docker compose up      the whole game on http://localhost:8080 (add `--build` af
 
 Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, server processes +10 and +11, client +20. When several checkouts run at once, each sets its own `BML_PORT_BASE` and `COMPOSE_PROJECT_NAME` in `.env`. Never hard-code a port.
 
-`BML_E2E_URL=http://localhost:8080 npm run test:e2e` plays against a game that already runs; specs that need the test mode or one server per browser skip themselves. Integration tests and bots use `apps/server/src/core/testing.ts` (several processes in one, and a client without a screen), browser specs use `e2e/game.ts`.
+`BML_E2E_URL=http://localhost:8080 npm run test:e2e` plays against a game that already runs; specs that need the test mode or one server per browser skip themselves. Integration tests and bots use `apps/server/src/core/testing.ts` (several processes in one, and a client without a screen), browser specs use `e2e/game.ts`. `chaos.int.test.ts` kills and freezes real processes under ten players and counts the items; it prints its seed (`BML_CHAOS_SEED`, `BML_CHAOS_MS`).
 
 ## Code conventions
 

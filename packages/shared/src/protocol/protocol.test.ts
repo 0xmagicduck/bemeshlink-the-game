@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { WORLD_TILES } from '../coords.ts';
 import { rng } from '../rules/rng.ts';
 import * as p from './index.ts';
 
@@ -37,6 +38,38 @@ test('strings, arrays and terrain are bounded on both sides', () => {
   const ground = new Uint8Array(p.CHUNK_AREA).fill(7, 100, 900);
   expect(roundTrip(p.groundLayer, ground)).toEqual(ground);
   expect(() => p.groundLayer.read(new p.Reader(Uint8Array.of(255, 127, 1)))).toThrow(p.ProtocolError);
+});
+
+test('a tile outside the world is refused, even where its column would wrap back beside the player', () => {
+  const edge = { x: WORLD_TILES - 1, y: WORLD_TILES - 1 };
+  expect(p.clientProtocol.decode(p.clientProtocol.encode('climb', edge)).data).toEqual(edge);
+  for (const at of [{ x: 12 + 40 * WORLD_TILES, y: 5 }, { x: 12, y: WORLD_TILES }]) {
+    const w = new p.Writer();
+    w.u8(p.clientProtocol.id('door.toggle'));
+    w.varint(at.x);
+    w.varint(at.y);
+    expect(() => p.clientProtocol.decode(w.finish())).toThrow('outside the world');
+    expect(() => p.clientProtocol.encode('door.toggle', at)).toThrow('outside the world');
+  }
+});
+
+test('no strength leaves the server finer than its step, hops, contacts and history included', () => {
+  const signal = { snr: 13, rssi: -70 };
+  const coarse = { snr: 12, rssi: -72 };
+  const sent = <K extends p.ServerMessageName>(name: K, data: p.ServerMessages[K]): string => JSON.stringify(p.serverProtocol.decode(p.serverProtocol.encode(name, data)).data);
+  const card = { id: 1, callsign: 'a', at: 1, distance: 'near', band: 'vhf', signal, equipment: 1 } as const;
+  for (const text of [
+    sent('radio.message', { id: 1, at: 1, node: 1, from: 'a', to: { t: 'clear' }, text: [], signal, hops: 0 }),
+    sent('radio.progress', { ref: 1, hop: 1, at: 1, result: 'relayed', signal }),
+    sent('radio.heard', { id: 1, at: 1, band: 'vhf', freq: 1, signal, kind: 'voice' }),
+    sent('radio.signal', { node: 1, noise: -117, signal, jammed: false }),
+    sent('radio.contacts', { list: [{ id: 1, callsign: 'a', role: 'handheld', lastHeard: 1, signal, unread: 0 }] }),
+    sent('radio.cards', { cards: [card], more: false }),
+    sent('radio.map', { repeaters: [], links: [{ a: 1, b: 2, kind: 'air', snr: 13 }] }),
+  ]) {
+    for (const [, v] of text.matchAll(/"(?:snr|rssi|noise)":(-?\d+)/g)) expect(Number(v) % p.SIGNAL_STEP).toBeCloseTo(0);
+    expect(text.includes(JSON.stringify(coarse)) || text.includes('"snr":12')).toBe(true);
+  }
 });
 
 test('an absent optional field does not come back as a key', () => {

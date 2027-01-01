@@ -23,3 +23,4 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 - `block.set` and `report.send` name a person: in view by entity, otherwise by the callsign heard, which the `radio` service resolves (`person`). `block.list` gives back the name the player used, never an id. A report may point at a radio message.
 - What you load on `player.entered` (mute, blocks) is loaded again on `player.arrived`: a handoff does not emit `entered`.
 - `session.role` is `player`, `moderator` or `admin`; a command opens to moderators with `role: 'moderator'`. Write `command.run` in the audit log.
+- Limits per address: `ctx.guard('connect', ip => ...)` for sockets, `session.ip` in your handlers for guests, logins and spawns. Keep `error.banned` (the client keeps its token) and the revocation of the token at logout.

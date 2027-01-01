@@ -50,6 +50,29 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Un identifiant de contenu sert une seule fois, toutes collections confondues**, sauf sols et biomes qui sont des octets répartis par lot : beaucoup de messages disent « objet ou structure ».
 - **Pas de bateau pour l'instant** : rien dans le cœur ne sait les déplacer, le champ est retiré plutôt que promis.
 - **Un groupe électrogène annonce la fin de son carburant** : un répéteur dont la zone dort s'éteint à l'heure.
+- **Une valeur que PostgreSQL refuse fait oublier son état au processus**, comme une écriture périmée : on perd quelques secondes, alors qu'une file bloquée perdrait tout jusqu'au redémarrage. Une panne de connexion ou un conflit passager se réessaie, sans rien perdre.
+- **Un module est prévenu quand l'état est abandonné** (`ctx.onReset`) : ni `onUnload` ni `player.left` ne sont appelés, car il n'y a plus rien à sauver.
+- **La passerelle surveille ses joueurs chaque seconde** plutôt que de compter sur un message d'adieu : un processus tué n'en envoie pas. Un joueur dont l'hôte meurt revient sans recharger la page.
+- **L'inventaire refuse une valeur que le protocole ne peut pas transporter**, dans le code qui la donne. Une quantité nulle ou à virgule est une erreur, plus un succès silencieux.
+- **Au sol, une pile va jusqu'à 65 535 objets** ; au-delà, elle est partagée. Un courrier énorme ne crée donc pas des milliers d'entités.
+- **Plusieurs structures par tuile** : un tapis, un rideau ou un rail ne remplace plus le mur. `structureAt` rend d'abord celle qui bloque.
+- **On ne voit dans une pièce que par ses ouvertures** : elles sont calculées une fois, ce qui évite presque tous les lancers de rayon vers le contenu d'une base.
+- **Ce qui est accroché à un mur ou à une fenêtre est vu de toute la pièce**, même de biais : un rideau qu'on ferme ne disparaît pas sous la main. Dehors, on le voit aussi, comme le mur.
+- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base. Si un autre processus meurt à cet instant précis, les cavaliers reviennent à pied.
+- **Un service qui s'arrête ne répond plus dès sa dernière copie** : l'appel attend le processus suivant, plutôt que de réussir sans être enregistré.
+
+## Réseau, vie privée et abus
+- **La force d'un signal est donnée par pas de 6 dB, et calculée depuis le milieu de la cellule zoom 14 de l'émetteur** : un décalage aléatoire s'efface en répétant les mesures, alors que celui-ci ne dit jamais plus que la cellule. Le fait d'entendre ou non suit la même règle : trente points du bord d'une zone d'écoute situaient l'émetteur à quelques dizaines de tuiles près. Un site compte donc par sa cellule, la hauteur de son mât, sa puissance et son gain, pas par la tuile choisie dans la cellule.
+- **L'accusé « quelqu'un a entendu » se calcule de cellule à cellule** : sinon, appeler de plusieurs endroits situerait celui qui écoute. Il peut donc se tromper au bord de la portée.
+- **Dans une galerie commune, une voix reçue est toujours nette** : la roche affaiblit si vite que la force y mesurerait la distance.
+- **Le hasard du jeu vient du système, la graine ne sert qu'au terrain** et n'est plus envoyée au client : ce qu'on voit du sol suffit à la retrouver. Un filon ou un butin se tire avec `ctx.rng`, puis s'enregistre.
+- **On choisit sa cellule d'arrivée, pas sa tuile** : le serveur tire de nouveau le point, et jamais dans une pièce fermée. Sinon un invité naîtrait dans la base d'un autre. Le mode test garde le point exact.
+- **On ne passe ni mur, ni fenêtre, ni clôture en prenant un escalier ou une selle** : voir suffit pour la main, pas pour le corps.
+- **Un changement de tuile n'est annoncé que dans les deux morceaux de carte autour du joueur** ; au-delà, il l'apprend en revenant.
+- **Une entité qu'on ne voit pas répond comme une entité qui n'existe pas.**
+- **Caddy n'écarte plus un serveur après une requête ratée** : une seule requête suffisait à fermer la porte à tous. Le contrôle actif toutes les 2 secondes suffit pour un serveur mort.
+- **Un invité suspendu garde son jeton** et lit qu'il est suspendu : sans mot de passe, ce jeton est sa seule clé. Tant qu'un jeton est gardé, « Jouer » reprend la partie et n'en crée jamais une autre. Une déconnexion révoque le jeton de l'appareil.
+- **Les plafonds par adresse reviennent au lot L**, par la question `connect` : le cœur ne limite que ce que fait une connexion.
 
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
