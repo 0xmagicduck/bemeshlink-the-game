@@ -1,0 +1,45 @@
+import { content } from '@bml/content';
+import { type Dress, layers } from '../../apps/client/src/features/f-art/compose.ts';
+import { FRAME, type PoseName, type Way } from '../../apps/client/src/features/f-art/figure.ts';
+import { PALETTE, Pic } from './draw.ts';
+import { TRAITS } from './people.ts';
+
+const byColor = new Map(PALETTE.map(([c], i) => [c, i] as const).slice(3).reverse());
+/** A person put together as the client does it, in indexes of the palette. Colours of `look` that are not in it take the nearest. */
+export function person(book: Record<string, Pic>, dress: Dress, way: Way, pose: PoseName): Pic {
+  const out = new Pic(FRAME.w, FRAME.h);
+  for (const { key, x, y, swap } of layers(dress, way, pose, TRAITS, (k) => `held.${k}.down.0` in book)) {
+    const part = book[key];
+    if (!part) throw new Error(`no part ${key}`);
+    const other = new Pic(part.w, part.h);
+    part.px.forEach((v, i) => {
+      const color = PALETTE[v]![0];
+      let to = v;
+      for (const [from, tones] of swap ?? []) if (v > 2 && from.includes(color)) to = nearest(tones[from.indexOf(color)]!);
+      other.px[i] = to;
+    });
+    out.blit(other, x, y);
+  }
+  return out.shadow(FRAME.w / 2, 60, 9, 2.6);
+}
+const nearest = (c: number): number => byColor.get(c) ?? PALETTE.map(([p], i) => [i, i < 3 ? 1e9 : [16, 8, 0].reduce((sum, s) => sum + (((p >> s) & 255) - ((c >> s) & 255)) ** 2, 0)] as const).reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+export const id = (key: string): number => content.items.get(key)!.id;
+export const LOOK = { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 };
+/** Who is looked at on the sheets: everything that can be worn, and how it mixes. */
+export function crowd(book: Record<string, Pic>): Record<string, Pic> {
+  const out: Record<string, Pic> = {};
+  const add = (name: string, dress: Partial<Omit<Dress, 'held'>> & { held?: string }, shots: readonly (readonly [Way, PoseName])[]): void =>
+    shots.forEach(([way, pose]) => void (out[`people.${name}.${way}.${pose}`] = person(book, { look: LOOK, gear: [], ...dress, held: dress.held ? id(dress.held) : 0 }, way, pose)));
+  const still = (['down', 'right', 'up'] as const).map((w) => [w, 'stand'] as const);
+  add('hero', { held: 'iron-axe' }, (['down', 'right', 'up', 'left'] as const).flatMap((w) => (['stand', 'a', 'b', 'raise', 'hit'] as const).map((p) => [w, p] as const)));
+  add('rider', {}, [['right', 'sit'], ['left', 'sit']]);
+  for (let i = 0; i < 9; i++) add(`hair${i}`, { look: { body: i % 2, skin: i % 6, hair: i, hairTint: i % 6, top: i % 6, bottom: i % 4 } }, [...still, ['down', 'a']]);
+  const tools = ['flint-spear', 'stone-axe', 'sling', 'hunting-bow', 'iron-pickaxe', 'sledgehammer', 'iron-wrench', 'oil-lantern', 'bolt-rifle', 'electric-chainsaw', 'titanium-halberd', 'flare-pistol'];
+  const bags = ['satchel', 'rucksack', 'frame-pack', 'expedition-pack'];
+  content.armorSets.list.forEach((s, i) => {
+    const gear = (tint: number): Dress['gear'] => [...s.pieces.map((p) => ({ item: id(p), tint })), { item: id(bags[i % 4]!), tint: 0 }, ...(i % 2 ? [{ item: id('vhf-handheld'), tint: 0 }] : [])];
+    add(s.key, { look: { ...LOOK, body: i % 2, hair: i % 9, skin: i % 6 }, gear: gear(0), held: tools[i]! }, [...still, ['left', 'a'], ['down', 'hit']]);
+    add(`${s.key}-dyed`, { gear: gear(1 + (i % 8)).slice(0, 5) }, [['down', 'stand']]);
+  });
+  return out;
+}

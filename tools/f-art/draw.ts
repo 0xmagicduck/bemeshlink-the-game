@@ -148,6 +148,29 @@ export class Pic {
     });
     return this;
   }
+  /** Flesh: balls that melt into one body, under one light. */
+  m(parts: readonly (readonly [cx: number, cy: number, rx: number, ry: number])[], ramp: Ramp, lo = 1, hi = 4): this {
+    const [a, b, c, d] = this.#m;
+    const det = a * d - b * c;
+    const s = this.#scale;
+    const at = parts.map(([cx, cy, rx, ry]) => ({ o: this.#to([cx, cy]), rx, ry, r: Math.max(rx, ry) * s }));
+    this.#scan(at.flatMap(({ o, r }) => [[o[0] - r, o[1] - r], [o[0] + r, o[1] + r]] as const), 0, (x, y) => {
+      let [nx, ny, sum] = [0, 0, 0];
+      for (const { o, rx, ry } of at) {
+        const [dx, dy] = [x - o[0], y - o[1]];
+        const [u, v] = [(d * dx - c * dy) / det / rx, (a * dy - b * dx) / det / ry];
+        const far = u * u + v * v;
+        if (far >= 1) continue;
+        const k = (1 - far) ** 2 + 1e-6;
+        [nx, ny, sum] = [nx + k * ((a * u + c * v) / s), ny + k * ((b * u + d * v) / s), sum + k];
+      }
+      if (!sum) return 0;
+      [nx, ny] = [nx / sum, ny / sum];
+      const lit = (nx * LX + ny * LY) * 0.75 + Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0)) * 0.5;
+      return ink(ramp, lo + clamp(Math.floor(((lit + 0.5) / 1.35) * (hi - lo + 1)), 0, hi - lo));
+    });
+    return this;
+  }
   /** Stick from a point to another, `w` wide and `w2` at the end, with the light of a cylinder. */
   l(x0: number, y0: number, x1: number, y1: number, w: number, ramp: Ramp, tone = 3, w2 = w): this {
     const [a, b] = [this.#to([x0, y0]), this.#to([x1, y1])];
@@ -235,6 +258,12 @@ export class Pic {
   /** Takes away what is there. */
   cut(x: number, y: number, w: number, h: number): this {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, 0);
+    return this;
+  }
+  /** Keeps only what is where `keep` says, in the coordinates of the drawing. Not for a turned one. */
+  clip(keep: (x: number, y: number) => boolean): this {
+    const [a, , , d, e, f] = this.#m;
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (this.px[y * this.w + x] && !keep((x + 0.5 - e) / a, (y + 0.5 - f) / d)) this.px[y * this.w + x] = 0;
     return this;
   }
   /** One dark pixel around everything, in the colour of what it touches. */
