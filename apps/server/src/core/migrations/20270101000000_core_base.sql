@@ -31,6 +31,7 @@ CREATE TABLE players (
   name text NOT NULL,
   x double precision NOT NULL,
   y double precision NOT NULL,
+  level smallint NOT NULL DEFAULT 0,       -- 0 = ground, below = underground, above = upper floors
   epoch bigint NOT NULL DEFAULT 0,         -- incremented each time a process adopts the player
   owner text,                              -- process, for diagnosis only: the epoch is what protects
   comps jsonb NOT NULL DEFAULT '{}',
@@ -46,7 +47,7 @@ CREATE TABLE zones (
 );
 CREATE TABLE services (name text PRIMARY KEY, epoch bigint NOT NULL, owner text);
 
--- Persistent entities of a zone: structures, items on the ground, corpses, parked vehicles.
+-- Persistent entities of a zone: structures, items on the ground, corpses, vehicles, tamed animals.
 CREATE TABLE entities (
   id bigint PRIMARY KEY,
   zone_id bigint NOT NULL REFERENCES zones,
@@ -54,6 +55,7 @@ CREATE TABLE entities (
   def integer NOT NULL,
   x double precision NOT NULL,
   y double precision NOT NULL,
+  level smallint NOT NULL DEFAULT 0,
   comps jsonb NOT NULL DEFAULT '{}',
   data jsonb NOT NULL DEFAULT '{}'
 );
@@ -67,7 +69,7 @@ CREATE TABLE containers (
 );
 CREATE INDEX ON containers (owner_kind, owner_id);
 CREATE TABLE tile_changes (
-  tile bigint PRIMARY KEY,                 -- y * 2^23 + x
+  tile bigint PRIMARY KEY,                 -- ((level + 15) * 2^23 + y) * 2^23 + x
   zone_id bigint NOT NULL,
   ground smallint,
   object integer,
@@ -113,6 +115,7 @@ CREATE TABLE radio_nodes (
 );
 CREATE INDEX ON radio_nodes (owner_id);
 CREATE INDEX ON radio_nodes (zone_id);
+CREATE TABLE radio_cables (id bigint PRIMARY KEY, a bigint NOT NULL REFERENCES radio_nodes ON DELETE CASCADE, b bigint NOT NULL REFERENCES radio_nodes ON DELETE CASCADE);
 CREATE TABLE radio_channels (
   id bigint PRIMARY KEY,
   name text NOT NULL,
@@ -342,6 +345,37 @@ CREATE TABLE cities (
   needs jsonb NOT NULL DEFAULT '[]'
 );
 
+-- Homes. The pieces are entities; here, who may do what, saved plans and the notes of guests.
+CREATE TABLE home_rights (claim_id bigint NOT NULL, who_kind text NOT NULL CHECK (who_kind IN ('player', 'clan', 'allies', 'everyone')), who_id bigint NOT NULL DEFAULT 0, rights smallint NOT NULL, PRIMARY KEY (claim_id, who_kind, who_id));
+CREATE INDEX ON home_rights (who_kind, who_id);
+CREATE TABLE home_plans (id bigint PRIMARY KEY, player_id bigint NOT NULL, name text NOT NULL, plan jsonb NOT NULL);
+CREATE INDEX ON home_plans (player_id);
+CREATE TABLE home_notes (id bigint PRIMARY KEY, entity_id bigint NOT NULL, author_id bigint NOT NULL, author text NOT NULL, at bigint NOT NULL, text text NOT NULL);
+CREATE INDEX ON home_notes (entity_id, id);
+CREATE INDEX ON home_notes (author_id);
+
+-- Mines. Dug tiles are in tile_changes, props and machines in entities: here, only what a tile has of its own.
+CREATE TABLE mine_tiles (
+  tile bigint PRIMARY KEY,                 -- same key as tile_changes
+  zone_id bigint NOT NULL,
+  roof smallint NOT NULL,                  -- strain in percent, 100 = it falls
+  gas smallint NOT NULL DEFAULT 0,
+  water smallint NOT NULL DEFAULT 0,
+  at bigint NOT NULL                       -- the rest is computed from here
+);
+CREATE INDEX ON mine_tiles (zone_id);
+CREATE TABLE mine_veins (
+  id bigint PRIMARY KEY,
+  zone_id bigint NOT NULL,
+  level smallint NOT NULL,
+  x integer NOT NULL,
+  y integer NOT NULL,
+  ore integer NOT NULL,
+  richness smallint NOT NULL,
+  remaining integer NOT NULL               -- veins run out; the director opens others elsewhere
+);
+CREATE INDEX ON mine_veins (zone_id, level);
+
 -- Stories. Progress, standing, memories and rewards already given are in players.data: saved with the items they give.
 CREATE TABLE story_notes (
   id bigint PRIMARY KEY,
@@ -355,6 +389,37 @@ CREATE TABLE story_fragments (player_id bigint NOT NULL, fragment integer NOT NU
 CREATE TABLE story_chapters (key text PRIMARY KEY, state text NOT NULL CHECK (state IN ('closed', 'open', 'done')), opened_at bigint, vote_until bigint, outcome text);
 -- One voice per station, not per account.
 CREATE TABLE story_votes (chapter text NOT NULL, node_id bigint NOT NULL, player_id bigint NOT NULL, option text NOT NULL, at bigint NOT NULL, PRIMARY KEY (chapter, node_id));
+
+-- Register of births. What changes (trust, hunger, equipment, dates) is in entities.data and travels with the animal.
+CREATE TABLE animals (
+  id bigint PRIMARY KEY,                   -- entity id
+  species integer NOT NULL,
+  keeper_id bigint,
+  name text,
+  born_at bigint NOT NULL,
+  mother_id bigint,
+  father_id bigint,
+  traits jsonb NOT NULL,                   -- AnimalTraits
+  gone_at bigint,
+  gone_how text
+);
+CREATE INDEX ON animals (keeper_id);
+-- A pigeon only flies to a loft its sender has been to.
+CREATE TABLE loft_visits (player_id bigint NOT NULL, loft_id bigint NOT NULL, visited_at bigint NOT NULL, PRIMARY KEY (player_id, loft_id));
+CREATE TABLE letters (
+  id bigint PRIMARY KEY,
+  from_player bigint NOT NULL,
+  from_name text NOT NULL,
+  loft_id bigint NOT NULL,
+  loft_name text NOT NULL,
+  to_player bigint NOT NULL,
+  body text NOT NULL,                      -- never logged
+  sent_at bigint NOT NULL,
+  due_at bigint NOT NULL,
+  outcome text NOT NULL DEFAULT 'flying' CHECK (outcome IN ('flying', 'arrived', 'lost'))
+);
+CREATE INDEX ON letters (to_player, id);
+CREATE INDEX ON letters (from_player, id);
 
 CREATE TABLE blocks (player_id bigint NOT NULL, blocked_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (player_id, blocked_id));
 CREATE TABLE reports (

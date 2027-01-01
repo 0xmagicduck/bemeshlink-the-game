@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { CHUNK_TILES, type Vec, ZONE_CHUNKS, ZONE_TILES, distance, zoneIdAt } from '@bml/shared';
+import { CHUNK_TILES, type Pos, ZONE_CHUNKS, ZONE_TILES, reaches, zoneIdAt } from '@bml/shared';
 import type { ServerModule } from '../../core/api.ts';
 
 const LOOK_MS = 1000;
@@ -7,12 +7,13 @@ const LOOK_MS = 1000;
 /** Where players are: answers `biome`, and emits `place.entered` for the biomes and the places of the generator. */
 export const module: ServerModule = {
   setup(ctx) {
-    const biomes = new Map<number, Uint8Array>();
-    ctx.zones.onLoad(({ id }, _elapsed, terrain) => void biomes.set(id, terrain.biomes));
+    /** By zone, then by level. */
+    const biomes = new Map<number, Map<number, Uint8Array>>();
+    ctx.zones.onLevel(({ id }, level, terrain) => void biomes.set(id, (biomes.get(id) ?? new Map()).set(level, terrain.biomes)));
     ctx.zones.onUnload(({ id }) => void biomes.delete(id));
-    const biomeAt = (at: Vec): string => {
+    const biomeAt = (at: Pos): string => {
       const [cx, cy] = [Math.floor((at.x % ZONE_TILES) / CHUNK_TILES), Math.floor((at.y % ZONE_TILES) / CHUNK_TILES)];
-      return content.biomes.byId(biomes.get(zoneIdAt(at.x, at.y))?.[cy * ZONE_CHUNKS + cx] ?? -1)?.key ?? '';
+      return content.biomes.byId(biomes.get(zoneIdAt(at.x, at.y))?.get(at.level)?.[cy * ZONE_CHUNKS + cx] ?? -1)?.key ?? '';
     };
     ctx.answer('biome', biomeAt);
 
@@ -27,7 +28,7 @@ export const module: ServerModule = {
         const now = new Set<string>();
         const biome = biomeAt(p.pos);
         if (biome) now.add(`biome:${biome}`);
-        for (const poi of zones.get(zoneIdAt(p.pos.x, p.pos.y))?.pois ?? []) if (distance(p.pos, poi) <= poi.radius) now.add(`${poi.kind}:${poi.name ?? ''}`);
+        for (const poi of zones.get(zoneIdAt(p.pos.x, p.pos.y))?.pois ?? []) if (reaches(p.pos, poi, poi.radius)) now.add(`${poi.kind}:${poi.name ?? ''}`);
         const before = inside.get(p.id);
         inside.set(p.id, now);
         for (const place of now) {

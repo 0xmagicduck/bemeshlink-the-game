@@ -1,12 +1,15 @@
-import { type Effects, FLAG, LOTS, type Lot, serverProtocol } from '@bml/shared';
+import { content } from '@bml/content';
+import { type Effects, FLAG, LOTS, type Lot, clampY, reaches, serverProtocol, wrapX } from '@bml/shared';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Entity, ServerContext, ServerModule, Zone } from './api.ts';
 import type { Core } from './core.ts';
+import { REACH } from './inventory.ts';
 import { Ent, type OwnedZone, PlayerEnt } from './world.ts';
 
 function owned(entity: Entity): Ent {
   if (entity.ghost) throw new Error('this entity belongs to another process: use ctx.effect');
+  if (entity.frozen && entity.kind !== 'player') throw new Error('this entity is changing process');
   return entity as Ent;
 }
 const push = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
@@ -21,6 +24,7 @@ const once = <K, V>(map: Map<K, V>, key: K, value: V, what: string): void => {
 
 /** Tiles. */
 const VOICE_RANGE = 20;
+const CLIMB_REACH = 1.5;
 /** Control and invisible characters can impersonate or break a line: they go before the filters of the modules. */
 const clean = (core: Core, text: string): string => core.hooks.text.reduce((t, filter) => filter(t), text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim());
 
@@ -49,7 +53,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       get: (id) => world.entities.get(id),
       near: (pos, radius, kind) => world.near(pos, radius, kind),
       *owned(kind) {
-        for (const e of kind === 'player' ? world.players.values() : world.entities.values()) if (!e.ghost && (!kind || e.kind === kind)) yield e;
+        for (const e of kind === 'player' ? world.players.values() : world.entities.values()) if (!e.ghost && (!e.frozen || e.kind === 'player') && (!kind || e.kind === kind)) yield e;
       },
       spawn: (what) => core.spawn(what, lot, what.data),
       remove: (entity) => {
@@ -59,11 +63,17 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       },
       move: (entity, to) => {
         const e = owned(entity);
-        if (e instanceof PlayerEnt && e.frozen) return false;
-        const t = { x: to.x, y: to.y };
-        if (!has(e) || !world.zones.has(core.zoneAt(t))) return false;
-        world.place(e, t);
+        if (e.frozen || !has(e)) return false;
+        const t = { x: wrapX(to.x), y: clampY(to.y), level: e.pos.level };
+        if (!world.zones.has(core.zoneAt(t))) return players.cross(e, t);
+        for (const m of core.riding.group(e)) world.place(m, t);
         return true;
+      },
+      changeLevel: (entity, level) => players.changeLevel(owned(entity), level),
+      speed: (entity, reason, factor) => {
+        const { speeds } = owned(entity);
+        if (factor === 1) speeds.delete(`${lot}:${reason}`);
+        else speeds.set(`${lot}:${reason}`, factor);
       },
       set: (entity, comps) => {
         if (comps.pos) throw new Error('positions change with entities.move');
@@ -74,7 +84,14 @@ export function createContext(core: Core, lot: Lot): ServerContext {
         const after = on ? before | FLAG[flag] : before & ~FLAG[flag];
         if (after !== before) world.set(owned(entity), { flags: after });
       },
-      structureAt: (x, y) => world.structureAt(x, y),
+      structureAt: (x, y, level) => world.structureAt(x, y, level),
+    },
+    canPerceive: (observer, target) => world.canPerceive(observer as Ent, target as Ent),
+    riding: {
+      mount: (player, carrier) => core.riding.mount(owned(player) as PlayerEnt, carrier as Ent),
+      dismount: (player) => core.riding.dismount(owned(player)),
+      hitch: (player, carrier, cart) => core.riding.hitch(owned(player) as PlayerEnt, carrier as Ent, cart as Ent | undefined),
+      carrier: (player) => core.riding.carrierOf(player as PlayerEnt),
     },
     data: (entity, init) => (owned(entity).data[lot] ??= init()) as never,
     touch: (target) => {
@@ -82,7 +99,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       else (target as OwnedZone).dataDirty = true;
     },
     tiles: {
-      get: (x, y) => world.tile(x, y),
+      get: (x, y, level) => world.tile(x, y, level),
       set: (change) => world.setTile(change),
       blocked: world.blocked,
       sight: (from, to) => world.sight(from, to),
@@ -90,6 +107,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     terrain: { provide: (source) => void (core.terrainSource = source) },
     zones: {
       onLoad: (hook) => void hooks.zoneLoad.push(hook),
+      onLevel: (hook) => void hooks.level.push(hook),
       onUnload: (hook) => void hooks.zoneUnload.push(hook),
       list: () => world.zones.values(),
       data: (zone: Zone, init) => ((zone as OwnedZone).data[lot] ??= init()) as never,
@@ -113,18 +131,13 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     players: {
       get: (id) => world.players.get(id),
       list: () => world.players.values(),
-      speed: (player, reason, factor) => {
-        const { speeds } = owned(player) as PlayerEnt;
-        if (factor === 1) speeds.delete(`${lot}:${reason}`);
-        else speeds.set(`${lot}:${reason}`, factor);
-      },
       teleport: (player, to) => players.teleport(owned(player) as PlayerEnt, to),
       evict: (id) => players.evict(id),
       kick: (account, reason) => bus.broadcast('session.kick', { account, reason }),
     },
     send: (player, name, data) => core.send(player, name, data),
     sendNear: (pos, radius, name, data) => {
-      for (const e of world.near(pos, radius, 'player')) core.send(e.id, name, data);
+      for (const e of world.near(pos, radius, 'player')) if (world.canPerceive(e, pos)) core.send(e.id, name, data);
     },
     sendAll: (name, data) => bus.broadcast('gate.all', serverProtocol.encode(name, data)),
     toast: (player, level, key, params) => core.toast(player, level, key, params),
@@ -185,7 +198,37 @@ function registerCore(core: Core): void {
     const veto = core.allowed('talk', p, text);
     if (veto) return core.toast(p.id, 'warning', veto);
     if (!text) return;
-    for (const e of world.near(p.pos, VOICE_RANGE, 'player')) if (e.id === p.id || !core.allowed('hear', e.id, p.id)) core.send(e.id, 'talk', { from: p.id, name: p.name, text });
+    for (const e of world.near(p.pos, VOICE_RANGE, 'player')) if (e.id === p.id || (world.canPerceive(e, p as PlayerEnt) && !core.allowed('hear', e.id, p.id))) core.send(e.id, 'talk', { from: p.id, name: p.name, text });
+  });
+  const ride = (run: (p: PlayerEnt, e: Ent) => string | undefined) => (p: Entity, entity: number) => {
+    const e = world.entities.get(entity);
+    const veto = e ? run(p as PlayerEnt, e) : 'error.gone';
+    if (veto) core.toast(p.id, 'warning', veto);
+  };
+  const mount = ride((p, e) => core.riding.mount(p, e));
+  intent('ride.mount', (p, d) => mount(p, d.entity));
+  intent('ride.dismount', (p) => core.riding.dismount(p as PlayerEnt), { dead: true });
+  intent('ride.hitch', (p, d) => ride((who, carrier) => {
+    const cart = d.cart === undefined ? undefined : world.entities.get(d.cart);
+    return d.cart !== undefined && !cart ? 'error.gone' : core.riding.hitch(who, carrier, cart);
+  })(p, d.carrier));
+  // Stairs and doors of the generator, and those players build: one rule each, whoever draws them.
+  intent('climb', async (p, d) => {
+    const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
+    const def = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0) ?? content.structures.byId(world.structureAt(d.x, d.y, at.level)?.def ?? 0);
+    const way = def?.leads && (def.leads === 'down' ? -1 : 1);
+    if (!way || !reaches(p.pos, at, CLIMB_REACH)) return core.toast(p.id, 'warning', 'error.tooFar');
+    if (p.comps.ride && !def.ramp) return core.toast(p.id, 'warning', 'error.notRiding');
+    if (!(await core.players.changeLevel(p as PlayerEnt, at.level + way))) core.toast(p.id, 'warning', 'error.wayBlocked');
+  });
+  intent('door.toggle', (p, d) => {
+    const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
+    const door = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
+    if (!door?.toggles || !reaches(p.pos, at, REACH)) return;
+    const other = content.objects.need(door.toggles);
+    // Nobody is shut inside a door.
+    if (other.solid && world.near(at, 1).some((e) => e.kind !== 'item' && Math.abs(e.pos.x - at.x) < 0.8 && Math.abs(e.pos.y - at.y) < 0.8)) return core.toast(p.id, 'warning', 'error.wayBlocked');
+    if (!world.setTile({ x: d.x, y: d.y, level: at.level, object: other.id })) core.toast(p.id, 'warning', 'error.acrossBorder');
   });
   intent('face', (p, d) => world.set(p as PlayerEnt, { dir: d.dir }));
   hooks.mail.set('items', ((to: { player: number }, { stacks, reason }: { stacks: never[]; reason: { key: string } }) => {
@@ -215,7 +258,7 @@ function registerCore(core: Core): void {
     if (name === 'give') {
       const left = inventory.api.give(p, { item: Number(args[0]), qty: Number(args[1] ?? 1) });
       if (left) throw new Error(`${left} did not fit`);
-    } else await core.players.teleport(p, { x: Number(args[0]), y: Number(args[1]) });
+    } else await core.players.teleport(p, { x: Number(args[0]), y: Number(args[1]), level: Number(args[2] ?? 0) });
   });
   for (const name of ['give', 'tp']) {
     hooks.commands.set(name, {

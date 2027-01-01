@@ -1,8 +1,9 @@
 import type { RadioDef } from './content.ts';
-import type { Vec } from './coords.ts';
+import type { Pos, Vec } from './coords.ts';
 import type { DamageKind, Goods, I18nText, ItemStack, Weather } from './protocol/common.ts';
 import type { PowerLoad } from './rules/power.ts';
 import type { RaidSlot } from './rules/protection.ts';
+import type { RoomComfort } from './rules/q-homes/index.ts';
 import type { ChapterState } from './story.ts';
 import type { Poi } from './world.ts';
 
@@ -23,11 +24,15 @@ export interface ServerEvents {
   'player.left': { player: number };
   'player.died': { player: number; killer?: number; cause: I18nText };
   'player.respawned': { player: number };
-  'mob.killed': { mob: string; boss: boolean; killer?: number; at: Vec };
+  'mob.killed': { mob: string; boss: boolean; killer?: number; at: Pos };
   'attack.made': { attacker: number; target: number };
   'item.gained': { player: number; item: string; qty: number; how: 'pickup' | 'gather' | 'craft' | 'loot' | 'shop' | 'trade' };
   'item.used': { player: number; item: string };
-  'object.gathered': { player: number; object: string; at: Vec };
+  'object.gathered': { player: number; object: string; at: Pos };
+  'tile.dug': { player?: number; ground: string; at: Pos };
+  'roof.collapsed': { at: Pos; radius: number; /** Who dug too far */ player?: number };
+  /** By a stair, a ladder, a shaft or a lift. */
+  'level.changed': { player: number; level: number };
   'recipe.crafted': { player: number; recipe: string; times: number };
   'structure.built': { entity: number; structure: string; by?: number };
   'structure.removed': { entity: number; structure: string; by?: number; destroyed: boolean };
@@ -50,6 +55,9 @@ export interface ServerEvents {
   /** A city joined the network: emitted in every process, by lot J. */
   'city.linked': { city: number; total: number };
   'chapter.opened': { chapter: string };
+  /** An animal now has a keeper, by taming or by birth. */
+  'animal.gained': { player: number; animal: string; entity: number; how: 'tamed' | 'born' };
+  'animal.lost': { player: number; animal: string; entity: number; how: 'died' | 'left' | 'stolen' | 'slaughtered' };
   'standing.changed': { player: number; faction: string; standing: number };
 }
 
@@ -69,6 +77,8 @@ export interface Effects {
   xp: { skill: string; amount: number };
   /** What the radio service tells the process of a player, who then emits `radio.received` or `radio.delivered`. */
   'radio.fact': { received: Omit<ServerEvents['radio.received'], 'player'> } | { delivered: { hops: number } };
+  /** Fire, gunshot, predator: what scares an animal, and from where. */
+  fright: { from: Vec; strength: number };
   'attack.result': { target: number; amount: number; kind: DamageKind; critical: boolean; lethal: boolean; refused?: I18nText };
 }
 
@@ -79,7 +89,7 @@ export type RadioNodeSpec = {
   entity?: number;
   owner?: number;
   clan?: number;
-  pos: Vec;
+  pos: Pos;
   /** Antenna above the ground, in metres, and its gain in dBi. */
   height: number;
   gain: number;
@@ -95,6 +105,9 @@ export type RadioNodeSpec = {
 export interface RadioMethods {
   'node.set': [RadioNodeSpec, void];
   'node.remove': [{ id: number }, void];
+  /** A cable between two nodes: a link of the graph that ignores distance, relief and rock. */
+  'cable.set': [{ id: number; a: number; b: number }, void];
+  'cable.remove': [{ id: number }, void];
   /** New load or battery of the installation that feeds the node. */
   'node.power': [{ id: number; power: RadioNodeSpec['power'] }, void];
   /** For fast travel: is there a radio path now between any node of these two lists of structures? */
@@ -174,6 +187,8 @@ export interface Mail {
   items: { stacks: ItemStack[]; reason: I18nText };
   /** To the `clans` service: into the treasury of a clan. */
   treasury: { clan: number; stacks: ItemStack[]; how: 'deposit' | 'tax'; player?: number };
+  /** To the zone of a loft: a pigeon that got there. Written by lot R with the departure, read only at `dueAt`. */
+  letter: { letter: number; loft: number; dueAt: number };
   /** To the `economy` service: into the escrow of a contract. */
   escrow: { contract: number; player: number; part: 'pay' | 'deposit'; stacks: ItemStack[] };
 }
@@ -190,8 +205,14 @@ export interface Questions {
   standing: [{ player: number; faction: string }, number];
   /** Lot G. Who the ground belongs to. */
   claim: [Vec, { entity: number; owner: number; clan?: number } | undefined];
-  /** Lot B. */
-  biome: [Vec, string];
+  /** Lot B. Each level has its own. */
+  biome: [Pos, string];
+  /** Lot Q. Comfort, shelter and warmth of the room around a place; undefined outside. */
+  room: [Pos, RoomComfort | undefined];
+  /** Lot R. May he ride, lead or harvest this animal? */
+  animal: [{ player: number; entity: number }, { keeper?: number; trust: number }];
+  /** Lot P. Percent; the surface always has air. */
+  air: [Pos, { oxygen: number; gas: number; water: number }];
 }
 
 /** Messages between the instances of one module in different processes (`ctx.bus`). Lots add theirs by merging. */

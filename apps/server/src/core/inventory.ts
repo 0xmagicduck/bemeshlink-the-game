@@ -1,5 +1,5 @@
 import { content, stackSize } from '@bml/content';
-import { type ClientMessages, GEAR_SLOTS, type ItemStack, type Vec, addStack, countItem, distance, moveStack, removeItem, takeSlot, wrapX, clampY, zoneIdAt } from '@bml/shared';
+import { type ClientMessages, GEAR_SLOTS, type ItemStack, type Pos, addStack, countItem, moveStack, reaches, removeItem, takeSlot, wrapX, clampY, zoneIdAt } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext, Veto } from './api.ts';
 import type { Core } from './core.ts';
 import { type Box, Ent, type PlayerEnt } from './world.ts';
@@ -30,15 +30,17 @@ export class Inventory {
   #box(c: Container): Box {
     const owner = this.#core.world.entities.get(c.owner);
     const box = owner?.containers.find((b) => b.id === c.id);
-    if (!owner || owner.ghost || !box || (owner as PlayerEnt).frozen) throw new Error('container not available');
+    if (!owner || owner.ghost || !box || owner.frozen) throw new Error('container not available');
     return box;
   }
+  /** At hand, and not behind a wall. */
+  #reaches = (p: PlayerEnt, e: Ent): boolean => reaches(p.pos, e.pos, REACH) && this.#core.world.canPerceive(p, e);
   /** One that the player may handle now: his own, or one that he has opened. */
   #reachable(p: PlayerEnt, id: number): Box | undefined {
     const own = p.containers.find((c) => c.id === id);
     if (own) return own;
     const entity = this.#core.world.entities.get(p.open.get(id) ?? -1);
-    if (!entity || entity.ghost || distance(p.pos, entity.pos) > REACH) return undefined;
+    if (!entity || entity.ghost || !this.#reaches(p, entity)) return undefined;
     return entity.containers.find((c) => c.id === id);
   }
   container = (id: number): Box | undefined => {
@@ -137,14 +139,14 @@ export class Inventory {
     return c;
   }
 
-  drop(pos: Vec, stacks: ItemStack[]): void {
+  drop(pos: Pos, stacks: ItemStack[]): void {
     const { world, rng, clock } = this.#core;
     for (const stack of stacks) {
       if (stack.qty <= 0) continue;
       let at = pos;
       for (let i = 0; i < 8; i++) {
-        const near = { x: wrapX(pos.x + rng.next() * 1.6 - 0.8), y: clampY(pos.y + rng.next() * 1.6 - 0.8) };
-        if (world.zones.has(zoneIdAt(near.x, near.y)) && !world.blocked(Math.floor(near.x), Math.floor(near.y))) {
+        const near = { x: wrapX(pos.x + rng.next() * 1.6 - 0.8), y: clampY(pos.y + rng.next() * 1.6 - 0.8), level: pos.level };
+        if (world.zones.has(zoneIdAt(near.x, near.y)) && !world.blocked(Math.floor(near.x), Math.floor(near.y), pos.level) && world.roomOf(near) === world.roomOf(pos)) {
           at = near;
           break;
         }
@@ -163,7 +165,7 @@ export class Inventory {
   open(p: PlayerEnt, entity: Ent): Veto {
     if (entity.ghost) return 'error.acrossBorder';
     if (!entity.containers.length || entity.kind === 'player') return 'error.nothingInside';
-    if (distance(p.pos, entity.pos) > REACH) return 'error.tooFar';
+    if (!this.#reaches(p, entity)) return 'error.tooFar';
     const veto = this.#core.allowed('container.open', p, entity);
     if (veto) return veto;
     for (const c of entity.containers) {
@@ -188,7 +190,7 @@ export class Inventory {
     for (const p of world.players.values()) {
       for (const [id, entityId] of p.open) {
         const e = world.entities.get(entityId);
-        if (!e || e.ghost || distance(p.pos, e.pos) > REACH) this.close(p, id);
+        if (!e || e.ghost || !this.#reaches(p, e)) this.close(p, id);
       }
     }
     for (const [c, slots] of this.#changed) {
@@ -218,7 +220,7 @@ export class Inventory {
     const e = world.entities.get(id);
     if (!e || e.kind !== 'item') return;
     if (e.ghost) return this.#core.toast(p.id, 'warning', 'error.acrossBorder');
-    if (distance(p.pos, e.pos) > REACH) return this.#core.toast(p.id, 'warning', 'error.tooFar');
+    if (!this.#reaches(p, e)) return this.#core.toast(p.id, 'warning', 'error.tooFar');
     const veto = this.#core.allowed('item.pickup', p, e);
     if (veto) return this.#core.toast(p.id, 'warning', veto);
     const own = e.data.core as { stack: ItemStack; until: number };

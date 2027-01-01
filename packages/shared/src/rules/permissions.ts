@@ -24,6 +24,9 @@ export const ALL_CLAN_PERMISSIONS = Object.values(CLAN_PERMISSION).reduce((a, b)
 
 export const can = (permissions: number, what: ClanPermission): boolean => (permissions & CLAN_PERMISSION[what]) !== 0;
 
+/** What a person or a group may do in a home. Stored in the database: append only. */
+export const HOME_RIGHT = { enter: 1, use: 2, store: 4, decorate: 8 } as const;
+
 export type Member = { permissions: number; rank: number };
 /** Nobody acts on an equal, and nobody grants a permission he does not have. Rank 0 is the leader. */
 export const canManage = (actor: Member, target: Member, what: ClanPermission): boolean => can(actor.permissions, what) && actor.rank < target.rank;

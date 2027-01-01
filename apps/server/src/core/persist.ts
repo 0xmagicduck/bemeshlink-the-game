@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { Persist } from './api.ts';
 import { transaction } from './db.ts';
 import type { Log } from './log.ts';
-import { type Box, PlayerEnt, type World } from './world.ts';
+import { type Box, type Ent, PlayerEnt, type World } from './world.ts';
 
 /** The database says that another process has taken over something we are writing. */
 export class Fenced extends Error {
@@ -12,14 +12,14 @@ export class Fenced extends Error {
 }
 
 type MailRow = { id: number; target: string; type: string; payload: unknown };
-type PlayerRow = { id: number; x: number; y: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
+type PlayerRow = { id: number; x: number; y: number; level: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
 type Copy = {
   state: 'pending' | 'written' | 'dropped';
   now: number;
   zones: { id: number; epoch: number; data: object | null }[];
   services: { name: string; epoch: number }[];
   players: PlayerRow[];
-  entities: { id: number; zone_id: number; kind: string; def: number; x: number; y: number; comps: object; data: object }[];
+  entities: { id: number; zone_id: number; kind: string; def: number; x: number; y: number; level: number; comps: object; data: object }[];
   removedEntities: number[];
   containers: { id: number; owner_kind: string; owner_id: string; kind: string; slots: unknown }[];
   removedContainers: number[];
@@ -30,7 +30,7 @@ type Copy = {
   modules: { hook: Persist<any>; copy: unknown }[];
 };
 /** What must leave memory in the same instant as the copy is taken. */
-export type Departure = { player: PlayerEnt; owner: string | null };
+export type Departure = { entity: Ent; owner: string | null };
 
 export const targetKey = (to: MailTarget): string => ('player' in to ? `player:${to.player}` : 'zone' in to ? `zone:${to.zone}` : `service:${to.service}`);
 /** `act` is an animation: replaying it after a restart would be wrong. */
@@ -71,8 +71,8 @@ export class Persistence {
 
   #copy(leaving: Departure[]): Copy {
     const w = this.#world;
-    const owners = new Map(leaving.map((l) => [l.player, l.owner]));
-    for (const { player } of leaving) w.dirtyEntities.add(player);
+    const owners = new Map(leaving.map((l) => [l.entity, l.owner]));
+    for (const { entity } of leaving) w.dirtyEntities.add(entity);
     const copy: Copy = {
       state: 'pending',
       now: this.#now(),
@@ -87,13 +87,15 @@ export class Persistence {
       removedEntities: [...w.removedEntities],
       containers: [...w.dirtyContainers].map((c) => containerRow(w, c)),
       removedContainers: [...w.removedContainers],
-      tiles: [...w.dirtyTiles.values()].map((t: TileChange) => ({ tile: tileKey(t.x, t.y), zone_id: zoneIdAt(t.x, t.y), ground: t.ground ?? null, object: t.object ?? null })),
+      tiles: [...w.dirtyTiles.values()].map((t: TileChange) => ({ tile: tileKey(t.x, t.y, t.level), zone_id: zoneIdAt(t.x, t.y), ground: t.ground ?? null, object: t.object ?? null })),
       mailOut: this.mailOut,
       mailDone: this.mailDone,
       modules: [],
     };
     for (const e of w.dirtyEntities) {
-      const state = { id: e.id, x: e.pos.x, y: e.pos.y, comps: structuredClone(saved(e.comps)), data: structuredClone(e.data) };
+      // Already saved with its departure: this state belongs to the next owner.
+      if (e.frozen && !owners.has(e)) continue;
+      const state = { id: e.id, x: e.pos.x, y: e.pos.y, level: e.pos.level, comps: structuredClone(saved(e.comps)), data: structuredClone(e.data) };
       if (e instanceof PlayerEnt) {
         const gone = owners.has(e);
         copy.players.push({ ...state, epoch: e.epoch, next: gone ? e.epoch + 1 : e.epoch, owner: gone ? owners.get(e)! : 'same' });
@@ -129,7 +131,7 @@ export class Persistence {
     return run;
   }
   /**
-   * Saves everything dirty now. `leaving` players change epoch in the same transaction. `after` runs synchronously
+   * Saves everything dirty now. `leaving` entities go together, and players change epoch in the same transaction. `after` runs synchronously
    * right after the copy, before anything else can change the state: this is where departures leave memory.
    */
   flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
@@ -199,8 +201,8 @@ async function write(tx: PoolClient, c: Copy): Promise<void> {
   }
   if (c.players.length) {
     const r = await tx.query(
-      `UPDATE players p SET x = d.x, y = d.y, epoch = d.next, owner = CASE WHEN d.owner = 'same' THEN p.owner ELSE d.owner END, comps = d.comps, data = d.data, updated_at = now()
-       FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, x float8, y float8, epoch bigint, next bigint, owner text, comps jsonb, data jsonb)
+      `UPDATE players p SET x = d.x, y = d.y, level = d.level, epoch = d.next, owner = CASE WHEN d.owner = 'same' THEN p.owner ELSE d.owner END, comps = d.comps, data = d.data, updated_at = now()
+       FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, x float8, y float8, level int, epoch bigint, next bigint, owner text, comps jsonb, data jsonb)
        WHERE p.id = d.id AND p.epoch = d.epoch`,
       [JSON.stringify(c.players)],
     );
@@ -208,9 +210,9 @@ async function write(tx: PoolClient, c: Copy): Promise<void> {
   }
   if (c.entities.length) {
     await tx.query(
-      `INSERT INTO entities (id, zone_id, kind, def, x, y, comps, data)
-       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, zone_id bigint, kind text, def int, x float8, y float8, comps jsonb, data jsonb)
-       ON CONFLICT (id) DO UPDATE SET zone_id = excluded.zone_id, x = excluded.x, y = excluded.y, comps = excluded.comps, data = excluded.data`,
+      `INSERT INTO entities (id, zone_id, kind, def, x, y, level, comps, data)
+       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, zone_id bigint, kind text, def int, x float8, y float8, level int, comps jsonb, data jsonb)
+       ON CONFLICT (id) DO UPDATE SET zone_id = excluded.zone_id, x = excluded.x, y = excluded.y, level = excluded.level, comps = excluded.comps, data = excluded.data`,
       [JSON.stringify(c.entities)],
     );
   }

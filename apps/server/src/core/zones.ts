@@ -1,8 +1,8 @@
-import { chunkOrigin, hash, snapshot, Reader, type TileChange, tileOf, zoneIdAt, zoneOf, type PartialComponents, type EntityKind, type ItemStack } from '@bml/shared';
+import { chunkOf, chunkOrigin, hash, snapshot, Reader, type Poi, type TileChange, tileOf, zoneIdAt, zoneOf, type PartialComponents, type EntityKind, type ItemStack } from '@bml/shared';
 import type { Zone } from './api.ts';
 import type { Core } from './core.ts';
 import { writeSnapshot } from './interest.ts';
-import { Ent, type OwnedZone, applyChange, chunksAround, zoneOfChunk } from './world.ts';
+import { Ent, type OwnedZone, chunksAround, zoneOfChunk } from './world.ts';
 
 /** Chunks sent and simulated around a player: two on each side, one more than what a screen shows. */
 export const VIEW_CHUNKS = 2;
@@ -108,36 +108,61 @@ export class Zones {
         [id, config.id],
       );
       const [terrain, entities, containers, tiles] = await Promise.all([
-        this.#core.terrain(id),
-        db.query<{ id: number; kind: EntityKind; def: number; x: number; y: number; comps: PartialComponents; data: Record<string, object> }>('SELECT id, kind, def, x, y, comps, data FROM entities WHERE zone_id = $1', [id]),
+        this.#core.terrain(id, 0),
+        db.query<{ id: number; kind: EntityKind; def: number; x: number; y: number; level: number; comps: PartialComponents; data: Record<string, object> }>('SELECT id, kind, def, x, y, level, comps, data FROM entities WHERE zone_id = $1', [id]),
         db.query<{ id: number; owner_id: string; kind: 'chest'; slots: (ItemStack | null)[] }>("SELECT c.id, c.owner_id, c.kind, c.slots FROM containers c JOIN entities e ON c.owner_id = e.id::text WHERE c.owner_kind = 'entity' AND e.zone_id = $1", [id]),
         db.query<{ tile: number; ground: number | null; object: number | null }>('SELECT tile, ground, object FROM tile_changes WHERE zone_id = $1', [id]),
       ]);
       const { epoch, last, data } = rows[0]!;
-      const zone: OwnedZone = { id, epoch, terrain, pois: terrain.pois, data, dataDirty: false, changes: new Map(), wantedAt: performance.now() };
+      const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), wantedAt: performance.now() };
       for (const { tile, ground, object } of tiles.rows) {
         const change: TileChange = { ...tileOf(tile), ...(ground !== null && { ground }), ...(object !== null && { object }) };
         zone.changes.set(tile, change);
-        applyChange(terrain, change);
       }
+      world.addLevel(zone, 0, terrain);
       this.#dropForeign(id);
       world.zones.set(id, zone);
       const byId = new Map<string, Ent>();
       for (const row of entities.rows) {
-        const e = new Ent(row.id, row.kind, row.def, { x: row.x, y: row.y }, row.comps);
+        const e = new Ent(row.id, row.kind, row.def, { x: row.x, y: row.y, level: row.level }, row.comps);
+        // Nobody is in the saddle any more: players come back on foot, beside it.
+        if (e.comps.carrier) e.comps.carrier = { ...e.comps.carrier, riders: [] };
         e.persistent = true;
         e.data = row.data;
         byId.set(String(row.id), e);
         world.add(e);
       }
       for (const c of containers.rows) byId.get(c.owner_id)?.containers.push({ id: c.id, kind: c.kind, owner: Number(c.owner_id), slots: c.slots.map((s) => s ?? undefined) });
-      for (const hook of this.#core.hooks.zoneLoad) this.#core.guarded('zone load', () => hook(zone, last === null ? 0 : Math.max(clock.now() - last, 0), terrain));
+      for (const hook of this.#core.hooks.zoneLoad) this.#core.guarded('zone load', () => hook(zone, last === null ? 0 : Math.max(clock.now() - last, 0)));
+      for (const hook of this.#core.hooks.level) this.#core.guarded('level load', () => hook(zone, 0, terrain));
       log('info', 'zone loaded', { epoch, entities: entities.rows.length });
     } catch (e) {
       this.#held.delete(id);
       await bus.release(`zone:${id}`).catch(() => undefined);
       throw e;
     }
+  }
+
+  #levels = new Map<string, Promise<void>>();
+  /** Generates a level of a zone we simulate, unless it is there. It leaves with its zone. */
+  level(id: number, level: number): Promise<void> {
+    const { world, hooks } = this.#core;
+    const zone = world.zones.get(id);
+    if (!zone || zone.levels.has(level)) return Promise.resolve();
+    const key = `${id}:${level}`;
+    const running = this.#levels.get(key);
+    if (running) return running;
+    const load = this.#core
+      .terrain(id, level)
+      .then((terrain) => {
+        if (world.zones.get(id) !== zone) return;
+        world.addLevel(zone, level, terrain);
+        (zone.pois as Poi[]).push(...terrain.pois);
+        for (const hook of hooks.level) this.#core.guarded('level load', () => hook(zone, level, terrain));
+      })
+      .finally(() => this.#levels.delete(key));
+    this.#levels.set(key, load);
+    return load;
   }
 
   /** Saves and forgets idle zones, then gives their lease back. Nobody is inside. */
@@ -173,7 +198,9 @@ export class Zones {
     const foreign = new Map<number, number[]>();
     const keep = (chunk: number): void => {
       const zone = world.zones.get(zoneOfChunk(chunk));
-      if (zone) zone.wantedAt = now;
+      if (!zone) return;
+      zone.wantedAt = now;
+      this.#core.detached('level', this.level(zone.id, chunkOf(chunk).level));
     };
     for (const c of chunks) {
       const zone = zoneOfChunk(c);
@@ -190,7 +217,7 @@ export class Zones {
     const holders = await bus.holders(ids.map((z) => `zone:${z}`));
     ids.forEach((zone, i) => {
       const holder = holders[i];
-      if (holder && holder !== config.id && bus.peers.includes(holder)) this.#follow(zone, holder);
+      if (holder && holder !== config.id && bus.peers.includes(holder)) this.#follow(zone, holder, new Set(foreign.get(zone)!.map((c) => chunkOf(c).level)));
       else if (!holder) {
         const target = this.assigned(zone);
         if (target === config.id) this.ensure(zone).catch((e: Error) => this.#core.log('error', 'zone load failed', { error: e.message }));
@@ -200,10 +227,9 @@ export class Zones {
     for (const zone of world.foreign.keys()) if (!foreign.has(zone)) this.#dropForeign(zone);
 
     const perPeer = new Map<string, number[]>([...this.#subscriptions.keys()].map((p) => [p, []]));
-    for (const [zone, { proc, terrain }] of world.foreign) {
-      if (!terrain) continue;
+    for (const [zone, { proc, levels }] of world.foreign) {
       const list = perPeer.get(proc) ?? [];
-      list.push(...(foreign.get(zone) ?? []));
+      list.push(...(foreign.get(zone) ?? []).filter((c) => levels.has(chunkOf(c).level)));
       perPeer.set(proc, list);
     }
     for (const [peer, list] of perPeer) {
@@ -222,18 +248,26 @@ export class Zones {
     if (idle.length) await this.#unload(idle);
   }
 
-  #follow(zone: number, proc: string): void {
+  #follow(zone: number, proc: string, levels: Set<number>): void {
     const { world } = this.#core;
-    const known = world.foreign.get(zone);
-    if (known?.proc === proc) return;
-    // A new owner: everything the former one told us may be out of date.
-    if (known) this.#dropForeign(zone);
-    const entry = { proc, terrain: undefined, changes: new Map() };
-    world.foreign.set(zone, entry);
-    this.#core.terrain(zone).then(
-      (terrain) => Object.assign(entry, { terrain }),
-      () => world.foreign.get(zone) === entry && world.foreign.delete(zone),
-    );
+    let entry = world.foreign.get(zone);
+    if (entry?.proc !== proc) {
+      // A new owner: everything the former one told us may be out of date.
+      if (entry) this.#dropForeign(zone);
+      entry = { proc, levels: new Map(), changes: new Map() };
+      world.foreign.set(zone, entry);
+    }
+    const current = entry;
+    for (const level of levels) {
+      const key = `${proc}:${zone}:${level}`;
+      if (current.levels.has(level) || this.#levels.has(key)) continue;
+      const load = this.#core
+        .terrain(zone, level)
+        .then((terrain) => void (world.foreign.get(zone) === current && world.addLevel(current, level, terrain)))
+        .finally(() => this.#levels.delete(key));
+      this.#levels.set(key, load);
+      this.#core.detached('neighbour level', load);
+    }
   }
   #dropForeign(zone: number): void {
     const { world } = this.#core;

@@ -1,5 +1,5 @@
 import {
-  type ClientMessageName, type Effects, type Mail, type MailTarget, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
+  type ClientMessageName, type Effects, type Mail, type MailTarget, type Pos, type Questions, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
   rng, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
 import type { Pool } from 'pg';
@@ -15,12 +15,13 @@ import { type Log, makeLog } from './log.ts';
 import { Mailbox } from './mailbox.ts';
 import { Persistence } from './persist.ts';
 import { type Presence, Players } from './players.ts';
+import { Riding } from './riding.ts';
 import { Services } from './services.ts';
 import { Ent, World } from './world.ts';
 import { Zones } from './zones.ts';
 
 /** Kinds saved with their zone unless the caller says otherwise. */
-const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle']);
+const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle', 'animal']);
 
 type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
 /** What the modules registered. */
@@ -29,7 +30,8 @@ class Hooks {
   sessions = new Map<ClientMessageName, AnyHandler<[Session, never]>>();
   commands = new Map<string, { test: boolean; handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void> }>();
   systems: { order: number; run: (now: number, dt: number) => void; name: string }[] = [];
-  zoneLoad: ((zone: Zone, elapsed: number, terrain: ZoneTerrain) => void)[] = [];
+  zoneLoad: ((zone: Zone, elapsed: number) => void)[] = [];
+  level: ((zone: Zone, level: number, terrain: ZoneTerrain) => void)[] = [];
   zoneUnload: ((zone: Zone) => void)[] = [];
   effects = new Map<keyof Effects, AnyHandler<[Entity, never]>[]>();
   answers = new Map<keyof Questions, (about: never) => unknown>();
@@ -55,12 +57,13 @@ export class Core {
   readonly persistence: Persistence;
   readonly zones: Zones;
   readonly players: Players;
+  readonly riding: Riding;
   readonly services: Services;
   readonly mailbox: Mailbox;
   readonly inventory: Inventory;
   readonly gateway: Gateway;
   readonly http: Http;
-  terrainSource: (zone: number) => Promise<ZoneTerrain> | ZoneTerrain = () => {
+  terrainSource: (zone: number, level: number) => Promise<ZoneTerrain> | ZoneTerrain = () => {
     throw new Error('no terrain generator: ctx.terrain.provide was never called');
   };
   stopping = false;
@@ -87,6 +90,7 @@ export class Core {
     this.persistence.services = this.services.running;
     this.zones = new Zones(this);
     this.players = new Players(this);
+    this.riding = new Riding(this);
     this.mailbox = new Mailbox(this);
     this.inventory = new Inventory(this);
     this.gateway = new Gateway(this);
@@ -128,11 +132,12 @@ export class Core {
     this.gateway.stop();
     this.zones.stop();
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
-    const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((player) => ({ player, owner: null }));
+    const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((entity) => ({ entity, owner: null }));
+    for (const { entity } of leaving) this.riding.dismount(entity);
     await Promise.race([this.persistence.commit(leaving), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
       this.log('error', 'last flush failed', { error: e.message }),
     );
-    for (const { player } of leaving) this.bus.broadcast('player.presence', { player: player.id } satisfies Presence);
+    for (const { entity } of leaving) this.bus.broadcast('player.presence', { player: entity.id } satisfies Presence);
     await this.services.stop(true);
     await this.zones.releaseAll();
     await this.bus.stop();
@@ -211,8 +216,8 @@ export class Core {
 
   // ---- Services to the modules --------------------------------------------------------------------------------------
   /** A private, writable copy: the generator may keep its own. */
-  async terrain(zone: number): Promise<ZoneTerrain> {
-    const t = await this.terrainSource(zone);
+  async terrain(zone: number, level: number): Promise<ZoneTerrain> {
+    const t = await this.terrainSource(zone, level);
     return { ground: t.ground.slice(), objects: t.objects.slice(), biomes: t.biomes, pois: t.pois };
   }
   zoneAt = (pos: Vec): number => zoneIdAt(pos.x, pos.y);
@@ -242,7 +247,9 @@ export class Core {
     }
     return undefined;
   }
-  weatherNow(pos: Vec, now = this.clock.now()): Weather {
+  weatherNow(pos: Pos, now = this.clock.now()): Weather {
+    // The same temperature all year round, and no sky.
+    if (pos.level < 0) return { kind: 'clear', intensity: 0, wind: 0, windDir: 0, celsius: 11 };
     if (this.#forcedWeather) return this.#forcedWeather;
     return this.hooks.weather.reduce((w, change) => change(w, pos, now), weatherAt(now, pos.x, pos.y));
   }

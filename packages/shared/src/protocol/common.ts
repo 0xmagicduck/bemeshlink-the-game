@@ -70,7 +70,7 @@ export const WEATHERS = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'] as c
 export const weather = struct({ kind: oneOf(WEATHERS), /** 0..255 */ intensity: u8, /** m/s */ wind: u8, /** Quarter turns / 64 */ windDir: u8, celsius: i8 });
 export type Weather = Infer<typeof weather>;
 
-export const DAMAGE_KINDS = ['blunt', 'blade', 'pierce', 'fire', 'explosion', 'shock', 'poison', 'cold', 'heat', 'hunger', 'thirst', 'bleed', 'fall'] as const;
+export const DAMAGE_KINDS = ['blunt', 'blade', 'pierce', 'fire', 'explosion', 'shock', 'poison', 'cold', 'heat', 'hunger', 'thirst', 'bleed', 'fall', 'crush', 'suffocation'] as const;
 export type DamageKind = (typeof DAMAGE_KINDS)[number];
 
 /** Position of a zoom 14 cell: the only precision at which something far away may be shown. */
@@ -98,7 +98,7 @@ export const radioTarget = union({
 /** Result of one step of a transmission, in order. */
 export const HOP_RESULTS = ['sent', 'relayed', 'delivered', 'failed'] as const;
 /** Why a step failed. `nobody` is all a broadcast may say: a better reason would tell that someone is there. */
-export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute'] as const;
+export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'rock', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute'] as const;
 export type HopFailure = (typeof HOP_FAILURES)[number];
 
 /** What is left of a voice: the words that went through, and how many are missing. The lost ones never leave the server. */
@@ -113,10 +113,31 @@ export const contactCard = struct({ id, callsign: name, at: time, distance: oneO
 /** Where an offer or a contract takes place: a town or the territory of a clan, never a position. */
 export const place = union({ city: { city: id, name: str(48) }, territory: { clan: id, name } });
 
+/** A cable carries what rock stops: it joins two nodes whatever lies between them. */
+export const LINK_KINDS = ['air', 'cable'] as const;
+
+/** Signs of a roof about to give way, in the order they come. */
+export const ROOF_SIGNS = ['dust', 'creak', 'cracks'] as const;
+export const DRILL_STATES = ['running', 'off', 'noPower', 'full', 'worn', 'exhausted'] as const;
+
 export const clanBadge = struct({ id, tag: str(5), color: u32 });
 
 export const STALL_ACCESS = ['everyone', 'allies', 'clan'] as const;
 export const structureAccess = oneOf(['owner', 'clan', 'allies', 'everyone']);
+
+/** Dye of a piece of furniture or a wall: a colour of the palette of lot F, and a pattern. */
+export const paint = struct({ tint: u8, pattern: u8 });
+/** What a frame, a shelf or a stand shows. A contact card is copied by its owner: it holds no position. */
+export const display = union({ text: { v: str(140) }, card: { card: contactCard }, trophy: { boss: def }, sheet: { cell: zoneCell }, fragment: { fragment: def } });
+/** Who receives a right on a home. */
+export const grantee = union({ player: { id }, clan: { id }, allies: {}, everyone: {} });
+
+/** What an animal wears, drawn on it. */
+export const ANIMAL_GEAR = ['saddle', 'harness', 'bags'] as const;
+/** Trust 0..100: what an animal needs, as its keeper reads it. */
+export const animalNeeds = struct({ food: u8, water: u8, warmth: u8, health: u8 });
+/** How a letter ended. `lost` is all anyone learns of a bird that did not arrive. */
+export const LETTER_OUTCOMES = ['flying', 'arrived', 'lost'] as const;
 
 export const buff = struct({ key: str(32), until: time, level: u8 });
 

@@ -23,6 +23,8 @@ test('numbers keep their value at the bounds and are refused outside', () => {
 
 test('a position keeps 1/256 tile over the whole world', () => {
   expect(roundTrip(p.position, { x: 2 ** 23 - 1 / 256, y: 12_345.5 })).toEqual({ x: 2 ** 23 - 1 / 256, y: 12_345.5 });
+  for (const level of [-15, 0, 7]) expect(roundTrip(p.spot, { x: 1, y: 2, level })).toEqual({ x: 1, y: 2, level });
+  for (const level of [-16, 8, 0.5]) expect(() => p.spot.write(new p.Writer(), { x: 1, y: 2, level })).toThrow(p.ProtocolError);
   expect(() => p.position.read(new p.Reader(new Uint8Array(8).fill(255)))).toThrow(p.ProtocolError);
 });
 
@@ -65,7 +67,7 @@ test('fuzz: random and corrupted frames only ever throw a ProtocolError', () => 
   const samples = [
     p.clientProtocol.encode('radio.send', { node: 9, ref: 1, to: { t: 'channel', channel: 4 }, text: 'salut' }),
     p.clientProtocol.encode('inv.move', { from: { container: 1, slot: 2 }, to: { container: 3, slot: 4 }, qty: 5 }),
-    p.serverProtocol.encode('snapshot', { tick: 1, reset: true, self: { seq: 1, pos: { x: 1, y: 1 }, speed: 4 }, enter: [{ id: 1, kind: 'player', def: 0, comps: { pos: { x: 1, y: 2 }, name: 'x', gear: [{ item: 1, tint: 0 }] } }], change: [], leave: [4] }),
+    p.serverProtocol.encode('snapshot', { tick: 1, reset: true, self: { seq: 1, pos: { x: 1, y: 1, level: 0 }, speed: 4 }, enter: [{ id: 1, kind: 'player', def: 0, comps: { pos: { x: 1, y: 2, level: -4 }, name: 'x', gear: [{ item: 1, tint: 0 }] } }], change: [], leave: [4] }),
   ];
   let refused = 0;
   for (let i = 0; i < 40_000; i++) {

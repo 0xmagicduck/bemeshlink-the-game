@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import type { RadioDef, Vec } from '@bml/shared';
+import type { RadioDef, Pos } from '@bml/shared';
 import { hearVoice, linkBudget } from '@bml/shared/rules/d-radio/index';
 import type { Player, ServerModule } from '../../core/api.ts';
 
@@ -10,7 +10,7 @@ declare module '@bml/shared/registry' {
     transmit: [Receiver & { ref: number; callsign: string; text: string; txPower: number }, void];
   }
 }
-type Receiver = { player: number; pos: Vec; freq: number; sensitivity: number; gain: number };
+type Receiver = { player: number; pos: Pos; freq: number; sensitivity: number; gain: number };
 
 const CALLING_FREQ = 145_000;
 /** The public channel everybody has. */
@@ -105,6 +105,8 @@ export const module: ServerModule = {
         'channel.set': notBuilt,
         'channel.remove': notBuilt,
         'notice.send': notBuilt,
+        'cable.set': notBuilt,
+        'cable.remove': notBuilt,
         forget: ({ player }) => void receivers.delete(player),
         listen: (r) => void receivers.set(r.player, { ...r, at: performance.now() }),
         transmit(tx) {

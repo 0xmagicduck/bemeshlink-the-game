@@ -3,6 +3,6 @@ import { proceduralTerrain } from './procedural.ts';
 
 export const module: ServerModule = {
   setup(ctx) {
-    ctx.terrain.provide((zone) => proceduralTerrain(zone, ctx.config.seed));
+    ctx.terrain.provide((zone, level) => proceduralTerrain(zone, ctx.config.seed, level));
   },
 };

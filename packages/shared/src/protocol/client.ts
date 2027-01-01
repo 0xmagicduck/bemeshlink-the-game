@@ -36,6 +36,10 @@ export const CLIENT_MESSAGES = {
   move: struct({ seq: varint, dx: i8, dy: i8, run: bool }),
   /** Facing without moving, to aim. */
   face: struct({ dir: u8 }),
+  /** Takes the stair, ladder or shaft on a tile within reach. Tiles in intents are always on the level of the player. */
+  climb: struct(tile),
+  /** Opens or closes a door that belongs to the map. Those players built: `build.toggle`. */
+  'door.toggle': struct(tile),
   sneak: struct({ on: bool }),
   'look.set': struct({ look: c.look }),
 
@@ -60,6 +64,37 @@ export const CLIENT_MESSAGES = {
   // Gathering repeats until it is stopped, the object is exhausted or the player moves.
   'gather.start': struct(tile),
   'gather.stop': none,
+
+  // Homes. Furniture is made of structures: `build.place` and `build.remove`, which gives the piece back.
+  /** In editing mode, each change can be undone until it is left. */
+  'home.edit': struct({ on: bool }),
+  /** Moves a piece with what it holds, in one step. */
+  'home.move': struct({ entity: c.id, ...tile, rot: c.rotation }),
+  'home.undo': none,
+  /** Dye or paint, taken from the bag. */
+  'home.paint': struct({ entity: c.id, paint: c.paint }),
+  /** Floor or wall covering, taken from the bag. */
+  'home.cover': struct({ item: c.def, tiles: array(struct(tile), 64) }),
+  /** What a frame shows. The text goes through the filters of moderation. */
+  'home.display': struct({ entity: c.id, display: optional(c.display) }),
+  'home.plan.save': struct({ name: c.name, ...tile, w: u8, h: u8 }),
+  /** Places what the bag allows; nothing when a tile is refused. */
+  'home.plan.apply': struct({ plan: c.id, ...tile, rot: c.rotation }),
+  'home.plan.delete': struct({ plan: c.id }),
+  /** `rights`: bits of HOME_RIGHT, 0 takes them back. */
+  'home.rights': struct({ claim: c.id, who: c.grantee, rights: u8 }),
+  'home.note': struct({ entity: c.id, text: str(140) }),
+  'home.notes': struct({ entity: c.id }),
+
+  // Mines. Props, ladders, rails, lifts, pumps and drills are structures: `build.place`, then `build.toggle`.
+  /** Repeated like gathering. `down` and `up` open a shaft. */
+  'dig.start': struct({ ...tile, way: oneOf(['side', 'down', 'up']) }),
+  'dig.stop': none,
+  /** With the tool in hand: hammer, sampler, detector. */
+  prospect: none,
+  'cart.push': struct({ entity: c.id, dir: u8 }),
+  'rail.switch': struct({ entity: c.id, dir: u8 }),
+  'lift.go': struct({ entity: c.id, level: i8 }),
 
   // Crafting. Without a station: by hand.
   'craft.queue': struct({ recipe: c.def, times: u8, station: optional(c.id) }),
@@ -87,8 +122,28 @@ export const CLIENT_MESSAGES = {
   'home.set': struct({ entity: c.id }),
   rest: struct({ on: bool, entity: optional(c.id) }),
 
-  'vehicle.mount': struct({ entity: c.id }),
-  'vehicle.dismount': none,
+  /** One mechanism for vehicles and mounts. The first seat free is taken; `move` then drives, from seat 0. */
+  'ride.mount': struct({ entity: c.id }),
+  'ride.dismount': none,
+  /** Hitches a cart behind a carrier, or lets it go. */
+  'ride.hitch': struct({ carrier: c.id, cart: optional(c.id) }),
+
+  // Animals.
+  'animal.info': struct({ entity: c.id }),
+  /** With the item held. Feeding a wild one is how it is tamed. */
+  'animal.feed': struct({ entity: c.id }),
+  'animal.breed': struct({ a: c.id, b: c.id }),
+  'animal.harvest': struct({ entity: c.id }),
+  'animal.slaughter': struct({ entity: c.id }),
+  'animal.name': struct({ entity: c.id, name: c.name }),
+  'animal.lead': struct({ entity: c.id, on: bool }),
+  /** Saddle, harness or bags held are put on; `on: false` takes them back. Loaded bags are a container like another. */
+  'animal.gear': struct({ entity: c.id, gear: oneOf(c.ANIMAL_GEAR), on: bool }),
+  /** Calls one's animals within voice range. */
+  'animal.whistle': none,
+  /** Lets a pigeon go, with a letter for the loft where it was raised. Not a radio message: no node, no signal, no trace. */
+  'letter.send': struct({ pigeon: c.id, text: str(280) }),
+  'letter.list': struct({ before: optional(c.id) }),
   'travel.list': none,
   'travel.go': struct({ base: c.id }),
 

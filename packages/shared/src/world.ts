@@ -1,9 +1,9 @@
-import { CHUNK_TILES, WORLD_TILES, ZONE_CHUNKS, ZONE_TILES } from './coords.ts';
+import { type Pos, CHUNK_TILES, MIN_LEVEL, WORLD_TILES, ZONE_CHUNKS, ZONE_TILES } from './coords.ts';
 
 /** Place of interest found by the generator, for the lots that populate the world. */
-export type Poi = { kind: 'village' | 'city' | 'ruin' | 'cave' | 'dungeon' | 'camp' | 'mast' | 'boss'; x: number; y: number; radius: number; name?: string };
+export type Poi = { kind: 'village' | 'city' | 'ruin' | 'cave' | 'dungeon' | 'camp' | 'mast' | 'boss'; x: number; y: number; level: number; radius: number; name?: string };
 
-/** What a generator returns for one zone: the same bytes for the same zone, always. Row by row, from the north west. */
+/** What a generator returns for one level of a zone: the same bytes for the same place, always. Row by row, from the north west. */
 export type ZoneTerrain = {
   ground: Uint8Array;
   objects: Uint16Array;
@@ -15,11 +15,14 @@ export const ZONE_AREA = ZONE_TILES * ZONE_TILES;
 export const emptyTerrain = (): ZoneTerrain => ({ ground: new Uint8Array(ZONE_AREA), objects: new Uint16Array(ZONE_AREA), biomes: new Uint8Array(ZONE_CHUNKS * ZONE_CHUNKS), pois: [] });
 
 /** A player's change: `ground` or `object` replaces the generated value. */
-export type TileChange = { x: number; y: number; ground?: number; object?: number };
+export type TileChange = { x: number; y: number; level: number; ground?: number; object?: number };
 
 /** Packs a tile in a safe integer, for Map keys and the database. */
-export const tileKey = (x: number, y: number): number => y * WORLD_TILES + x;
-export const tileOf = (key: number): { x: number; y: number } => ({ x: key % WORLD_TILES, y: Math.floor(key / WORLD_TILES) });
+export const tileKey = (x: number, y: number, level: number): number => ((level - MIN_LEVEL) * WORLD_TILES + y) * WORLD_TILES + x;
+export const tileOf = (key: number): Pos => {
+  const row = Math.floor(key / WORLD_TILES);
+  return { x: key % WORLD_TILES, y: row % WORLD_TILES, level: Math.floor(row / WORLD_TILES) + MIN_LEVEL };
+};
 /** Index of a tile inside its zone or its chunk. */
 export const indexInZone = (x: number, y: number): number => (y % ZONE_TILES) * ZONE_TILES + (x % ZONE_TILES);
 export const indexInChunk = (x: number, y: number): number => (y % CHUNK_TILES) * CHUNK_TILES + (x % CHUNK_TILES);

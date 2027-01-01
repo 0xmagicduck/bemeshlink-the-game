@@ -127,7 +127,7 @@ test('protection: shields, war and daily slot', () => {
 });
 
 test('link budget: weakens with distance, height helps', () => {
-  const link = (tiles: number, height: number) => linkBudget({ from: { pos: at, height, gain: 2, txPower: 30 }, to: { pos: { x: at.x + tiles, y: at.y }, height, gain: 2, sensitivity: -110 }, freq: 145_000, now: 0 });
+  const link = (tiles: number, height: number) => linkBudget({ from: { pos: { ...at, level: 0 }, height, gain: 2, txPower: 30 }, to: { pos: { x: at.x + tiles, y: at.y, level: 0 }, height, gain: 2, sensitivity: -110 }, freq: 145_000, now: 0 });
   expect(link(100, 2).ok).toBe(true);
   expect(link(300_000, 2).ok).toBe(false);
   expect(link(20_000, 60).rssi).toBeGreaterThanOrEqual(link(20_000, 2).rssi);
@@ -135,5 +135,5 @@ test('link budget: weakens with distance, height helps', () => {
 
 test('a footprint turns with its rotation', () => {
   expect(s.footprint(10, 10, { w: 2, h: 1 }, 1)).toEqual([{ x: 10, y: 10 }, { x: 10, y: 11 }]);
-  expect(s.tileOf(s.tileKey(s.WORLD_TILES - 1, 77))).toEqual({ x: s.WORLD_TILES - 1, y: 77 });
+  expect(s.tileOf(s.tileKey(s.WORLD_TILES - 1, 77, -3))).toEqual({ x: s.WORLD_TILES - 1, y: 77, level: -3 });
 });

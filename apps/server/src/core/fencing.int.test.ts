@@ -54,12 +54,12 @@ test('a zone is saved when it empties, and learns how long it slept', async () =
   const zone = zoneIdAt(at.x, at.y);
   core.hooks.zoneLoad.push((z, elapsed) => void (z.id === zone && slept.push(elapsed)));
   const c = await TestClient.guest(short.ports[0]!, at);
-  core.world.setTile({ x: Math.floor(at.x), y: Math.floor(at.y), ground: content.grounds.need('sand').id });
+  core.world.setTile({ x: Math.floor(at.x), y: Math.floor(at.y), level: 0, ground: content.grounds.need('sand').id });
   await c.close();
   await c.until('zone unloaded', () => !core.world.zones.has(zone));
   await new Promise((r) => setTimeout(r, 1000));
   const back = await TestClient.resume(short.ports[0]!, c.token);
-  expect(core.world.tile(Math.floor(at.x), Math.floor(at.y))?.ground).toBe(content.grounds.need('sand').id);
+  expect(core.world.tile(Math.floor(at.x), Math.floor(at.y), 0)?.ground).toBe(content.grounds.need('sand').id);
   expect(slept[0]).toBe(0);
   expect(slept[1]).toBeGreaterThanOrEqual(1000);
   await back.close();
@@ -112,14 +112,14 @@ test('test mode refuses to start in production', () => {
 
 test('the snapshot written by hand is the one the protocol declares', () => {
   const world = new World();
-  const p = new PlayerEnt(5, 'player', 0, { x: 10, y: 10 }, {});
+  const p = new PlayerEnt(5, 'player', 0, { x: 10, y: 10, level: -2 }, {});
   world.add(p);
   world.set(p, { name: 'Ada', flags: 2 });
   const known = new Set([9]);
   const view = { known, chunks: [p.chunk], reset: false, ghosts: true };
   const read = (bytes: Uint8Array | undefined) => snapshot.read(new Reader(bytes!));
   const first = read(writeSnapshot(world, 3, { ...view, self: { seq: 4, pos: p.pos, speed: 4 } }));
-  expect(first).toMatchObject({ tick: 3, self: { seq: 4, pos: { x: 10, y: 10 } }, enter: [{ id: 5, kind: 'player', comps: { name: 'Ada', flags: 2 } }], leave: [9] });
+  expect(first).toMatchObject({ tick: 3, self: { seq: 4, pos: { x: 10, y: 10, level: -2 } }, enter: [{ id: 5, kind: 'player', comps: { name: 'Ada', flags: 2 } }], leave: [9] });
   world.endTick();
   expect(writeSnapshot(world, 4, view)).toBeUndefined();
   world.set(p, { dir: 7 });

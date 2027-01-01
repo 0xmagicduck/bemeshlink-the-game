@@ -39,7 +39,7 @@ export type StoryPlace = {
   from: 'player' | 'start' | 'previous' | 'giver';
   /** Tiles. */
   distance: Range;
-  prefer: ({ poi: Poi['kind'] } | { biome: string } | { ground: string } | { object: string } | { height: 'hill' | 'valley' } | { shore: true })[];
+  prefer: ({ poi: Poi['kind'] } | { biome: string } | { ground: string } | { object: string } | { height: 'hill' | 'valley' } | { shore: true } | { level: Range })[];
   /** Radius inside which the player is there. */
   radius: number;
 };

@@ -1,4 +1,4 @@
-import { type ClientMessageName, type ClientMessages, MOVE_STEP_MS, PROTOCOL_VERSION, type PartialComponents, type ServerMessageName, type ServerMessages, type Vec, clientProtocol, deltaX, serverProtocol, wrapX } from '@bml/shared';
+import { type ClientMessageName, type ClientMessages, MOVE_STEP_MS, PROTOCOL_VERSION, type PartialComponents, type Pos, type ServerMessageName, type ServerMessages, type Vec, clientProtocol, deltaX, serverProtocol, wrapX } from '@bml/shared';
 import { WebSocket } from 'ws';
 import { freshDatabase, valkeyUrl } from '../../../../tools/ports.ts';
 import { readConfig } from './config.ts';
@@ -38,7 +38,7 @@ export class TestClient {
   /** Ids that left the view, in order. */
   left: number[] = [];
   containers = new Map<number, { kind: string; slots: (ServerMessages['inv.container']['container']['slots'][number])[] }>();
-  pos: Vec = { x: 0, y: 0 };
+  pos: Pos = { x: 0, y: 0, level: 0 };
   id = 0;
   token = '';
   seq = 0;

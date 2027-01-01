@@ -1,4 +1,4 @@
-import { WORLD_TILES, clampY, wrapX, type Vec } from '../coords.ts';
+import { type Pos, type Vec, WORLD_TILES, clampY, isLevel, wrapX } from '../coords.ts';
 
 /** The only error a decoder or an encoder throws. */
 export class ProtocolError extends Error {
@@ -161,6 +161,20 @@ export const position: Codec<Vec> = {
     const x = r.u32() / 256;
     const y = r.u32() / 256;
     return x < WORLD_TILES && y < WORLD_TILES ? { x, y } : fail('outside the world');
+  },
+};
+
+/** A position and its level. */
+export const spot: Codec<Pos> = {
+  write(w, p) {
+    if (!isLevel(p.level)) fail('not a level');
+    position.write(w, p);
+    w.u8(p.level & 0xff);
+  },
+  read(r) {
+    const { x, y } = position.read(r);
+    const level = (r.u8() << 24) >> 24;
+    return isLevel(level) ? { x, y, level } : fail('not a level');
   },
 };
 

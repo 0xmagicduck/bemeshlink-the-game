@@ -15,12 +15,15 @@ import { content as l } from './l-accounts/index.ts';
 import { content as m } from './m-audio/index.ts';
 import { content as n } from './n-economy/index.ts';
 import { content as o } from './o-story/index.ts';
+import { content as p } from './p-mines/index.ts';
+import { content as q } from './q-homes/index.ts';
+import { content as r } from './r-animals/index.ts';
 export * from './ids.ts';
 
 /** Static, so that Vite and Node both see it. Complete from phase 1: nobody has to edit this list. */
 export const LOT_CONTENT: Record<Lot, LotContent> = {
   'a-world': a, 'b-zones': b, 'c-render': c, 'd-radio': d, 'e-content': e, 'f-art': f, 'g-survival': g,
-  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n, 'o-story': o,
+  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n, 'o-story': o, 'p-mines': p, 'q-homes': q, 'r-animals': r,
 };
 
 type Collections = Required<LotContent>;
@@ -60,6 +63,7 @@ export const content = {
   vehicles: collect('vehicles'),
   armorSets: collect('armorSets'),
   mobs: collect('mobs'),
+  animals: collect('animals'),
   bosses: collect('bosses'),
   loot: collect('loot'),
   merchants: collect('merchants'),

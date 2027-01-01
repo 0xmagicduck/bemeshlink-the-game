@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import * as c from './coords.ts';
+import { tileKey, tileOf } from './world.ts';
 
 const brussels = { lon: 4.3517, lat: 50.8466 };
 
@@ -22,9 +23,11 @@ test('X wraps at the antimeridian', () => {
 
 test('ids convert back to their origin, up to the last chunk', () => {
   const last = c.WORLD_TILES - 1;
-  expect(c.chunkOrigin(c.chunkIdAt(last, last))).toEqual({ x: c.WORLD_TILES - 32, y: c.WORLD_TILES - 32 });
+  for (const level of [c.MIN_LEVEL, 0, c.MAX_LEVEL]) expect(c.chunkOrigin(c.chunkIdAt(last, last, level))).toEqual({ x: c.WORLD_TILES - 32, y: c.WORLD_TILES - 32, level });
+  for (const level of [c.MIN_LEVEL, 0, c.MAX_LEVEL]) expect(tileOf(tileKey(last, last, level))).toEqual({ x: last, y: last, level });
+  expect(Number.isSafeInteger(tileKey(last, last, c.MAX_LEVEL))).toBe(true);
   expect(c.zoneOrigin(c.zoneIdAt(1000, 600))).toEqual({ x: 512, y: 512 });
-  expect(Number.isSafeInteger(c.chunkIdAt(last, last))).toBe(true);
+  expect(Number.isSafeInteger(c.chunkIdAt(last, last, c.MAX_LEVEL))).toBe(true);
 });
 
 test('the blurred position depends only on the cell and the draw', () => {

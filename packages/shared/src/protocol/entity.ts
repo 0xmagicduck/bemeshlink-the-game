@@ -1,8 +1,8 @@
 import * as c from './common.ts';
-import { type Codec, type Infer, type Reader, type Writer, ProtocolError, array, bool, f32, oneOf, optional, position, struct, u16, u8, varint } from './schema.ts';
+import { type Codec, type Infer, type Reader, type Writer, ProtocolError, array, bool, f32, oneOf, optional, spot, struct, u16, u8, varint } from './schema.ts';
 
 /** Structures cover everything built, claims and radio masts included; items lying on the ground are `item`. */
-export const ENTITY_KINDS = ['player', 'mob', 'npc', 'structure', 'item', 'corpse', 'projectile', 'vehicle'] as const;
+export const ENTITY_KINDS = ['player', 'mob', 'npc', 'structure', 'item', 'corpse', 'projectile', 'vehicle', 'animal'] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
 /** Bits of the `flags` component. */
@@ -27,7 +27,7 @@ export const FLAG = {
  * on the server and never enters this table.
  */
 export const COMPONENTS = {
-  pos: position,
+  pos: spot,
   /** Facing angle, 256 steps, 0 = east, clockwise. */
   dir: u8,
   flags: u16,
@@ -54,8 +54,15 @@ export const COMPONENTS = {
   stage: u8,
   /** Radio node carried by this structure. */
   node: optional(struct({ id: c.id, role: oneOf(c.NODE_ROLES), height: u8 })),
-  /** The vehicle this player rides: a ridden vehicle is part of the player, not an entity. */
-  ride: optional(struct({ vehicle: u16, fuel: u8, passengers: u8 })),
+  /** On a player: what he sits on. Seat 0 drives. */
+  ride: optional(struct({ carrier: c.id, seat: u8 })),
+  /**
+   * On a vehicle or a mount. Riders and whatever is towed share its `pos`: the client draws them in their place. They
+   * change level and process together.
+   */
+  carrier: struct({ /** By seat, 0 = free */ riders: array(c.id, 8), /** Fuel or stamina, percent */ energy: u8, tows: optional(c.id), towedBy: optional(c.id) }),
+  /** What is seen of an animal. Its needs are for its keeper: `animal.info`. */
+  animal: struct({ name: optional(c.name), coat: u8, age: oneOf(['young', 'adult', 'old']), gear: array(oneOf(c.ANIMAL_GEAR), 3), keeper: optional(c.id), /** Who leads it by the rope */ led: optional(c.id) }),
   /** Projectiles, tiles per second. */
   velocity: struct({ x: f32, y: f32 }),
   mood: oneOf(['calm', 'alert', 'chasing', 'fleeing', 'attacking', 'winding', 'enraged', 'sleeping']),
@@ -63,6 +70,8 @@ export const COMPONENTS = {
   level: u8,
   /** Text shown above: sign, shop name. */
   label: c.name,
+  paint: c.paint,
+  display: optional(c.display),
 };
 
 export type Components = { [K in keyof typeof COMPONENTS]: Infer<(typeof COMPONENTS)[K]> };
@@ -105,7 +114,7 @@ export const snapshot = struct({
   /** True when the client must forget entities it is not told about: spawn, teleport, change of zone host. */
   reset: bool,
   /** Last movement sequence applied, and the state it led to. */
-  self: optional(struct({ seq: varint, pos: position, /** Tiles per second when walking, all bonuses applied. */ speed: f32 })),
+  self: optional(struct({ seq: varint, pos: spot, /** Tiles per second when walking, all bonuses applied. */ speed: f32 })),
   enter: array(entityFull, 4096),
   change: array(entityDelta, 4096),
   leave: array(c.id, 4096),

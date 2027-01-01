@@ -13,8 +13,8 @@ const inside = (x: number, y: number, tx: number, ty: number): boolean => Math.f
 
 export type MoveInput = { dx: number; dy: number; run: boolean };
 
-/** `blocked` receives the integer coordinates of a tile. */
-export function stepMovement(pos: Vec, input: MoveInput, speed: number, blocked: (tx: number, ty: number) => boolean): Vec {
+/** `blocked` receives the integer coordinates of a tile, on the level of the walker: nobody changes level by walking. */
+export function stepMovement<P extends Vec>(pos: P, input: MoveInput, speed: number, blocked: (tx: number, ty: number) => boolean): P {
   const length = Math.sqrt(input.dx * input.dx + input.dy * input.dy);
   if (length === 0) return pos;
   // A joystick pushed halfway walks slowly; a keyboard diagonal is not faster.
@@ -35,5 +35,5 @@ export function stepMovement(pos: Vec, input: MoveInput, speed: number, blocked:
   // Axis by axis, to slide along walls.
   const nx = free(x, pos.y) ? x : pos.x;
   const ny = free(nx, y) ? y : pos.y;
-  return { x: wrapX(nx), y: ny };
+  return { ...pos, x: wrapX(nx), y: ny };
 }

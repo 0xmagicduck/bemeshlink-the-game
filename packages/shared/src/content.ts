@@ -24,8 +24,12 @@ export type GroundDef = Def & {
   /** Speed multiplier, 1 by default. */
   speed?: number;
   water?: 'fresh' | 'salt';
-  /** Cave or interior: dark, dry, sheltered. */
+  /** Rock that can be dug: minimum tier of the tool, seconds by hand, tiles its roof bears without a prop. */
+  rock?: { tier: Tier; seconds: number; span: number; /** Ground left once dug */ leaves: string };
+  /** Floor of a building: a roof is above it. Underground, every tile is covered. */
   cover?: boolean;
+  /** Item that lays it as a floor covering. */
+  covering?: string;
   /** Nothing can be built on it. */
   unbuildable?: boolean;
   /** Material for the sound of steps. */
@@ -33,6 +37,8 @@ export type GroundDef = Def & {
   /** Colour in the placeholder rendering and on overview maps, 0xrrggbb. */
   color: number;
 };
+
+export type Way = 'down' | 'up';
 
 /** What stands on a tile: tree, ore, plant, rubble, ruined wall, loot crate. */
 export type ObjectDef = Def & {
@@ -57,6 +63,14 @@ export type ObjectDef = Def & {
   };
   /** Natural or decorative light, in tiles. */
   light?: number;
+  /** Wall, window or door, open or not: a room stops there. */
+  encloses?: boolean;
+  /** Door of the map: object that replaces it when it is opened or closed. */
+  toggles?: string;
+  /** Stair of the generator: `climb` takes it to the level next to this one, at the same x, y. */
+  leads?: Way;
+  /** A slope rather than rungs: carriers and animals can take it too. */
+  ramp?: boolean;
 };
 
 export type BiomeDef = Def & {
@@ -162,7 +176,7 @@ export type RecipeDef = Def & {
 export type TierDef = Def & { tier: Tier; color: number };
 
 export type StructureDef = Def & {
-  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument' | 'stall';
+  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument' | 'stall' | 'mine' | 'roof' | 'window' | 'stair' | 'furniture' | 'animal';
   tier?: Tier;
   /** Tiles covered when `rot` is even; swapped when it is odd. `pos` is the centre of the top left tile. */
   size: { w: number; h: number };
@@ -186,6 +200,27 @@ export type StructureDef = Def & {
   mast?: { height: number; gain: number };
   light?: number;
   warmth?: number;
+  /** See `ObjectDef.encloses`. */
+  encloses?: boolean;
+  /** Covers its tiles without standing on them. */
+  roof?: boolean;
+  /** Piece of furniture: what it is for, and what it brings to its room. */
+  /** Filled by hand, emptied by the animals around it; shelter and loft count heads. */
+  animals?: { trough?: 'food' | 'water'; radius?: number; shelter?: number; loft?: number };
+  furniture?: { style: string; use?: 'sit' | 'sleep' | 'light' | 'store' | 'heat' | 'grow' | 'play' | 'display' | 'write' | 'radio'; comfort: number; celsius?: number };
+  /** Ladder or shaft, see `ObjectDef.leads`. */
+  leads?: Way;
+  /** A slope rather than rungs: carriers and animals can take it too. */
+  ramp?: boolean;
+  /** Holds the roof of a gallery: tiles added to the span of the rock. */
+  prop?: { span: number };
+  rail?: boolean;
+  lift?: { /** Levels served under it */ depth: number; seconds: number; drawW: number };
+  /** Renews the air, or removes water, around it. */
+  vent?: { radius: number };
+  pump?: { litresPerMinute: number };
+  /** Works by timestamps, also when nobody is there; stops when `slots` are full. */
+  drill?: { secondsPerOre: number; radius: number; wearPerOre: number };
   trap?: { damage: number; kind: DamageKind; rearmSeconds: number };
   crop?: { stages: number; minutesPerStage: number; loot: string; seasons?: number[] };
   /** Next level, for `build.upgrade`. */
@@ -195,7 +230,49 @@ export type StructureDef = Def & {
   color: number;
 };
 
-export type VehicleDef = Def & { speed: number; offroad: number; fuelWhPerTile: number; tankWh: number; slots: number; seats: number; hp: number; water?: boolean; cost: Count[]; color: number };
+/** What can be ridden or driven, whatever moves it. `rules/riding.ts` gives the speed. */
+export type CarrierDef = {
+  /** Tiles per second on its best ground. */
+  speed: number;
+  /** Share of that speed by material (`GroundDef.step`), and everywhere else. */
+  terrain: Record<string, number>;
+  elsewhere: number;
+  /** The first one leads. */
+  seats: number;
+  /** Its bags, trunk or tank wagon. */
+  slots: number;
+  /** Can pull a cart. */
+  tows?: boolean;
+};
+export type VehicleDef = Def & CarrierDef & { /** Absent: a cart, which only moves when towed or pushed */ engine?: { whPerTile: number; tankWh: number }; hp: number; water?: boolean; /** Moves on rails only, pushed or pulled by a hoist */ rail?: boolean; cost: Count[]; color: number };
+
+export type AnimalDef = Def & {
+  hp: number;
+  speed: number;
+  /** Game days to grow up, and to live. */
+  grownDays: number;
+  lifeDays: number;
+  /** What it accepts, by item tag, and what it eats and drinks in a game day. */
+  eats: string[];
+  foodPerDay: number;
+  waterPerDay: number;
+  /** Tamed by feeding: trust gained each time, and the least time between two. Never at once, never by a draw alone. */
+  taming: { trust: number; everyMinutes: number };
+  breeding?: { days: number; litter: Range; perClaim: number };
+  /** Taken without harm, by tool or by hand. */
+  harvest?: { item: string; qty: Range; everyHours: number; tool?: ToolKind }[];
+  /** Loot table of its slaughter. */
+  slaughter?: string;
+  /** Can be ridden or harnessed once it trusts its keeper that much. */
+  carrier?: CarrierDef & { trust: number; stamina: number };
+  /** Work it does beside its keeper. */
+  talent?: 'guard' | 'track' | 'herd' | 'ratter' | 'pigeon';
+  /** Mob it is before it is tamed. */
+  wild?: string;
+  /** Number of coats drawn by lot F. */
+  coats: number;
+  color: number;
+};
 
 export type ArmorSetDef = Def & { tier: Tier; /** Item keys of the five armour slots */ pieces: string[]; /** Bonus for the whole set */ bonus: { resist?: Partial<Record<DamageKind, number>>; speed?: number; warmth?: number; buff?: string } };
 
@@ -248,6 +325,7 @@ export type LotContent = Partial<{
   vehicles: VehicleDef[];
   armorSets: ArmorSetDef[];
   mobs: MobDef[];
+  animals: AnimalDef[];
   bosses: BossDef[];
   loot: LootDef[];
   merchants: MerchantDef[];

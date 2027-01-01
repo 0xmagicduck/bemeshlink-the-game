@@ -1,12 +1,16 @@
 import { content } from '@bml/content';
+import { type PlanTile, planBuilding } from '@bml/shared/rules/q-homes/index';
 import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, emptyTerrain, hash, heightAt, valueNoise, zoneOrigin } from '@bml/shared';
 
 const ground = (key: string): number => content.grounds.need(key).id;
 const object = (key: string): number => content.objects.need(key).id;
 
 /** Provisional generator, without map data. Lot A replaces it; the rule that stays is: same zone, same bytes. */
-export async function proceduralTerrain(zone: number, seed: number): Promise<ZoneTerrain> {
+export async function proceduralTerrain(zone: number, seed: number, level: number): Promise<ZoneTerrain> {
   const out = emptyTerrain();
+  // Above: nothing to stand on, ground 0.
+  if (level > 0) return out;
+  if (level < 0) return underground(out, level);
   const o = zoneOrigin(zone);
   const [grass, meadow, dirt, sand, rock, water, shallows] = ['grass', 'meadow', 'dirt', 'sand', 'rock', 'water', 'shallows'].map(ground) as [number, number, number, number, number, number, number];
   const [tree, boulder, bush] = ['tree', 'boulder', 'bush'].map(object) as [number, number, number];
@@ -37,5 +41,33 @@ export async function proceduralTerrain(zone: number, seed: number): Promise<Zon
       out.biomes[cy * ZONE_CHUNKS + cx] = content.biomes.need(biome).id;
     }
   }
+  hamlet(out, zone, seed);
   return out;
+}
+
+const MIDDLE = ZONE_TILES / 2;
+const STAIR = { x: MIDDLE + 8, y: MIDDLE };
+const set = (out: ZoneTerrain, x: number, y: number, tile: { ground?: string; object?: string }): void => {
+  const i = y * ZONE_TILES + x;
+  if (tile.ground) out.ground[i] = ground(tile.ground);
+  out.objects[i] = tile.object ? object(tile.object) : 0;
+};
+
+/** One gallery, from one side of the zone to the other, under the ramp. The rest is rock. */
+function underground(out: ZoneTerrain, level: number): ZoneTerrain {
+  out.ground.fill(ground('bedrock'));
+  if (level < -1) return out;
+  for (let y = MIDDLE - 2; y <= MIDDLE + 2; y++) for (let x = 0; x < ZONE_TILES; x++) set(out, x, y, { ground: 'gallery' });
+  set(out, STAIR.x, STAIR.y, { object: 'stair-up' });
+  return out;
+}
+
+const OBJECT: Partial<Record<PlanTile['tile'], string>> = { wall: 'house-wall', window: 'window', door: 'door-closed' };
+/** One house that can be entered, and the ramp, in a clearing in the middle of each zone. */
+function hamlet(out: ZoneTerrain, zone: number, seed: number): void {
+  for (let y = MIDDLE - 8; y < MIDDLE + 8; y++) for (let x = MIDDLE - 8; x < MIDDLE + 12; x++) set(out, x, y, { ground: 'meadow' });
+  const width = 8;
+  const { tiles } = planBuilding({ footprint: new Uint8Array(width * 6).fill(1), width, seed: hash(seed, zone) });
+  for (const t of tiles) set(out, MIDDLE - 4 + t.x, MIDDLE - 3 + t.y, { ground: 'floorboards', ...(OBJECT[t.tile] && { object: OBJECT[t.tile]! }) });
+  set(out, STAIR.x, STAIR.y, { object: 'stair-down' });
 }

@@ -1,5 +1,5 @@
 import type {
-  BusMessages, ClientMessageName, ClientMessages, Effects, EntityKind, I18nText, ItemStack, Mail, MailTarget, PartialComponents, Poi, Questions, Replicas, ReplicaTopic,
+  BusMessages, ClientMessageName, ClientMessages, Effects, EntityKind, I18nText, ItemStack, Mail, MailTarget, PartialComponents, Poi, Pos, Questions, Replicas, ReplicaTopic,
   Rng, ServerEvents, ServerMessageName, ServerMessages, ServiceMethods, ServiceName, TileChange, Vec, Weather, ZoneTerrain,
 } from '@bml/shared';
 import type { Lot } from '@bml/shared/lots';
@@ -20,22 +20,22 @@ export type Entity = {
   readonly kind: EntityKind;
   readonly def: number;
   /** Written by `entities.move`. */
-  readonly pos: Vec;
+  readonly pos: Pos;
   /** Public state, written by `entities.set`. */
   readonly comps: Readonly<PartialComponents>;
   /** True when another process owns it: read it, never write it. Act on it with `ctx.effect`. */
   readonly ghost: boolean;
-  /** Saved with its zone. Structures, items, corpses and vehicles are by default, mobs and projectiles are not. */
+  /** Saved with its zone. Structures, items, corpses, vehicles and animals are by default, mobs and projectiles are not. */
   readonly persistent: boolean;
   readonly containers: readonly Container[];
+  /** Changing process right now: intents and effects wait, inventories refuse. */
+  readonly frozen: boolean;
 };
 export type Player = Entity & {
   readonly name: string;
   readonly account: number;
   /** False while the avatar stays without a connection. */
   readonly online: boolean;
-  /** Changing process right now: intents and effects wait, inventories refuse. */
-  readonly frozen: boolean;
   /** The avatar is removed after a disconnection once this game time has passed. Combat pushes it. */
   lingerUntil: number;
 };
@@ -67,7 +67,9 @@ export interface Guards {
   'container.open': [player: Player, entity: Entity];
   'item.pickup': [player: Player, entity: Entity];
   /** A tile is about to be changed by a player: gathering, building. */
-  'tile.change': [player: Player, x: number, y: number];
+  'tile.change': [player: Player, at: Pos];
+  /** Ride, drive, or hitch this vehicle or animal. */
+  'ride.mount': [player: Player, carrier: Entity];
   'structure.use': [player: Player, entity: Entity];
   /** Someone wants to hurt an entity, at the process that owns the target. */
   attack: [attacker: { id: number; player?: number }, target: Entity];
@@ -111,7 +113,7 @@ type Result<N extends ServiceName, M extends keyof ServiceMethods[N]> = ServiceM
 export type Spawn = {
   kind: Exclude<EntityKind, 'player'>;
   def: number;
-  pos: Vec;
+  pos: Pos;
   comps?: PartialComponents;
   /** Initial private state of the calling lot, see `ctx.data`. */
   data?: object;
@@ -148,43 +150,65 @@ export type ServerContext = {
   system(order: number, run: (now: number, dt: number) => void): void;
   readonly entities: {
     get(id: number): Entity | undefined;
-    /** Everything within `radius` tiles, ghosts included. */
-    near(pos: Vec, radius: number, kind?: EntityKind): Entity[];
+    /** Everything within `radius` tiles on the same level, ghosts included, behind walls too: see `canPerceive`. */
+    near(pos: Pos, radius: number, kind?: EntityKind): Entity[];
     /** Entities this process owns. */
     owned(kind?: EntityKind): Iterable<Entity>;
     /** Undefined when this process does not own the place. */
     spawn(what: Spawn): Entity | undefined;
     /** Its containers must be empty or are lost on purpose. */
     remove(entity: Entity): void;
-    /** False if the tile is not simulated by this process: mobs do not cross process borders. Does not test collisions. */
+    /**
+     * With its riders and what it tows. Does not test collisions. Towards a neighbouring process, a persistent entity
+     * (animal, vehicle) is handed over; a mob stays, and the answer is false.
+     */
     move(entity: Entity, to: Vec): boolean;
+    /** Same place, other level, with its group: stairs, ladders, lifts. False when nobody can stand there. */
+    changeLevel(entity: Entity, level: number): Promise<boolean>;
+    /** Multiplies the speed of a player on foot or of a carrier; one value per lot and reason. 1 removes it. */
+    speed(entity: Entity, reason: string, factor: number): void;
     /** Merges components. Visible to everyone around at the end of the tick. */
     set(entity: Entity, comps: PartialComponents): void;
     flag(entity: Entity, flag: keyof typeof FLAG, on: boolean): void;
     /** Structure covering a tile. */
-    structureAt(x: number, y: number): Entity | undefined;
+    structureAt(x: number, y: number, level: number): Entity | undefined;
+  };
+  /**
+   * May this one know about that? Same level, and the same room or an opening in view. Snapshots obey it; ask it for
+   * voice, hands, weapons and anything that would tell somebody what is behind a wall. It says nothing about range.
+   */
+  canPerceive(observer: Entity | Pos, target: Entity | Pos): boolean;
+  readonly riding: {
+    /** Seats a player in the first free place, the driver's first. Also the intent `ride.mount`. */
+    mount(player: Player, carrier: Entity): Veto;
+    dismount(player: Player): void;
+    hitch(player: Player, carrier: Entity, cart?: Entity): Veto;
+    /** What the player sits on. */
+    carrier(player: Player): Entity | undefined;
   };
   /** Private state of this lot on an entity: JSON, saved with it, moves with it between processes. Undefined on a ghost. */
   data<T extends object>(entity: Entity, init: () => T): T;
   /** To call after changing `data` of an entity or a zone, so that it is saved. */
   touch(target: Entity | Zone): void;
   readonly tiles: {
-    /** Undefined where no zone is loaded. */
-    get(x: number, y: number): { ground: number; object: number } | undefined;
+    /** Undefined where nothing is loaded. */
+    get(x: number, y: number, level: number): { ground: number; object: number } | undefined;
     /** Permanent change, visible to everyone around. False outside the zones of this process. */
     set(change: TileChange): boolean;
     /** Ground, object or structure: nobody walks there. */
-    blocked(x: number, y: number): boolean;
-    /** Nothing opaque between two points. */
-    sight(from: Vec, to: Vec): boolean;
+    blocked(x: number, y: number, level: number): boolean;
+    /** Same level, and nothing opaque between two points. */
+    sight(from: Pos, to: Pos): boolean;
   };
   readonly terrain: {
-    /** Replaces the generator. Called once per zone load, and for the neighbours of a border: cache what is slow. */
-    provide(source: (zone: number) => Promise<ZoneTerrain> | ZoneTerrain): void;
+    /** Replaces the generator. Called for the ground of each zone, and for its other levels when somebody comes near: cache what is slow. */
+    provide(source: (zone: number, level: number) => Promise<ZoneTerrain> | ZoneTerrain): void;
   };
   readonly zones: {
     /** `elapsed`: game ms since the zone was last simulated, 0 the first time. Catch up here, by direct computation. */
-    onLoad(hook: (zone: Zone, elapsed: number, terrain: ZoneTerrain) => void): void;
+    onLoad(hook: (zone: Zone, elapsed: number) => void): void;
+    /** A level has just been generated, the ground included; its `pois` are now in `zone.pois`. It leaves with the zone. */
+    onLevel(hook: (zone: Zone, level: number, terrain: ZoneTerrain) => void): void;
     /** Just before the last save. Its entities are still there. */
     onUnload(hook: (zone: Zone) => void): void;
     list(): Iterable<Zone>;
@@ -193,7 +217,8 @@ export type ServerContext = {
     entities(zone: Zone): Iterable<Entity>;
   };
   readonly weather: {
-    at(pos: Vec): Weather;
+    /** Underground: no sky, 11 degrees. */
+    at(pos: Pos): Weather;
     /** World events change the sky. Must give the same answer in every process: use the clock and replicas only. */
     adjust(change: (weather: Weather, pos: Vec, now: number) => Weather): void;
   };
@@ -216,10 +241,8 @@ export type ServerContext = {
     /** Only if this process owns him. */
     get(id: number): Player | undefined;
     list(): Iterable<Player>;
-    /** Multiplies the walking speed; one value per lot and reason. 1 removes it. */
-    speed(player: Player, reason: string, factor: number): void;
     /** Respawn, fast travel: anywhere in the world, through a save. */
-    teleport(player: Player, to: Vec): Promise<void>;
+    teleport(player: Player, to: Pos): Promise<void>;
     /** Saves and removes the avatar at once, wherever it is. Resolves when the state is in PostgreSQL. */
     evict(id: number): Promise<void>;
     /** Closes the sockets of an account, in any process. */
@@ -227,8 +250,8 @@ export type ServerContext = {
   };
   /** To one player, wherever he is connected; lost if he is not. */
   send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): void;
-  /** To every player this process simulates within `radius` tiles; neighbours across a border included. */
-  sendNear<K extends ServerMessageName>(pos: Vec, radius: number, name: K, data: ServerMessages[K]): void;
+  /** To every player within `radius` tiles who can perceive the place; neighbours across a border included. */
+  sendNear<K extends ServerMessageName>(pos: Pos, radius: number, name: K, data: ServerMessages[K]): void;
   /** To everyone connected. World events and public chronicle only. */
   sendAll<K extends ServerMessageName>(name: K, data: ServerMessages[K]): void;
   /** `params` values: a number, a string, or a tagged value (`{ t: 'item', v: 12 }`). */
@@ -256,7 +279,7 @@ export type ServerContext = {
     /** Gives a container to an entity that has none of this kind, or changes its size (never below its content). */
     resize(entity: Entity, kind: Container['kind'], slots: number): Container;
     /** Puts stacks on the ground; always succeeds near a player. */
-    drop(pos: Vec, stacks: ItemStack[]): void;
+    drop(pos: Pos, stacks: ItemStack[]): void;
     /** Shows a container to a player and keeps him informed until he leaves or closes it. */
     open(player: Player, entity: Entity): Veto;
     /** Players looking at a container. */

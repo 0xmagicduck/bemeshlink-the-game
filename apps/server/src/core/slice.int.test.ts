@@ -22,8 +22,8 @@ beforeAll(async () => {
   const column = zoneOf(zoneIdAt(brussels.x, brussels.y)).x;
   const x = (column % 2 ? column + 1 : column) * ZONE_TILES + ZONE_TILES;
   const y = (zoneOf(zoneIdAt(brussels.x, brussels.y)).y + 0.5) * ZONE_TILES;
-  const west = await proceduralTerrain(zoneIdAt(x - 1, y), 1);
-  const east = await proceduralTerrain(zoneIdAt(x, y), 1);
+  const west = await proceduralTerrain(zoneIdAt(x - 1, y), 1, 0);
+  const east = await proceduralTerrain(zoneIdAt(x, y), 1, 0);
   const row = clearRow((tx, ty) => {
     const t = tx < x ? west : east;
     const i = indexInZone(tx, ty);
@@ -95,7 +95,7 @@ test('radio: received far away through the global service, lost out of range', a
   expect(sender.entities.has(far.id)).toBe(false);
   sender.send('radio.send', { node: sender.id, ref: 2, to: { t: 'channel', channel: 1 }, text: 'ici la station' });
   const message = await far.next('radio.message');
-  expect(message.text).toBe('ici la station');
+  expect(message.text).toEqual([{ t: 'said', v: 'ici la station' }]);
   expect((await sender.next('radio.progress', (p) => p.ref === 2 && p.hop === 1)).result).toBe('delivered');
   expect(abroad.log.some((m) => m.name === 'radio.message')).toBe(false);
 
@@ -103,13 +103,13 @@ test('radio: received far away through the global service, lost out of range', a
   for (const c of clients) if (c !== sender && c !== abroad && !c.closed) c.send('radio.tune', { node: c.id, band: 'vhf', freq: 145_500 });
   await new Promise((r) => setTimeout(r, 2500));
   sender.send('radio.send', { node: sender.id, ref: 3, to: { t: 'channel', channel: 1 }, text: 'personne' });
-  expect((await sender.next('radio.progress', (p) => p.ref === 3 && p.hop === 1)).result).toBe('unheard');
+  expect(await sender.next('radio.progress', (p) => p.ref === 3 && p.hop === 1)).toMatchObject({ result: 'failed', why: 'nobody' });
 });
 
 test('a chest on the other side opens after one more step, and an effect on a ghost reaches its owner', async () => {
   const c = await join(0, { x: border.x - 1.5, y: border.y });
   const east = game.cores[1]!;
-  const crate = east.spawn({ kind: 'structure', def: content.structures.need('crate').id, pos: { x: Math.floor(border.x) + 1.5, y: border.y - 1 }, containers: [{ kind: 'chest', slots: [{ item: item('stone'), qty: 3 }] }] }, 'g-survival')!;
+  const crate = east.spawn({ kind: 'structure', def: content.structures.need('crate').id, pos: { x: Math.floor(border.x) + 1.5, y: border.y - 1, level: 0 }, containers: [{ kind: 'chest', slots: [{ item: item('stone'), qty: 3 }] }] }, 'g-survival')!;
   await c.until('see the crate', () => c.entities.has(crate.id));
   c.send('container.open', { entity: crate.id });
   expect((await c.next('toast')).text.key).toBe('error.acrossBorder');
