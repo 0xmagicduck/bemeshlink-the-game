@@ -232,3 +232,29 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot O : récit, personnages et quêtes
+- **La progression d'un joueur est dans ses données, avec son inventaire**, pas dans la table `story_fragments` du socle : ce qu'une étape donne et le fait qu'elle est passée sont écrits dans la même transaction. Un processus tué ne rend ni deux récompenses ni aucune.
+- **Un lieu d'histoire n'est jamais nommé par des coordonnées** : la note dit un côté du ciel et une longueur de marche, comme quelqu'un le dirait à la radio. Le client ne reçoit rien qui se pose sur une carte ; un test vérifie que les notes enregistrées ne contiennent que des clés, des noms et des choses.
+- **Un lieu se choisit par une liste de préférences** : le candidat qui satisfait les premières gagne, puis celui qui n'en satisfait qu'une. La distance seule suffit toujours : en mer, au désert ou sans carte, l'histoire se place quand même.
+- **L'entrée et le souterrain comptent pour un seul lieu** : on ne demande pas de deviner l'étage.
+- **Les choses ne changent de mains que sur place.** Répondre de loin est permis tant que la réponse ne prend, ne donne et ne pose rien.
+- **Un coffret des Veilleurs par voisinage de quelques cellules**, posé quand quelqu'un en a besoin : première nuit, ou quelqu'un qui écoute là où personne n'avait jamais parlé. Il parle à 1010 kHz et à 145,22 MHz ; les voix des personnages passent par lui, jamais par le monde entier.
+- **Odile passe la ligne** : qui répond à un coffret est mis en relation avec la personne que son histoire attend. Chercher seize fréquences n'apprendrait rien de plus.
+- **Quatre histoires secondaires à la fois, huit minutes de jeu entre deux demandes.** Chacun les entend dans un ordre à lui : deux voisins n'ont pas les mêmes courses, donc ont quelque chose à se raconter.
+- **Une histoire à deux se rejoint en étant là.** Qui se tient au lieu de l'étape y participe, sans invitation ni groupe.
+- **Une moitié de page du Registre par région, en damier** : qui reste chez soi ne trouve que des moitiés du même bord. La moitié est celle de la région où on la ramasse.
+- **Rapprocher deux moitiés demande l'accord de l'autre et laisse une copie à chacun** : un fragment est un texte, pas un objet, il ne se perd ni ne se vend. Par radio, seul un poste porté sur soi envoie une page.
+- **Une voix par station, et une seule par cellule : la plus ancienne.** Cinquante stations dans un champ sont un seul endroit de la carte. Il faut douze cellules et un côté devant l'autre ; sinon la question reste ouverte. Une station compte si elle est reliée à une ville, dès que des villes existent.
+- **Le dernier chapitre attend dix villes tenues un jour entier**, par gros temps si le lot J en fait. Limite connue : un changement de processus du service remet ce jour à zéro.
+- **La fin change le monde pour de bon** : rallumer fait parler tous les coffrets à la nuit ; garder ce qu'on a bâti met un répéteur LoRa dans chaque coffret, pour les messages de tous.
+- **Les personnages ne se battent pas et ne meurent pas.** Le coup est refusé avec une phrase.
+- **Une réputation bouge peu et se dit en mots** (« Vous gardent une chaise »), avec une règle graduée : aucun chiffre. Une bête d'un camp tuée coûte 3 points, une station bâtie en donne 2 jusqu'à 20.
+- **Une demande régionale n'existe que si elle est vraie** : coffret muet, région épuisée, danger élevé. Quand elle cesse de l'être, elle se ferme seule, sans reproche.
+- **Trois phrases au plus par texte**, documents trouvés exceptés. L'indicatif d'ouverture et un fragment de cinq mots au plus (« Terminé. ») ne comptent pas comme des phrases ; 270 signes au plus. Un test le vérifie dans les deux langues.
+- **En face à face, un personnage fait la même demande qu'à la radio, sans son indicatif.**
+- **Le Carnet est la seule trace d'une histoire** : ni liste d'objectifs, ni marque sur la carte. Ce qui vient d'y être écrit reste quatorze secondes sur la carte, en italique, puis s'en va.
+- **Une moitié de page se lit vraiment à moitié** : chaque ligne s'arrête au bord coupé, du côté que l'on tient.
+- **Qui possède déjà un poste ne lit pas les notes qui apprennent à en faire un** : l'étape passe sans rien écrire.
+- **Les scènes sont des objets du décor** (`scene-*`) posés par la génération dans les ruines, grottes, camps et repaires ; les regarder donne une phrase, rien d'autre.
+- **Ce qu'une histoire laisse n'appartient à personne** : banc, four, planche ou cairn ne se démontent pas et se voient par tous.

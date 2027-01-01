@@ -15,7 +15,7 @@ export const EARSHOT = 12;
 const LISTENED_MS = 90_000;
 /** Lowest that a first set can be tuned to without a beacon of lot D on it, and the line of the relays. */
 export const FIRST_KHZ = 1010;
-export const LINE_KHZ = 145_225;
+export const LINE_KHZ = 145_220;
 const station = (band: RadioDef['band'], more: Partial<RadioDef>): RadioDef => ({ role: 'beacon', band, freq: [0, 1_000_000], txPower: 60, canTransmit: true, gain: 3, sensitivity: -120, idleW: 0, txW: 0, ...more });
 /** What each one of the three sets of a relay is: for a first receiver, for who answers, and for the messages of everybody. */
 const SETS = { crystal: station('crystal', { txPower: 60 }), vhf: station('vhf', { txPower: 44 }), lora: station('lora', { role: 'repeater', txPower: 22, sensitivity: -130 }) };

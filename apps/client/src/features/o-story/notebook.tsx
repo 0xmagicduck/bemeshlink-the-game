@@ -37,8 +37,9 @@ export const feature: ClientFeature = {
       clearTimeout(fade);
       fade = setTimeout(() => (line.value = undefined), READ_MS);
     };
-    ui.hud('topLeft', {
-      order: 60,
+    // Low on the left, over what he has at hand: the top is for what the world says.
+    ui.hud('bottomLeft', {
+      order: 0,
       component: () => (
         <div class="story-line" aria-live="polite">
           {line.value && !ui.opened.value && (line.value.note ? <button type="button" onClick={() => open('notes')}>{line.value.text}</button> : <p>{line.value.text}</p>)}

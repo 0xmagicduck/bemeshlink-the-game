@@ -49,6 +49,6 @@ for (const [key, fr, en] of [
   ['e', 'vers l’est', 'to the east'], ['se', 'vers le sud-est', 'to the south-east'], ['s', 'vers le sud', 'to the south'], ['sw', 'vers le sud-ouest', 'to the south-west'],
   ['w', 'vers l’ouest', 'to the west'], ['nw', 'vers le nord-ouest', 'to the north-west'], ['n', 'vers le nord', 'to the north'], ['ne', 'vers le nord-est', 'to the north-east'],
 ] as const) say(`story.dir.${key}`, [fr, en]);
-([['à deux pas', 'a stone’s throw away'], ['à portée de voix, en criant fort', 'within a good shout'], ['à quelques minutes de marche', 'a few minutes’ walk'], ['à une petite heure de marche', 'the better part of an hour on foot'], ['à une bonne marche, avec le sac léger', 'a long walk, best done with a light bag']] as Both[]).forEach((t, i) => say(`story.far.${i}`, t));
+([['à deux pas', 'a stone’s throw away'], ['à un cri d’ici', 'within a good shout'], ['à quelques minutes de marche', 'a few minutes’ walk'], ['à une petite heure de marche', 'the better part of an hour on foot'], ['assez loin pour prendre un sac léger', 'far enough to pack light']] as Both[]).forEach((t, i) => say(`story.far.${i}`, t));
 say('story.offer.yes', ['Il vous manque quelque chose ?', 'Is there anything you need?']);
 say('story.leave', ['S’en aller', 'Leave']);

@@ -54,6 +54,11 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await expect.poll(() => slotOf(ada, item('vhf-receiver'))).toBeTruthy();
   await ada.send('inv.drop', { ...(await slotOf(ada, item('vhf-receiver')))!, qty: 1 });
   await expect.poll(() => slotOf(ada, item('vhf-receiver'))).toBeUndefined();
+  // Morning, whatever the hour the world began.
+  const hour = Number((await page.getByText(/^\d+ h \d\d$/).textContent())!.split(' ')[0]);
+  await ada.command('clock', 1, ((33 - hour) % 24) * 5);
+  await expect(page.getByText(/^(9|10) h \d\d$/)).toBeVisible();
+  await page.waitForTimeout(1500);
   await ada.command('story', 'forget', 'first-night');
   await expect(page.getByText(start('story.first-night.dusk'))).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Fréquence' })).toHaveCount(0);
@@ -82,7 +87,9 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await ada.command('give', item('vhf-handheld'), 1);
   await page.getByRole('button', { name: /^Radio/ }).click();
   await page.getByLabel('Poste').selectOption({ label: 'Portatif VHF' });
-  await tune(ada, 145_225);
+  await tune(ada, 145_220);
+  // A set takes a moment to settle on a frequency.
+  await page.waitForTimeout(2500);
   await page.getByLabel(/^Message/).fill('Petite Ourse, je vous reçois');
   await page.getByRole('button', { name: 'Émettre' }).click();
   await page.keyboard.press('Escape');

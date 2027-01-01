@@ -330,4 +330,4 @@ export const CHARACTERS: CharacterDef[] = [
 function reachedRegister(): StoryCondition {
   return { any: [{ chapter: 'register', state: 'open' }, { chapter: 'register', state: 'done' }] };
 }
-say('who.give', ['Donner : {item}', 'Give: {item}']);
+say('who.give', ['Donner : {item}, {qty}', 'Give: {item}, {qty}']);

@@ -84,7 +84,7 @@ test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', a
   expect(life(ada).standing.watchers).toBeUndefined();
   await ada.command('give', item('vhf-handheld'), 1);
   const vhf = await set('vhf', true);
-  ada.send('radio.tune', { node: vhf, band: 'vhf', freq: 145_225 });
+  ada.send('radio.tune', { node: vhf, band: 'vhf', freq: 145_220 });
   await wait(1500);
   ada.send('radio.send', { node: vhf, ref: 1, to: { t: 'clear' }, text: 'Petite Ourse, je vous reçois' });
   await noted(ada, 'story.first-night.end', 30_000);
