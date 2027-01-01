@@ -32,7 +32,17 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
   const memo = new Map<number, number>();
   const stale = (): void => [lakes, memo].forEach((m) => m.clear());
   ctx.onReset(() => [lakes, told, burnt, memo].forEach((m) => m.clear()));
-  for (const name of ['tile.dug', 'roof.collapsed', 'structure.built', 'structure.removed', 'structure.changed'] as const) ctx.events.on(name, stale);
+  ctx.events.on('tile.dug', ({ at }) => {
+    memo.clear();
+    const t = tileAt(at);
+    for (const [spring, lake] of lakes) {
+      const beside = AROUND.map((d) => ({ ...offset(t, d), level: t.level })).filter((n) => isOpen(ctx, n)).map((n) => lake.tiles.has(tileKey(wrapX(n.x), n.y, n.level)));
+      // One more tile at the edge of the water. Two galleries that meet are counted again.
+      if (beside.length && beside.every(Boolean) && !objectAt(ctx, t)?.leads) lake.tiles.add(tileKey(t.x, t.y, t.level));
+      else if (beside.some(Boolean) || lake.tiles.has(tileKey(t.x, t.y, t.level))) lakes.delete(spring);
+    }
+  });
+  for (const name of ['roof.collapsed', 'structure.built', 'structure.removed', 'structure.changed'] as const) ctx.events.on(name, stale);
   for (const name of ['player.left', 'player.departed'] as const) ctx.events.on(name, ({ player }) => [told, burnt].forEach((m) => m.delete(player)));
   ctx.events.on('player.connected', ({ player }) => void told.delete(player));
 
@@ -72,6 +82,8 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
   const lakeOf = (s: Spot): Lake | undefined => {
     const known = lakes.get(s.key);
     if (known || !isOpen(ctx, s)) return known;
+    // Two springs in one gallery: one body of water.
+    for (const other of lakes.values()) if (other.tiles.has(s.key)) return lakes.set(s.key, other), other;
     const lake: Lake = { tiles: new Set([s.key]), drains: false };
     const queue: Tile[] = [s];
     for (const t of queue) {

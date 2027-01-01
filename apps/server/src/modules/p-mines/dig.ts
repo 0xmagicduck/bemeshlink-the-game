@@ -12,6 +12,8 @@ type Job = { at: Tile; way: Way; startedAt: number; endsAt: number };
 type Fall = { at: Tile; since: number; sign: Sign | undefined; by?: number };
 /** Without the right tool: stones, nails, patience. Nobody is ever walled in, and nobody mines that way. */
 const BARE_HANDS = 5;
+/** Tiles finished in one tick, by everybody: the others wait for the next one, and nobody sees a tenth of a second. */
+const A_TICK = 4;
 const XP = 2;
 const FATIGUE = 0.35;
 /** Tiles at which a roof is heard. */
@@ -179,10 +181,11 @@ export function digging(ctx: ServerContext, store: Store) {
   };
 
   ctx.system(PHASE.world, (now) => {
+    let left = A_TICK;
     for (const [id, job] of jobs) {
       const p = ctx.players.get(id);
       if (!p || p.frozen || !p.online || !reaches(p.pos, centre(job.at), REACH)) stop(id);
-      else if (now >= job.endsAt) {
+      else if (now >= job.endsAt && left-- > 0) {
         jobs.delete(id);
         finish(p, job);
         tell(id, undefined, job);

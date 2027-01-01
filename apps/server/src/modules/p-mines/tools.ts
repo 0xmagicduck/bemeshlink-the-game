@@ -1,4 +1,4 @@
-import { content } from '@bml/content';
+import { content, tileSolid } from '@bml/content';
 import { type Pos, type ToolKind, type Vec, reaches, warBetween, buildingProtection } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext } from '../../core/api.ts';
 
@@ -13,8 +13,8 @@ export const groundAt = (ctx: ServerContext, { x, y, level }: Tile) => content.g
 export const objectAt = (ctx: ServerContext, { x, y, level }: Tile) => content.objects.byId(ctx.tiles.get(x, y, level)?.object ?? 0);
 /** Dug or natural, somebody could stand there. Structures aside. */
 export const isOpen = (ctx: ServerContext, t: Tile): boolean => {
-  const g = groundAt(ctx, t);
-  return !!g && !g.solid && !objectAt(ctx, t)?.solid;
+  const tile = ctx.tiles.get(t.x, t.y, t.level);
+  return !!tile && !tileSolid(tile.ground, tile.object);
 };
 
 export type Carried = { container: Container; slot: number; stack: { item: number; qty: number; wear?: number | undefined; load?: number | undefined }; def: NonNullable<ReturnType<typeof content.items.byId>> };

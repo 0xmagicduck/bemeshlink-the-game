@@ -54,17 +54,18 @@ export const airBelow = (above: number): number => Math.max(above - 4, STALE);
 const BREATHED = 3000;
 /** Oxygen of a tile: the best of what comes along the galleries, from a way up or from a fan. `fresh`: percent given by a tile, if it gives any. */
 export function oxygenAt(open: Tiles, fresh: (x: number, y: number) => number | undefined, from: Vec, loss: number): number {
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   let ring: Vec[] = [from];
   let best = STALE;
-  seen.add(`${from.x},${from.y}`);
+  const keyOf = (x: number, y: number): number => y * 2 ** 23 + x;
+  seen.add(keyOf(from.x, from.y));
   for (let steps = 0; ring.length && seen.size < BREATHED; steps++) {
     if (100 - steps * loss <= best) break;
     const next: Vec[] = [];
     for (const { x, y } of ring) {
       best = Math.max(best, (fresh(x, y) ?? 0) - steps * loss);
       for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
-        const key = `${nx},${ny}`;
+        const key = keyOf(nx, ny);
         if (seen.has(key) || !open(nx, ny)) continue;
         seen.add(key);
         next.push({ x: nx, y: ny });
