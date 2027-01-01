@@ -1,0 +1,6 @@
+.sky-clock { font-size: 1.375rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sky { margin-top: -0.25rem; }
+.talk-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.625rem; overflow-wrap: anywhere; }
+.talk-log:empty { display: none; }
+.talk-hint { color: var(--muted); }
+.talk-form { display: grid; grid-template-columns: 1fr auto; gap: 0.625rem; align-items: end; }

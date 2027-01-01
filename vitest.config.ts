@@ -1,4 +1,7 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
+
+if (existsSync('.env')) process.loadEnvFile('.env');
 
 const include = '{apps,packages,tools}/**/*';
 export default defineConfig({

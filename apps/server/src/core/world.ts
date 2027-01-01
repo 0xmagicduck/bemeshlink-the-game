@@ -1,0 +1,430 @@
+import { content, tileSolid } from '@bml/content';
+import {
+  COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type TileChange, type ZoneTerrain,
+  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, Writer, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, roomAround, tileKey, tileOf, wrapX,
+  writeComponents, zoneIdAt,
+} from '@bml/shared';
+import type { Container, Entity, Player, Zone } from './api.ts';
+
+export type Box = Omit<Container, 'slots'> & { slots: (ItemStack | undefined)[] };
+
+/** The object behind `Entity`. Its class is private to the core: modules only see the read-only type. */
+export class Ent implements Entity {
+  readonly id: number;
+  readonly kind: EntityKind;
+  readonly def: number;
+  pos: Pos;
+  comps: PartialComponents;
+  ghost = false;
+  /** Process that owns it, for a ghost. */
+  home = '';
+  persistent = false;
+  /** Changing process or leaving: nothing may change it any more. */
+  frozen = false;
+  /** Factors on the speed of a player on foot or of a carrier, by `<lot>:<reason>`. */
+  speeds = new Map<string, number>();
+  containers: Box[] = [];
+  data: Record<string, object> = {};
+  chunk = -1;
+  zone = -1;
+  /** Closed room it is in, as of `rooms` version `roomAt`. Structures that make the wall are in none, and always seen. */
+  room = 0;
+  roomAt = -1;
+  /** Components changed since the last snapshot. */
+  dirty = 0;
+  /** Encodings of this tick, shared by all viewers. */
+  full: Uint8Array | undefined;
+  delta: Uint8Array | undefined;
+  constructor(id: number, kind: EntityKind, def: number, pos: Pos, comps: PartialComponents) {
+    this.id = id;
+    this.kind = kind;
+    this.def = def;
+    this.pos = pos;
+    this.comps = { ...comps, pos };
+  }
+  get speedFactor(): number {
+    let s = 1;
+    for (const f of this.speeds.values()) s *= f;
+    return s;
+  }
+}
+
+export class PlayerEnt extends Ent implements Player {
+  name = '';
+  account = 0;
+  epoch = 0;
+  /** Gateway process, undefined while nobody is connected. */
+  gateway: string | undefined;
+  detachedAt = 0;
+  lingerUntil = 0;
+  moves: { seq: number; dx: number; dy: number; run: boolean }[] = [];
+  moveBudget = 0;
+  /** Last movement applied, and the one the client was told about. */
+  seq = 0;
+  ackedSeq = -1;
+  reset = true;
+  known = new Set<number>();
+  sentChunks = new Set<number>();
+  /** Foreign containers on display: container id -> entity id. */
+  open = new Map<number, number>();
+  get online(): boolean {
+    return this.gateway !== undefined;
+  }
+}
+
+export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; wantedAt: number };
+type ForeignZone = { proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange> };
+
+const scratch = new Writer();
+
+/** Everything this process knows of the world: what it owns, and ghosts of what its neighbours own near the border. */
+export class World {
+  entities = new Map<number, Ent>();
+  players = new Map<number, PlayerEnt>();
+  zones = new Map<number, OwnedZone>();
+  foreign = new Map<number, ForeignZone>();
+  /** Foreign chunks whose owner has told us the tile changes: only those can be walked on and shown. */
+  foreignChunks = new Set<number>();
+  #chunks = new Map<number, Set<Ent>>();
+  #structures = new Map<number, Ent>();
+  #roofs = new Map<number, Ent>();
+  /** Closed room of each tile already asked about: 0 = none. Emptied whenever a tile or a structure changes. */
+  #rooms = new Map<number, number>();
+  #roomVersion = 0;
+  #nextRoom = 1;
+  /** Tile changes since the last tick, by chunk. */
+  tileEvents = new Map<number, TileChange[]>();
+  #touched = new Set<Ent>();
+
+  // To save at the next flush. Containers and entities are written with their latest state.
+  dirtyEntities = new Set<Ent>();
+  dirtyContainers = new Set<Box>();
+  removedEntities = new Set<number>();
+  removedContainers = new Set<number>();
+  dirtyTiles = new Map<number, TileChange>();
+
+  /** Forgets everything without saving: the truth is in PostgreSQL. */
+  clear(): void {
+    const all = [this.entities, this.players, this.zones, this.foreign, this.foreignChunks, this.#chunks, this.#structures, this.#roofs, this.#rooms, this.tileEvents, this.#touched, this.dirtyEntities, this.dirtyContainers, this.removedEntities, this.removedContainers, this.dirtyTiles];
+    for (const c of all) c.clear();
+  }
+
+  // ---- Entities ----------------------------------------------------------------------------------------------
+  add(e: Ent): void {
+    this.entities.set(e.id, e);
+    if (e instanceof PlayerEnt && !e.ghost) this.players.set(e.id, e);
+    this.#index(e);
+    this.#cover(e, true);
+  }
+  /** Forgets an entity without touching the database. */
+  forget(e: Ent): void {
+    this.#cover(e, false);
+    this.#leaveChunk(e);
+    this.entities.delete(e.id);
+    this.players.delete(e.id);
+    this.#touched.delete(e);
+    this.dirtyEntities.delete(e);
+  }
+  remove(e: Ent): void {
+    this.forget(e);
+    if (!e.persistent) return;
+    this.removedEntities.add(e.id);
+    for (const c of e.containers) {
+      this.dirtyContainers.delete(c);
+      this.removedContainers.add(c.id);
+    }
+  }
+  #index(e: Ent): void {
+    e.roomAt = -1;
+    const chunk = chunkIdAt(e.pos.x, e.pos.y, e.pos.level);
+    if (chunk === e.chunk) return;
+    this.#leaveChunk(e);
+    e.chunk = chunk;
+    e.zone = zoneIdAt(e.pos.x, e.pos.y);
+    const set = this.#chunks.get(chunk);
+    if (set) set.add(e);
+    else this.#chunks.set(chunk, new Set([e]));
+  }
+  #leaveChunk(e: Ent): void {
+    const set = this.#chunks.get(e.chunk);
+    if (set?.delete(e) && !set.size) this.#chunks.delete(e.chunk);
+  }
+  #cover(e: Ent, on: boolean): void {
+    if (e.kind !== 'structure') return;
+    const def = content.structures.byId(e.def);
+    const size = def?.size ?? { w: 1, h: 1 };
+    const index = def?.roof ? this.#roofs : this.#structures;
+    if (def?.roof || def?.encloses) this.#changeRooms();
+    for (const t of footprint(e.pos.x, e.pos.y, size, e.comps.build?.rot ?? 0)) {
+      const key = tileKey(t.x, t.y, e.pos.level);
+      if (on) index.set(key, e);
+      else if (index.get(key) === e) index.delete(key);
+    }
+  }
+  /** Moves to a place this process simulates. */
+  place(e: Ent, to: Pos): void {
+    const pos = { x: wrapX(to.x), y: clampY(to.y), level: to.level };
+    if (e.kind === 'structure') this.#cover(e, false);
+    e.pos = pos;
+    this.#index(e);
+    this.set(e, { pos });
+    if (e.kind === 'structure') this.#cover(e, true);
+  }
+  set(e: Ent, comps: PartialComponents): void {
+    // A value the protocol cannot carry must fail here, in the code that set it, not in the snapshot of everyone.
+    scratch.reset();
+    writeComponents(scratch, comps);
+    const turned = e.kind === 'structure' && comps.build !== undefined && comps.build.rot !== e.comps.build?.rot;
+    if (turned) this.#cover(e, false);
+    Object.assign(e.comps, comps);
+    if (turned) this.#cover(e, true);
+    for (const name of Object.keys(comps) as ComponentName[]) e.dirty |= COMPONENT_BIT[name];
+    this.#touched.add(e);
+    this.save(e);
+  }
+  /** Marks an entity for the next flush. */
+  save(e: Ent): void {
+    if (!e.ghost && (e.persistent || e.kind === 'player')) this.dirtyEntities.add(e);
+  }
+  in(chunk: number): Iterable<Ent> {
+    return this.#chunks.get(chunk) ?? [];
+  }
+  /** On the same level: chunks belong to one. */
+  near(pos: Pos, radius: number, kind?: EntityKind): Ent[] {
+    const out: Ent[] = [];
+    for (const chunk of chunksAround(pos, Math.ceil(radius / CHUNK_TILES))) {
+      for (const e of this.in(chunk)) if ((!kind || e.kind === kind) && distance(pos, e.pos) <= radius) out.push(e);
+    }
+    return out;
+  }
+  structureAt(x: number, y: number, level: number): Ent | undefined {
+    return this.#structures.get(tileKey(x, y, level));
+  }
+
+  // ---- Rooms -------------------------------------------------------------------------------------------------
+  // shortcut: any wall, roof or tile forgets every room; by area when players build all the time.
+  #changeRooms(): void {
+    this.#rooms.clear();
+    this.#roomVersion++;
+  }
+  #covered(x: number, y: number, level: number): boolean {
+    if (level < 0) return true;
+    const t = this.tile(x, y, level);
+    return (!!t && !!content.grounds.byId(t.ground)?.cover) || this.#roofs.has(tileKey(x, y, level));
+  }
+  /** A tile we know nothing about counts as a wall: better to hide too much at the edge of what we know. */
+  #encloses(x: number, y: number, level: number): boolean {
+    const t = this.tile(x, y, level);
+    if (!t || content.grounds.byId(t.ground)?.opaque || content.objects.byId(t.object)?.encloses) return true;
+    const s = this.structureAt(x, y, level);
+    return s !== undefined && !!content.structures.byId(s.def)?.encloses;
+  }
+  /** Number of the closed room around a place, 0 outside. Valid until something is built or dug. */
+  roomOf(at: Pos): number {
+    const [x, y] = [Math.floor(at.x), Math.floor(at.y)];
+    if (!this.#covered(x, y, at.level)) return 0;
+    const key = tileKey(x, y, at.level);
+    const known = this.#rooms.get(key);
+    if (known !== undefined) return known;
+    const open: { x: number; y: number }[] = [];
+    const room = roomAround(x, y, { covered: (tx, ty) => this.#covered(wrapX(tx), ty, at.level), encloses: (tx, ty) => this.#encloses(wrapX(tx), ty, at.level) }, open);
+    const id = room ? this.#nextRoom++ : 0;
+    this.#rooms.set(key, id);
+    for (const t of room ?? open) this.#rooms.set(tileKey(wrapX(t.x), t.y, at.level), id);
+    return id;
+  }
+  #roomOfEntity(e: Ent): number {
+    if (e.roomAt !== this.#roomVersion) {
+      e.room = this.roomOf(e.pos);
+      e.roomAt = this.#roomVersion;
+    }
+    return e.room;
+  }
+  /**
+   * The only answer to "may this one know about that?": snapshots, voice, hands and weapons all ask it. Same level, and
+   * either in the same room, both outside, or with an opening in view: an open door, a window. Walls and doors
+   * themselves are always seen. It says nothing about range.
+   */
+  canPerceive(observer: Pos | Ent, target: Pos | Ent): boolean {
+    const [from, to] = [observer instanceof Ent ? observer.pos : observer, target instanceof Ent ? target.pos : target];
+    if (from.level !== to.level) return false;
+    if (target instanceof Ent && target.kind === 'structure') {
+      const def = content.structures.byId(target.def);
+      if (def?.encloses || def?.roof) return true;
+    }
+    const [a, b] = [observer, target].map((x) => (x instanceof Ent ? this.#roomOfEntity(x) : this.roomOf(x)));
+    return a === b || this.sight(from, to);
+  }
+
+  // ---- Ghosts ------------------------------------------------------------------------------------------------
+  upsertGhost(full: EntityFull, from: string): void {
+    const existing = this.entities.get(full.id);
+    if (existing) {
+      // We have just adopted it, and this message was already on its way.
+      if (!existing.ghost) return;
+      existing.home = from;
+      return this.updateGhost(full.id, full.comps, from);
+    }
+    const e = new Ent(full.id, full.kind, full.def, full.comps.pos ?? { x: 0, y: 0, level: 0 }, full.comps);
+    e.ghost = true;
+    e.home = from;
+    this.add(e);
+  }
+  // Only its current owner is listened to: after a handoff, the former one still has messages on their way.
+  updateGhost(id: number, comps: PartialComponents, from: string): void {
+    const e = this.entities.get(id);
+    if (!e?.ghost || e.home !== from) return;
+    if (comps.pos) this.place(e, comps.pos);
+    this.set(e, comps);
+  }
+  dropGhost(id: number, from: string): void {
+    const e = this.entities.get(id);
+    if (e?.ghost && e.home === from) this.forget(e);
+  }
+  /** The entity now lives in another process. Viewers here keep seeing it without a gap. */
+  toGhost(e: Ent, owner: string): void {
+    const { id, kind, def, comps } = e;
+    this.forget(e);
+    this.upsertGhost({ id, kind, def, comps }, owner);
+  }
+
+  // ---- Tiles -------------------------------------------------------------------------------------------------
+  /** Terrain of a loaded zone with its changes, owned or foreign. */
+  terrainAt(x: number, y: number, level: number): ZoneTerrain | undefined {
+    const zone = zoneIdAt(x, y);
+    const owned = this.zones.get(zone);
+    if (owned) return owned.levels.get(level);
+    return this.foreignChunks.has(chunkIdAt(x, y, level)) ? this.foreign.get(zone)?.levels.get(level) : undefined;
+  }
+  tile(x: number, y: number, level: number): { ground: number; object: number } | undefined {
+    const t = this.terrainAt(x, y, level);
+    const i = indexInZone(x, y);
+    return t && { ground: t.ground[i]!, object: t.objects[i]! };
+  }
+  #walls = new Map<number, (x: number, y: number) => boolean>();
+  /** `blocked` on one level, for `stepMovement`. */
+  blockedOn(level: number): (x: number, y: number) => boolean {
+    let on = this.#walls.get(level);
+    if (!on) this.#walls.set(level, (on = (x, y) => this.blocked(x, y, level)));
+    return on;
+  }
+  blocked = (x: number, y: number, level: number): boolean => {
+    const t = this.terrainAt(x, y, level);
+    if (!t) return true;
+    const i = indexInZone(x, y);
+    if (tileSolid(t.ground[i]!, t.objects[i]!)) return true;
+    const s = this.structureAt(x, y, level);
+    return s !== undefined && !!content.structures.byId(s.def)?.solid && !s.comps.open;
+  };
+  opaque(x: number, y: number, level: number): boolean {
+    const t = this.tile(x, y, level);
+    if (!t || content.grounds.byId(t.ground)?.opaque || content.objects.byId(t.object)?.opaque) return true;
+    const s = this.structureAt(x, y, level);
+    return s !== undefined && !!content.structures.byId(s.def)?.opaque && !s.comps.open;
+  }
+  sight(from: Pos, to: Pos): boolean {
+    if (from.level !== to.level) return false;
+    const dx = deltaX(from.x, to.x);
+    const dy = to.y - from.y;
+    const steps = Math.ceil(Math.hypot(dx, dy) * 4);
+    for (let i = 1; i < steps; i++) {
+      const x = Math.floor(wrapX(from.x + (dx * i) / steps));
+      const y = Math.floor(from.y + (dy * i) / steps);
+      // The end tiles do not count: one can look at a wall.
+      if ((x !== Math.floor(to.x) || y !== Math.floor(to.y)) && (x !== Math.floor(from.x) || y !== Math.floor(from.y)) && this.opaque(x, y, from.level)) return false;
+    }
+    return true;
+  }
+  /** Applies a change to whichever copy we hold and tells the viewers. */
+  applyTile(change: TileChange): boolean {
+    const zone = zoneIdAt(change.x, change.y);
+    const holder = this.zones.get(zone) ?? this.foreign.get(zone);
+    if (!holder) return false;
+    const terrain = holder.levels.get(change.level);
+    if (terrain) applyChange(terrain, change);
+    this.#changeRooms();
+    const key = tileKey(change.x, change.y, change.level);
+    holder.changes.set(key, { ...holder.changes.get(key), ...change });
+    const chunk = chunkIdAt(change.x, change.y, change.level);
+    const events = this.tileEvents.get(chunk);
+    if (events) events.push(change);
+    else this.tileEvents.set(chunk, [change]);
+    return true;
+  }
+  setTile(change: TileChange): boolean {
+    const zone = this.zones.get(zoneIdAt(change.x, change.y));
+    if (!zone) return false;
+    this.applyTile(change);
+    const key = tileKey(change.x, change.y, change.level);
+    this.dirtyTiles.set(key, zone.changes.get(key)!);
+    return true;
+  }
+  /** Changes of one chunk, to bring a viewer of the terrain up to date. */
+  changesIn(chunk: number): TileChange[] {
+    const origin = chunkOrigin(chunk);
+    const zone = this.zones.get(zoneIdAt(origin.x, origin.y));
+    return zone ? [...zone.changes].filter(([key]) => chunkIdAt(tileOf(key).x, tileOf(key).y, tileOf(key).level) === chunk).map(([, c]) => c) : [];
+  }
+  /** A level has just been generated: applies what players changed there. */
+  addLevel(zone: OwnedZone | ForeignZone, level: number, terrain: ZoneTerrain): void {
+    for (const change of zone.changes.values()) if (change.level === level) applyChange(terrain, change);
+    zone.levels.set(level, terrain);
+    this.#changeRooms();
+  }
+
+  // ---- Encoding ------------------------------------------------------------------------------------------------
+  /** Bytes of an entity entering a view, encoded once per tick. */
+  full(e: Ent): Uint8Array {
+    if (!e.full) {
+      scratch.reset();
+      scratch.varint(e.id);
+      scratch.u8(ENTITY_KINDS.indexOf(e.kind));
+      scratch.u16(e.def);
+      writeComponents(scratch, e.comps);
+      e.full = scratch.finish();
+      this.#touched.add(e);
+    }
+    return e.full;
+  }
+  /** Bytes of what changed this tick, the same for everyone who already knows the entity. */
+  delta(e: Ent): Uint8Array {
+    if (!e.delta) {
+      scratch.reset();
+      scratch.varint(e.id);
+      writeComponents(scratch, e.comps, e.dirty);
+      e.delta = scratch.finish();
+    }
+    return e.delta;
+  }
+  endTick(): void {
+    for (const e of this.#touched) {
+      e.dirty = 0;
+      e.full = undefined;
+      e.delta = undefined;
+    }
+    this.#touched.clear();
+    this.tileEvents.clear();
+  }
+}
+
+export function applyChange(terrain: ZoneTerrain, { x, y, ground, object }: TileChange): void {
+  const i = indexInZone(x, y);
+  if (ground !== undefined) terrain.ground[i] = ground;
+  if (object !== undefined) terrain.objects[i] = object;
+}
+
+/** Chunks of the same level within `radius` chunks, nearest first is not guaranteed. */
+export function chunksAround(pos: Pos, radius: number): number[] {
+  const c = chunkOf(chunkIdAt(pos.x, pos.y, pos.level));
+  const out: number[] = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    const y = c.y + dy;
+    if (y < 0 || y >= WORLD_CHUNKS) continue;
+    for (let dx = -radius; dx <= radius; dx++) out.push(chunkIdAt((c.x + dx) * CHUNK_TILES, y * CHUNK_TILES, pos.level));
+  }
+  return out;
+}
+export const zoneOfChunk = (chunk: number): number => {
+  const o = chunkOrigin(chunk);
+  return zoneIdAt(o.x, o.y);
+};

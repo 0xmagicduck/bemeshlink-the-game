@@ -1,0 +1,49 @@
+# The whole game on http://localhost:8080 with `docker compose up`.
+# The database password defaults to a local value: PostgreSQL is not published outside of the compose network.
+# In production, set POSTGRES_PASSWORD and BML_METRICS_TOKEN: see the README.
+x-server: &server
+  image: bemeshlink-game-server
+  build: { context: ., dockerfile: infra/Dockerfile, target: server }
+  restart: unless-stopped
+  stop_grace_period: 20s
+  environment: &env
+    DATABASE_URL: postgres://bml:${POSTGRES_PASSWORD:-local-only}@postgres:5432/bml
+    VALKEY_URL: redis://valkey:6379
+    BML_METRICS_TOKEN: ${BML_METRICS_TOKEN:-}
+  depends_on:
+    postgres: { condition: service_healthy }
+    valkey: { condition: service_healthy }
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  web:
+    image: bemeshlink-game-web
+    build: { context: ., dockerfile: infra/Dockerfile, target: web }
+    restart: unless-stopped
+    ports: ["${BML_WEB_BIND:-127.0.0.1}:${BML_WEB_PORT:-8080}:8080"]
+    depends_on:
+      server0: { condition: service_healthy }
+      server1: { condition: service_healthy }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  server0:
+    <<: *server
+    environment: { <<: *env, BML_PROCESS_INDEX: 0 }
+  server1:
+    <<: *server
+    environment: { <<: *env, BML_PROCESS_INDEX: 1 }
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: bml, POSTGRES_DB: bml, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-local-only}" }
+    volumes: ["pg:/var/lib/postgresql"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bml"], interval: 1s, timeout: 3s, retries: 60 }
+  valkey:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    healthcheck: { test: ["CMD", "valkey-cli", "ping"], interval: 1s, timeout: 3s, retries: 60 }
+volumes:
+  pg:

@@ -1,0 +1,104 @@
+import type { ClientMessageName, ClientMessages, I18nText, ItemStack, Lot, PartialComponents, Pos, Readout, ServerMessageName, ServerMessages, Vec, Weather, EntityKind } from '@bml/shared';
+import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { ComponentType } from 'preact';
+import type { Container as Layer, Texture } from 'pixi.js';
+import type { Sound } from './sound.ts';
+
+/** Flat keys, `area.what`. `{name}` is replaced by the parameter. */
+export type Dictionary = Record<string, string>;
+
+/** What `features/<lot>/index.ts` exports as `feature`. Loaded automatically; `setup` runs once, before the first connection. */
+export type ClientFeature = {
+  /** A test checks that both languages have the same keys. A key of a later lot replaces the same key of an earlier one. */
+  i18n: { fr: Dictionary; en: Dictionary };
+  setup(ctx: ClientContext): void;
+};
+
+export type ClientEntity = { readonly id: number; readonly kind: EntityKind; readonly def: number; readonly comps: PartialComponents; /** Interpolated position, what is on screen */ readonly shown: Pos };
+export type ClientContainer = { id: number; kind: ServerMessages['inv.container']['container']['kind']; slots: (ItemStack | undefined)[]; /** Entity it belongs to, if it is not the player */ entity?: number };
+export type Params = Record<string, string | number>;
+
+/** Places of the HUD. Lot K owns the arrangement; each place stacks its entries by `order`. */
+export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre' | /** Full width along the bottom edge: the dial */ 'dock';
+export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean };
+export type View = { /** World position at the centre of the visible part of the world */ centre: Pos; /** Pixels per tile */ scale: number; width: number; height: number };
+
+export type ClientContext = {
+  readonly lot: Lot;
+  /** Server in test mode. */
+  readonly test: ReadonlySignal<boolean>;
+  send<K extends ClientMessageName>(name: K, data: ClientMessages[K]): void;
+  on<K extends ServerMessageName>(name: K, handler: (data: ServerMessages[K]) => void): void;
+
+  /** Translates a key in the current language. Read inside a component, it follows a change of language. */
+  t(key: string, params?: Params): string;
+  /** Translates a text sent by the server. */
+  text(text: I18nText): string;
+  /** Name of a definition in the current language. */
+  name(def: { name: { fr: string; en: string } } | undefined): string;
+  readonly lang: Signal<'fr' | 'en'>;
+
+  readonly state: {
+    readonly connection: ReadonlySignal<'connecting' | 'online' | 'offline' | 'outdated' | 'ended'>;
+    readonly session: ReadonlySignal<ServerMessages['session.ok'] | undefined>;
+    /** The player is in the world. */
+    readonly playing: ReadonlySignal<boolean>;
+    readonly me: ReadonlySignal<ClientEntity | undefined>;
+    readonly entities: ReadonlyMap<number, ClientEntity>;
+    /** Changes each time an entity enters, changes or leaves: read it in a component that lists them. */
+    readonly revision: ReadonlySignal<number>;
+    readonly containers: ReadonlySignal<ReadonlyMap<number, ClientContainer>>;
+    /** Hotbar slot in hand. */
+    readonly hold: ReadonlySignal<number>;
+    readonly weather: ReadonlySignal<Weather | undefined>;
+    /** Granted by the objects carried (`ItemDef.readouts`). */
+    readonly readouts: ReadonlySignal<ReadonlySet<Readout>>;
+    /** Game time, in ms. */
+    now(): number;
+    /** On the level of the player. */
+    tile(x: number, y: number): { ground: number; object: number } | undefined;
+    blocked(x: number, y: number): boolean;
+  };
+
+  readonly ui: {
+    hud(slot: HudSlot, entry: { order: number; component: ComponentType; /** Hidden until the player owns an object that gives it */ needs?: Readout }): void;
+    /** A sheet on a phone, a side panel on a computer. One at a time. It gets a button in the bar when it has an icon. */
+    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout }): void;
+    open(id: string): void;
+    close(): void;
+    readonly opened: ReadonlySignal<string | undefined>;
+    /** Covers everything while `when` is true. The highest `priority` wins. Used for the title, the location, death. */
+    screen(screen: { id: string; priority: number; when: ReadonlySignal<boolean>; component: ComponentType }): void;
+    toast(level: ServerMessages['toast']['level'], key: string, params?: Params): void;
+  };
+  /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
+  actions(provider: (entity: ClientEntity) => Action[]): void;
+  /** The same for a tile within reach: door, stair, ore. The nearest action of all is the main button. */
+  tileActions(provider: (at: Pos, tile: { ground: number; object: number }) => Action[]): void;
+  /** Tap or click on the world. Return true to keep the others from seeing it: placing a building, for example. */
+  onTap(priority: number, handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void): void;
+  keys: {
+    /** `code` is a KeyboardEvent.code, so a physical key: AZERTY and QWERTY behave alike. */
+    bind(code: string, label: string, down: () => void, up?: () => void): void;
+    readonly list: ReadonlyMap<string, string>;
+  };
+
+  readonly scene: {
+    /** A Pixi layer relative to the camera, in pixels. Between: ground 0, objects 100, entities 200, roofs 250, sky 300, labels 400. */
+    layer(z: number): Layer;
+    onFrame(run: (ms: number, view: View) => void): void;
+    /** Pixels from the centre of the screen: what to give to a sprite. Never give world coordinates to Pixi. */
+    toScreen(at: Vec): Vec;
+    /** Replaces the drawing of a kind of entity. Return what to put in the entities layer; the scene places it. */
+    draw(kind: EntityKind, renderer: { create(entity: ClientEntity): Layer; update?(view: Layer, entity: ClientEntity, ms: number): void }): void;
+  };
+  readonly sprites: {
+    /** Never fails: an unknown key gives a placeholder. Keys: `<collection>.<key>` of the content, `player.<part>`, `fx.<name>`. */
+    get(key: string): Texture;
+    /** Lot F gives its atlas here; the last one to answer wins. */
+    provide(find: (key: string) => Texture | undefined): void;
+    /** The same drawing in the interface: `<canvas ref={(c) => c && ctx.sprites.paint(c, 'items.wood')} />`. */
+    paint(canvas: HTMLCanvasElement, key: string): void;
+  };
+  readonly sound: Sound;
+};

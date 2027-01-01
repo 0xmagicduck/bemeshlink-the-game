@@ -9,6 +9,26 @@ Un MMO de survie 2D vu de haut, dans le navigateur, sur une carte du monde tiré
 
 **La communication à distance se mérite.** Il n'y a pas de chat global : à portée de voix on se parle ; au-delà, il faut une radio, une antenne, de l'énergie et des relais.
 
+## Jouer en local
+
+Avec Docker, sur un clone neuf :
+
+```
+docker compose up
+```
+
+Le jeu est sur http://localhost:8080. `docker compose down -v` arrête tout et efface la partie.
+
+Aucun réglage n'est nécessaire en local. Pour une instance publique, définissez dans `.env` :
+
+| Variable | Rôle |
+|---|---|
+| `POSTGRES_PASSWORD` | **obligatoire** : mot de passe de la base, à choisir avant le premier démarrage, avec des lettres et des chiffres seulement. Sans lui, la valeur locale connue de tous est utilisée. |
+| `BML_METRICS_TOKEN` | **obligatoire** pour lire `/metrics` depuis un autre conteneur, avec l'en-tête `Authorization: Bearer`. Sans lui, seul le conteneur du serveur y a accès. Le port public ne les expose jamais. |
+| `BML_WEB_BIND`, `BML_WEB_PORT` | adresse et port d'écoute, `127.0.0.1` et `8080` par défaut. Placez un proxy HTTPS devant : sans HTTPS, le navigateur refuse la géolocalisation hors de localhost. |
+
+Pour développer, voir les commandes d'[AGENTS.md](AGENTS.md).
+
 ## Contribuer et comprendre
 
 - [AGENTS.md](AGENTS.md) : règles du dépôt et commandes

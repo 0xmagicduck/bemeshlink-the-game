@@ -6,6 +6,8 @@
   "dependencies": {
     "@bml/content": "0.0.0",
     "@bml/shared": "0.0.0",
+    "@fontsource/alegreya": "6.0.2",
+    "@fontsource/b612": "6.0.0",
     "@preact/signals": "2.12.0",
     "pixi.js": "8.24.0",
     "preact": "11.3.0"

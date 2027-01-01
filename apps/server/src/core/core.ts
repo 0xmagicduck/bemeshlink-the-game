@@ -1,0 +1,291 @@
+import {
+  type ClientMessageName, type Effects, type Mail, type MailTarget, type Pos, type Questions, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
+  rng, serverProtocol, weatherAt, zoneIdAt,
+} from '@bml/shared';
+import type { Pool } from 'pg';
+import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
+import { Bus } from './bus.ts';
+import { Clock, TICK_MS } from './clock.ts';
+import type { Config } from './config.ts';
+import { Ids, migrate, openDb } from './db.ts';
+import { Gateway } from './gateway.ts';
+import { Http } from './http.ts';
+import { Inventory } from './inventory.ts';
+import { type Log, makeLog } from './log.ts';
+import { Mailbox } from './mailbox.ts';
+import { Persistence } from './persist.ts';
+import { type Presence, Players } from './players.ts';
+import { Riding } from './riding.ts';
+import { Services } from './services.ts';
+import { Ent, World } from './world.ts';
+import { Zones } from './zones.ts';
+
+/** Kinds saved with their zone unless the caller says otherwise. */
+const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle', 'animal']);
+
+type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
+/** What the modules registered. */
+class Hooks {
+  intents = new Map<string, { handler: AnyHandler<[Player, never]>; dead: boolean }>();
+  sessions = new Map<ClientMessageName, AnyHandler<[Session, never]>>();
+  commands = new Map<string, { test: boolean; handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void> }>();
+  systems: { order: number; run: (now: number, dt: number) => void; name: string }[] = [];
+  zoneLoad: ((zone: Zone, elapsed: number) => void)[] = [];
+  level: ((zone: Zone, level: number, terrain: ZoneTerrain) => void)[] = [];
+  zoneUnload: ((zone: Zone) => void)[] = [];
+  effects = new Map<keyof Effects, AnyHandler<[Entity, never]>[]>();
+  answers = new Map<keyof Questions, (about: never) => unknown>();
+  guards = new Map<keyof Guards, AnyHandler<never[]>[]>();
+  events = new Map<keyof ServerEvents, AnyHandler<[never]>[]>();
+  mail = new Map<keyof Mail, AnyHandler<[MailTarget, never]>>();
+  text: ((text: string) => string)[] = [];
+  weather: ((weather: Weather, pos: Vec, now: number) => Weather)[] = [];
+  gauges = new Map<string, () => number>();
+}
+
+/** One server process: gateway, zone host and service host. */
+export class Core {
+  readonly config: Config;
+  readonly log: Log;
+  readonly db: Pool;
+  readonly bus: Bus;
+  readonly ids: Ids;
+  readonly clock = new Clock();
+  readonly world = new World();
+  readonly hooks = new Hooks();
+  rng: Rng = rng(0);
+  readonly persistence: Persistence;
+  readonly zones: Zones;
+  readonly players: Players;
+  readonly riding: Riding;
+  readonly services: Services;
+  readonly mailbox: Mailbox;
+  readonly inventory: Inventory;
+  readonly gateway: Gateway;
+  readonly http: Http;
+  terrainSource: (zone: number, level: number) => Promise<ZoneTerrain> | ZoneTerrain = () => {
+    throw new Error('no terrain generator: ctx.terrain.provide was never called');
+  };
+  stopping = false;
+  tick = 0;
+  tickTimes: number[] = [];
+  #forcedWeather: Weather | null = null;
+  #frames = new Map<string, [number, Uint8Array, boolean][]>();
+  #framesScheduled = false;
+  #loop: NodeJS.Timeout | undefined;
+  #flushing = false;
+  #flushedAt = 0;
+  #resetting: Promise<void> | undefined;
+
+  constructor(config: Config) {
+    this.config = config;
+    this.log = makeLog(config.id);
+    this.db = openDb(config.databaseUrl);
+    this.db.on('error', (e) => this.log('warn', 'postgres', { error: e.message }));
+    this.bus = new Bus(config, this.log);
+    this.ids = new Ids(this.db);
+    this.persistence = new Persistence(this.db, this.world, this.log, this.clock.now);
+    this.persistence.onFenced = (e) => this.reset(e.message);
+    this.services = new Services(this);
+    this.persistence.services = this.services.running;
+    this.zones = new Zones(this);
+    this.players = new Players(this);
+    this.riding = new Riding(this);
+    this.mailbox = new Mailbox(this);
+    this.inventory = new Inventory(this);
+    this.gateway = new Gateway(this);
+    this.http = new Http(this);
+    this.bus.on<{ game: number; real: number; scale: number }>('clock', (setting) => {
+      this.clock.set(setting);
+      for (const p of this.world.players.values()) this.send(p.id, 'clock', { now: this.clock.now(), scale: this.clock.scale });
+    });
+    this.bus.on<Weather | null>('core.weather', (w) => (this.#forcedWeather = w));
+  }
+
+  // ---- Life -------------------------------------------------------------------------------------------------------
+  async start(setup: (core: Core) => Promise<void>): Promise<number> {
+    const applied = await migrate(this.db);
+    if (applied.length) this.log('info', 'migrations applied', { applied });
+    await this.ids.start();
+    this.rng = rng(this.config.seed, this.ids.next());
+    await this.bus.start();
+    const clock = this.config.testMode ? await this.bus.valkey.get(this.bus.key('clock')) : null;
+    if (clock) this.clock.set(JSON.parse(clock));
+    await setup(this);
+    this.hooks.systems.sort((a, b) => a.order - b.order);
+    await this.services.start();
+    this.bus.broadcast('player.presence?', null);
+    this.zones.start();
+    this.gateway.start();
+    this.#flushedAt = performance.now();
+    this.#schedule(performance.now() + TICK_MS);
+    const port = await this.http.listen();
+    this.log('info', 'listening', { port });
+    return port;
+  }
+
+  /** Saves everything and gives every lease back: another process can take over at once. */
+  async stop(): Promise<void> {
+    if (this.stopping) return;
+    this.stopping = true;
+    clearTimeout(this.#loop);
+    this.gateway.stop();
+    this.zones.stop();
+    for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
+    const leaving = [...this.world.players.values()].filter((p) => !p.frozen).map((entity) => ({ entity, owner: null }));
+    for (const { entity } of leaving) this.riding.dismount(entity);
+    await Promise.race([this.persistence.commit(leaving), new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) =>
+      this.log('error', 'last flush failed', { error: e.message }),
+    );
+    for (const { entity } of leaving) this.bus.broadcast('player.presence', { player: entity.id } satisfies Presence);
+    await this.services.stop(true);
+    await this.zones.releaseAll();
+    await this.bus.stop();
+    await this.http.close();
+    await this.db.end();
+  }
+
+  /**
+   * Another process owns something we thought was ours, so nothing in memory can be trusted: a chest and the bag
+   * beside it may come from two versions of the world. Forget everything and start again from PostgreSQL. The
+   * sockets stay.
+   */
+  reset(why: string): void {
+    if (this.#resetting || this.stopping) return;
+    this.log('error', 'state dropped', { why });
+    const players = this.players.dropAll();
+    this.persistence.forget();
+    this.mailbox.forget();
+    this.inventory.forget();
+    this.world.clear();
+    this.#resetting = (async () => {
+      await this.services.stop(true);
+      await this.zones.releaseAll();
+      for (const { player, gateway } of players) this.bus.send(gateway, 'session.reenter', player);
+    })().finally(() => (this.#resetting = undefined));
+  }
+
+  // ---- Simulation --------------------------------------------------------------------------------------------------
+  #schedule(next: number): void {
+    this.#loop = setTimeout(() => {
+      const started = performance.now();
+      this.#step();
+      this.tickTimes.push(performance.now() - started);
+      if (this.tickTimes.length > 600) this.tickTimes.shift();
+      // After a long stall the missed ticks are dropped: catching up would only prolong it.
+      if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));
+    }, Math.max(next - performance.now(), 0));
+  }
+  #step(): void {
+    const now = this.clock.now();
+    const dt = TICK_MS * this.clock.scale;
+    this.tick++;
+    this.guarded('movement', () => this.players.move(now));
+    for (const s of this.hooks.systems) this.guarded(s.name, () => s.run(now, dt));
+    this.services.tick(now);
+    this.guarded('inventory', () => this.inventory.publish());
+    if (this.tick % 50 === 0) this.guarded('expire', () => this.inventory.expire(now));
+    this.guarded('players', () => this.players.publish(this.tick, now));
+    this.guarded('border', () => this.zones.publish(this.tick));
+    this.world.endTick();
+    if (this.tick % 10 === 0) this.players.forgetDead(this.bus.peers);
+    if (performance.now() - this.#flushedAt >= this.config.flushMs && !this.#flushing) {
+      this.#flushing = true;
+      this.#flushedAt = performance.now();
+      void this.persistence
+        .flush()
+        .then(() => this.mailbox.poll())
+        .catch(() => undefined)
+        .finally(() => (this.#flushing = false));
+    }
+  }
+
+  /** A module that fails must not take the others with it. */
+  guarded(what: string, run: () => unknown): void {
+    const report = (e: unknown): void => this.log('error', 'module failed', { what, error: String((e as Error).stack) });
+    try {
+      const result = run();
+      if (result instanceof Promise) result.catch(report);
+    } catch (e) {
+      report(e);
+    }
+  }
+  detached(what: string, work: Promise<unknown>): void {
+    work.catch((e: Error) => this.log('warn', `${what} failed`, { error: e.message }));
+  }
+
+  // ---- Services to the modules --------------------------------------------------------------------------------------
+  /** A private, writable copy: the generator may keep its own. */
+  async terrain(zone: number, level: number): Promise<ZoneTerrain> {
+    const t = await this.terrainSource(zone, level);
+    return { ground: t.ground.slice(), objects: t.objects.slice(), biomes: t.biomes, pois: t.pois };
+  }
+  zoneAt = (pos: Vec): number => zoneIdAt(pos.x, pos.y);
+  spawn(what: Spawn, lot: string, data?: object): Ent | undefined {
+    const { world } = this;
+    if (!world.zones.has(zoneIdAt(what.pos.x, what.pos.y))) return undefined;
+    const e = new Ent(this.ids.next(), what.kind, what.def, what.pos, {});
+    e.persistent = what.persistent ?? PERSISTENT.has(what.kind);
+    if (data) e.data[lot] = data;
+    for (const c of what.containers ?? []) {
+      const box = { id: this.ids.next(), kind: c.kind, owner: e.id, slots: typeof c.slots === 'number' ? Array.from({ length: c.slots }, () => undefined) : [...c.slots] };
+      e.containers.push(box);
+      if (e.persistent) world.dirtyContainers.add(box);
+    }
+    if (what.comps) e.comps = { ...what.comps, pos: what.pos };
+    world.add(e);
+    world.set(e, { pos: what.pos, ...what.comps });
+    return e;
+  }
+  emit<K extends keyof ServerEvents>(name: K, data: ServerEvents[K]): void {
+    for (const handler of this.hooks.events.get(name) ?? []) this.guarded(`event ${name}`, () => handler(data as never));
+  }
+  allowed<K extends keyof Guards>(name: K, ...args: Guards[K]): Veto {
+    for (const check of this.hooks.guards.get(name) ?? []) {
+      const veto = check(...(args as unknown as never[])) as Veto;
+      if (veto) return veto;
+    }
+    return undefined;
+  }
+  weatherNow(pos: Pos, now = this.clock.now()): Weather {
+    // The same temperature all year round, and no sky.
+    if (pos.level < 0) return { kind: 'clear', intensity: 0, wind: 0, windDir: 0, celsius: 11 };
+    if (this.#forcedWeather) return this.#forcedWeather;
+    return this.hooks.weather.reduce((w, change) => change(w, pos, now), weatherAt(now, pos.x, pos.y));
+  }
+
+  // ---- To the clients ------------------------------------------------------------------------------------------------
+  readonly outbox = {
+    snapshot: (gateway: string, player: number, body: Uint8Array): void => {
+      const bytes = new Uint8Array(body.length + 1);
+      bytes[0] = serverProtocol.id('snapshot');
+      bytes.set(body, 1);
+      this.#post(gateway, [player, bytes, true]);
+    },
+  };
+  #post(gateway: string, frame: [number, Uint8Array, boolean]): void {
+    const list = this.#frames.get(gateway);
+    if (list) list.push(frame);
+    else this.#frames.set(gateway, [frame]);
+    if (this.#framesScheduled) return;
+    this.#framesScheduled = true;
+    // Everything a tick produces for one gateway leaves together.
+    queueMicrotask(() => {
+      this.#framesScheduled = false;
+      for (const [to, frames] of this.#frames) this.bus.send(to, 'gate.frames', frames);
+      this.#frames.clear();
+    });
+  }
+  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): void {
+    const gateway = this.world.players.get(player)?.gateway ?? this.players.directory.get(player)?.gateway;
+    if (gateway) this.#post(gateway, [player, serverProtocol.encode(name, data), false]);
+  }
+  toast(player: number, level: ServerMessages['toast']['level'], key: string, params: TextParams = {}): void {
+    this.send(player, 'toast', { level, text: textOf(key, params) });
+  }
+}
+
+export const textOf = (key: string, params: TextParams = {}): ServerMessages['toast']['text'] => ({
+  key,
+  params: Object.entries(params).map(([k, v]) => ({ key: k, value: typeof v === 'number' ? { t: 'number', v } : typeof v === 'string' ? { t: 'text', v } : v })),
+});

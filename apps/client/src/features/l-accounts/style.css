@@ -1,0 +1,26 @@
+.relief { position: absolute; inset: 0; width: 100%; height: 100%; }
+.title { position: relative; display: grid; align-items: end; min-height: 100%; padding: 1.5rem; }
+/* The relief fades where there is something to read. */
+.title::after { content: ''; position: absolute; inset: 35% 0 0; background: linear-gradient(transparent, var(--deep) 45%); }
+.title-text { position: relative; z-index: 1; display: grid; gap: 1rem; justify-items: start; max-width: 32rem; padding-bottom: max(1.5rem, 8dvh); }
+.title h1 { font-size: 2.5rem; }
+.title img { display: block; width: min(100%, 26rem); height: auto; }
+.slogan { font: italic 1.5625rem/1.2 var(--names); }
+.note { color: var(--muted); }
+.title .btn-primary { min-height: 3.5rem; min-width: 12rem; font-size: 1.125rem; }
+.language { justify-self: end; }
+.title > .language { position: absolute; top: 1rem; right: 1rem; z-index: 1; }
+.arrival { display: grid; grid-template-rows: minmax(11rem, 34dvh) auto; min-height: 100%; background: var(--sheet); }
+.arrival figure { position: relative; margin: 0; overflow: hidden; background: var(--deep); }
+.arrival figcaption { position: absolute; left: 1rem; right: 1rem; bottom: 0.5rem; font: italic 1.0625rem/1.3 var(--names); text-align: center; text-shadow: var(--relief); }
+.arrival-text { display: grid; gap: 0.875rem; align-content: start; padding: 0.5rem 1rem 2rem; max-width: 36rem; }
+.arrival h1 { font-size: 1.5625rem; }
+.choices { display: grid; gap: 0.625rem; margin-top: 0.5rem; }
+.problem { padding-inline-start: 0.75rem; border-inline-start: 4px solid var(--hurt); }
+@media (min-width: 56rem) {
+  .title { padding: 4rem; }
+  .title::after { inset: 0 40% 0 0; background: linear-gradient(to left, transparent, var(--deep) 55%); }
+  .arrival { grid-template: 1fr / 26.875rem 1fr; }
+  .arrival figure { order: 1; }
+  .arrival-text { align-content: center; padding: 2rem; }
+}

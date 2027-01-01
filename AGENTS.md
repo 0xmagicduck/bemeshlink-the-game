@@ -10,17 +10,27 @@ Single source of truth for anyone (human or agent) changing this repository. Rea
 
 | Path | Content | Owner |
 |---|---|---|
-| `packages/shared` | protocol, types, coordinates, relief, pure rules, SQL contracts | orchestrator only after phase 1 |
+| `packages/shared` | protocol, types, coordinates, relief, pure rules, names shared between modules | orchestrator only after phase 1 |
+| `packages/shared/src/rules/<lot>` | pure rules of a lot, used by server and client; the radio link budget is `rules/d-radio/index.ts` | the lot |
 | `packages/content/src/<lot>` | game data | the lot |
 | `apps/server/src/core` | processes, bus, zones, persistence, module loader | lot B |
 | `apps/server/src/modules/<lot>` | server systems, loaded automatically | the lot |
 | `apps/client/src/core` | network, prediction, scene, UI kit, i18n runtime | lot C |
 | `apps/client/src/features/<lot>` | client features, loaded automatically | the lot |
 | `tools/<lot>` | map pipeline, atlas, bots | the lot |
-| `infra/` | Docker Compose, Caddy, backup | orchestrator |
+| `infra/`, `compose.yaml` | Docker images, Compose, Caddy, backup | orchestrator |
 | `e2e/<lot>` | Playwright specs | the lot |
 
-Lots: `a-world`, `b-zones`, `c-render`, `d-radio`, `e-content`, `f-art`, `g-survival`, `h-combat`, `i-clans`, `j-director`, `k-interface`, `l-accounts`. A lot writes only in its folders (plus its migrations, inside its server module). If you need a change elsewhere, make the smallest one that unblocks you, only if it cannot wait, and report it as a deviation. For `packages/shared`, do not edit: report the exact change you need.
+Lots: `a-world`, `b-zones`, `c-render`, `d-radio`, `e-content`, `f-art`, `g-survival`, `h-combat`, `i-clans`, `j-director`, `k-interface`, `l-accounts`, `n-economy`, `o-story`, `p-mines`, `q-homes`, `r-animals`, and `m-audio` (sound and music, last). A lot writes only in its folders (plus its migrations, inside its server module). If you need a change elsewhere, make the smallest one that unblocks you, only if it cannot wait, and report it as a deviation. For `packages/shared`, do not edit: report the exact change you need, `rules/<lot>` excepted.
+
+## Extending without editing the core
+
+- **Server**: `apps/server/src/modules/<lot>/index.ts` exports `module: ServerModule`. Everything a module can do is in `apps/server/src/core/api.ts`.
+- **Client**: `apps/client/src/features/<lot>/index.ts(x)` exports `feature: ClientFeature`. Everything is in `apps/client/src/core/api.ts`. Buttons that act on a nearby tile come from `tileActions`; a reading that an object must give (clock, compass, receiver) declares `needs`. Sounds: only emit cues (`ctx.sound.cue('step.grass', { at })`); lot M makes them heard.
+- **Content**: `packages/content/src/<lot>/index.ts` exports its definitions. Ids come from `lotIds('<lot>')(n)`, 3072 per lot, and never change once on `main`. Grounds and biomes are bytes (0 to 255) common to all lots: lot A numbers them.
+- **Names between modules** (events, effects, service methods, replicas, mail, bus messages): add yours by merging from your own folder, `declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }`. Same for `Guards` in `core/api.ts`. `emit` announces, `guard`/`allowed` may refuse, `answer`/`ask` returns a value from another module.
+- **Tables**: the first migration already holds those planned for every lot; add columns or tables in `apps/server/src/modules/<lot>/migrations`.
+- Code marked `provisional` belongs to the lot of its folder, which replaces it.
 
 ## Commands
 
@@ -30,7 +40,7 @@ Node 26, npm workspaces. Node runs the TypeScript sources directly: there is no 
 npm ci                 install
 npm run infra:up       start PostgreSQL and Valkey (waits until healthy)
 npm run infra:down     stop them (add `-- -v` to drop the data)
-npm run dev            two server processes + the client
+npm run dev            two server processes + the client (needs infra:up)
 npm run lint           oxlint
 npm run typecheck      tsc
 npm test               unit tests (no service needed)
@@ -38,10 +48,12 @@ npm run test:int       integration tests (needs infra:up)
 npm run build          client bundle
 npm run test:e2e       Playwright (needs infra:up; starts the game itself)
 npm run check          lint + typecheck + unit + build
-docker compose up      the whole game on http://localhost:8080
+docker compose up      the whole game on http://localhost:8080 (add `--build` after a change)
 ```
 
 Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, server processes +10 and +11, client +20. When several checkouts run at once, each sets its own `BML_PORT_BASE` and `COMPOSE_PROJECT_NAME` in `.env`. Never hard-code a port.
+
+`BML_E2E_URL=http://localhost:8080 npm run test:e2e` plays against a game that already runs; specs that need the test mode or one server per browser skip themselves. Integration tests and bots use `apps/server/src/core/testing.ts` (several processes in one, and a client without a screen), browser specs use `e2e/game.ts`.
 
 ## Code conventions
 
@@ -66,6 +78,9 @@ Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, 
 
 - World coordinates exceed float32: keep the Pixi scene relative to the camera; never hand world coordinates to the GPU.
 - Metres per tile depend on latitude. Correct only for radio. Movement, combat and weapon ranges are in tiles, the same everywhere.
+- A position has a level (`Pos`: 0 is the ground, negative is below). Comparing only `x` and `y` is a bug: use the spatial queries of the core, which stay on one level.
+- `near` also returns what stands behind a wall. Before telling a player about something, ask `ctx.canPerceive`; snapshots already do.
+- Riders, mount and towed cart share one position and cross a border together in one transaction. Move the carrier, never a rider.
 - The world wraps in X at the antimeridian and stops in Y at the poles: use the helpers in `shared/coords`.
 - A neighbour entity may be a ghost owned by another process: read it, never write it. Effects on a ghost go through the bus.
 - The zone owner and the process that holds the player's socket are often different.
