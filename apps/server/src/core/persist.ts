@@ -1,0 +1,240 @@
+import type { Mail, MailTarget, TileChange } from '@bml/shared';
+import { tileKey, zoneIdAt } from '@bml/shared';
+import type { Pool, PoolClient } from 'pg';
+import type { Persist } from './api.ts';
+import { transaction } from './db.ts';
+import type { Log } from './log.ts';
+import { type Box, PlayerEnt, type World } from './world.ts';
+
+/** The database says that another process has taken over something we are writing. */
+export class Fenced extends Error {
+  override name = 'Fenced';
+}
+
+type MailRow = { id: number; target: string; type: string; payload: unknown };
+type PlayerRow = { id: number; x: number; y: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
+type Copy = {
+  state: 'pending' | 'written' | 'dropped';
+  now: number;
+  zones: { id: number; epoch: number; data: object | null }[];
+  services: { name: string; epoch: number }[];
+  players: PlayerRow[];
+  entities: { id: number; zone_id: number; kind: string; def: number; x: number; y: number; comps: object; data: object }[];
+  removedEntities: number[];
+  containers: { id: number; owner_kind: string; owner_id: string; kind: string; slots: unknown }[];
+  removedContainers: number[];
+  tiles: { tile: number; zone_id: number; ground: number | null; object: number | null }[];
+  mailOut: MailRow[];
+  mailDone: number[];
+  // oxlint-disable-next-line typescript/no-explicit-any
+  modules: { hook: Persist<any>; copy: unknown }[];
+};
+/** What must leave memory in the same instant as the copy is taken. */
+export type Departure = { player: PlayerEnt; owner: string | null };
+
+export const targetKey = (to: MailTarget): string => ('player' in to ? `player:${to.player}` : 'zone' in to ? `zone:${to.zone}` : `service:${to.service}`);
+/** `act` is an animation: replaying it after a restart would be wrong. */
+const saved = ({ pos: _pos, act: _act, ...rest }: object & { pos?: unknown; act?: unknown }): object => rest;
+
+/**
+ * The only writer of the world. Everything dirty is copied in one go, without awaiting, then written in one
+ * transaction: a transfer between two containers is always whole. After a failure the copy is kept and written again,
+ * in order, before the next one.
+ */
+export class Persistence {
+  #pool: Pool;
+  #world: World;
+  #log: Log;
+  #now: () => number;
+  #backlog: Copy[] = [];
+  #running: Promise<void> = Promise.resolve();
+  // oxlint-disable-next-line typescript/no-explicit-any
+  hooks: { hook: Persist<any>; active: () => boolean }[] = [];
+  /** Name and epoch of the global services this process runs. */
+  services: () => { name: string; epoch: number }[] = () => [];
+  mailOut: MailRow[] = [];
+  mailDone: number[] = [];
+  /** Called once when a write was refused: the whole process must forget its state. */
+  onFenced: (why: Fenced) => void = () => undefined;
+  lastMs = 0;
+
+  constructor(pool: Pool, world: World, log: Log, now: () => number) {
+    this.#pool = pool;
+    this.#world = world;
+    this.#log = log;
+    this.#now = now;
+  }
+
+  queueMail<K extends keyof Mail>(id: number, to: MailTarget, type: K, payload: Mail[K]): void {
+    this.mailOut.push({ id, target: targetKey(to), type, payload });
+  }
+
+  #copy(leaving: Departure[]): Copy {
+    const w = this.#world;
+    const owners = new Map(leaving.map((l) => [l.player, l.owner]));
+    for (const { player } of leaving) w.dirtyEntities.add(player);
+    const copy: Copy = {
+      state: 'pending',
+      now: this.#now(),
+      zones: [...w.zones.values()].map((z) => {
+        const data = z.dataDirty ? structuredClone(z.data) : null;
+        z.dataDirty = false;
+        return { id: z.id, epoch: z.epoch, data };
+      }),
+      services: this.services(),
+      players: [],
+      entities: [],
+      removedEntities: [...w.removedEntities],
+      containers: [...w.dirtyContainers].map((c) => containerRow(w, c)),
+      removedContainers: [...w.removedContainers],
+      tiles: [...w.dirtyTiles.values()].map((t: TileChange) => ({ tile: tileKey(t.x, t.y), zone_id: zoneIdAt(t.x, t.y), ground: t.ground ?? null, object: t.object ?? null })),
+      mailOut: this.mailOut,
+      mailDone: this.mailDone,
+      modules: [],
+    };
+    for (const e of w.dirtyEntities) {
+      const state = { id: e.id, x: e.pos.x, y: e.pos.y, comps: structuredClone(saved(e.comps)), data: structuredClone(e.data) };
+      if (e instanceof PlayerEnt) {
+        const gone = owners.has(e);
+        copy.players.push({ ...state, epoch: e.epoch, next: gone ? e.epoch + 1 : e.epoch, owner: gone ? owners.get(e)! : 'same' });
+      } else copy.entities.push({ ...state, zone_id: e.zone, kind: e.kind, def: e.def });
+    }
+    for (const { hook, active } of this.hooks) {
+      const own: unknown = active() ? hook.copy() : undefined;
+      if (own !== undefined) copy.modules.push({ hook, copy: own });
+    }
+    w.dirtyEntities.clear();
+    w.dirtyContainers.clear();
+    w.removedEntities.clear();
+    w.removedContainers.clear();
+    w.dirtyTiles.clear();
+    this.mailOut = [];
+    this.mailDone = [];
+    return copy;
+  }
+
+  #push(leaving: Departure[], after?: () => void): Copy {
+    const copy = this.#copy(leaving);
+    this.#backlog.push(copy);
+    after?.();
+    return copy;
+  }
+  /** Writes the backlog once. Rejects if `copy` is not part of what was written. */
+  #run(copy: Copy): Promise<void> {
+    const run = this.#running.then(async () => {
+      if (copy.state === 'pending') await this.#drain();
+      if (copy.state === 'dropped') throw new Fenced('the state was dropped');
+    });
+    this.#running = run.catch(() => undefined);
+    return run;
+  }
+  /**
+   * Saves everything dirty now. `leaving` players change epoch in the same transaction. `after` runs synchronously
+   * right after the copy, before anything else can change the state: this is where departures leave memory.
+   */
+  flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
+    return this.#run(this.#push(leaving, after));
+  }
+  /** Like `flush`, but insists until it is written. Rejects only when another process has taken over. */
+  async commit(leaving: Departure[] = [], after?: () => void): Promise<void> {
+    const copy = this.#push(leaving, after);
+    for (;;) {
+      try {
+        return await this.#run(copy);
+      } catch (e) {
+        if (e instanceof Fenced) throw e;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  }
+  forget(): void {
+    for (const copy of this.#backlog) copy.state = 'dropped';
+    this.#backlog = [];
+    this.mailOut = [];
+    this.mailDone = [];
+  }
+
+  async #drain(): Promise<void> {
+    // Several flushes may have been asked while one was running: one transaction takes them all.
+    const copies = [...this.#backlog];
+    const started = performance.now();
+    try {
+      await transaction(this.#pool, async (tx) => {
+        for (const copy of copies) await write(tx, copy);
+      });
+    } catch (e) {
+      if (e instanceof Fenced) {
+        this.forget();
+        this.onFenced(e);
+      } else this.#log('error', 'flush failed, will retry', { error: (e as Error).message, pending: copies.length });
+      throw e;
+    }
+    this.#backlog.splice(0, copies.length);
+    for (const copy of copies) copy.state = 'written';
+    this.lastMs = performance.now() - started;
+  }
+}
+
+function containerRow(world: World, c: Box): Copy['containers'][number] {
+  const owner = world.entities.get(c.owner);
+  return { id: c.id, owner_kind: owner?.kind === 'player' ? 'player' : 'entity', owner_id: String(c.owner), kind: c.kind, slots: c.slots.map((s) => (s ? { ...s } : null)) };
+}
+
+/** Each statement handles a whole table at once. The first ones check the epochs and lock the rows. */
+async function write(tx: PoolClient, c: Copy): Promise<void> {
+  const check = (what: string, expected: number, got: number | null): void => {
+    if (got !== expected) throw new Fenced(`${what}: ${expected - (got ?? 0)} of ${expected} belong to another process`);
+  };
+  if (c.zones.length) {
+    const r = await tx.query(
+      `UPDATE zones z SET last_simulated_at = $2, data = coalesce(nullif(d.data, 'null'), z.data)
+       FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, epoch bigint, data jsonb) WHERE z.id = d.id AND z.epoch = d.epoch`,
+      [JSON.stringify(c.zones), c.now],
+    );
+    check('zones', c.zones.length, r.rowCount);
+  }
+  if (c.services.length) {
+    const r = await tx.query('SELECT s.name FROM services s JOIN jsonb_to_recordset($1::jsonb) AS d(name text, epoch bigint) ON s.name = d.name AND s.epoch = d.epoch FOR SHARE OF s', [JSON.stringify(c.services)]);
+    check('services', c.services.length, r.rowCount);
+  }
+  if (c.players.length) {
+    const r = await tx.query(
+      `UPDATE players p SET x = d.x, y = d.y, epoch = d.next, owner = CASE WHEN d.owner = 'same' THEN p.owner ELSE d.owner END, comps = d.comps, data = d.data, updated_at = now()
+       FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, x float8, y float8, epoch bigint, next bigint, owner text, comps jsonb, data jsonb)
+       WHERE p.id = d.id AND p.epoch = d.epoch`,
+      [JSON.stringify(c.players)],
+    );
+    check('players', c.players.length, r.rowCount);
+  }
+  if (c.entities.length) {
+    await tx.query(
+      `INSERT INTO entities (id, zone_id, kind, def, x, y, comps, data)
+       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, zone_id bigint, kind text, def int, x float8, y float8, comps jsonb, data jsonb)
+       ON CONFLICT (id) DO UPDATE SET zone_id = excluded.zone_id, x = excluded.x, y = excluded.y, comps = excluded.comps, data = excluded.data`,
+      [JSON.stringify(c.entities)],
+    );
+  }
+  if (c.removedEntities.length) await tx.query('DELETE FROM entities WHERE id = ANY($1)', [c.removedEntities]);
+  if (c.containers.length) {
+    await tx.query(
+      `INSERT INTO containers (id, owner_kind, owner_id, kind, slots)
+       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, owner_kind text, owner_id text, kind text, slots jsonb)
+       ON CONFLICT (id) DO UPDATE SET owner_kind = excluded.owner_kind, owner_id = excluded.owner_id, kind = excluded.kind, slots = excluded.slots`,
+      [JSON.stringify(c.containers)],
+    );
+  }
+  if (c.removedContainers.length) await tx.query('DELETE FROM containers WHERE id = ANY($1)', [c.removedContainers]);
+  if (c.tiles.length) {
+    await tx.query(
+      `INSERT INTO tile_changes (tile, zone_id, ground, object, changed_at)
+       SELECT d.tile, d.zone_id, d.ground, d.object, $2 FROM jsonb_to_recordset($1::jsonb) AS d(tile bigint, zone_id bigint, ground int, object int)
+       ON CONFLICT (tile) DO UPDATE SET ground = excluded.ground, object = excluded.object, changed_at = excluded.changed_at`,
+      [JSON.stringify(c.tiles), c.now],
+    );
+  }
+  if (c.mailOut.length) {
+    await tx.query('INSERT INTO mail (id, target, type, payload) SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(id bigint, target text, type text, payload jsonb) ON CONFLICT (id) DO NOTHING', [JSON.stringify(c.mailOut)]);
+  }
+  if (c.mailDone.length) await tx.query('DELETE FROM mail WHERE id = ANY($1)', [c.mailDone]);
+  for (const { hook, copy } of c.modules) await hook.write(tx, copy);
+}

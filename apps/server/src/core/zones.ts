@@ -1,0 +1,300 @@
+import { chunkOrigin, hash, snapshot, Reader, type TileChange, tileOf, zoneIdAt, zoneOf, type PartialComponents, type EntityKind, type ItemStack } from '@bml/shared';
+import type { Zone } from './api.ts';
+import type { Core } from './core.ts';
+import { writeSnapshot } from './interest.ts';
+import { Ent, type OwnedZone, applyChange, chunksAround, zoneOfChunk } from './world.ts';
+
+/** Chunks sent and simulated around a player: two on each side, one more than what a screen shows. */
+export const VIEW_CHUNKS = 2;
+const MAINTAIN_MS = 250;
+const SUBSCRIPTION_MS = 2000;
+
+type Subscriber = { chunks: Set<number>; ready: Set<number>; known: Set<number>; at: number };
+type GhostFrame = { chunks: { chunk: number; changes: TileChange[] }[]; tiles: TileChange[]; snapshot?: Uint8Array };
+
+/** Which process simulates which zone, and what neighbours tell each other about their border. */
+export class Zones {
+  #core: Core;
+  #loading = new Map<number, Promise<void>>();
+  /** Leases held, loading and closing zones included. */
+  #held = new Set<number>();
+  /** Neighbours that keep ghosts of our entities. */
+  #subscribers = new Map<string, Subscriber>();
+  #subscriptions = new Map<string, { key: string; at: number }>();
+  #timer: NodeJS.Timeout | undefined;
+  #renewedAt = performance.now();
+
+  constructor(core: Core) {
+    this.#core = core;
+    const { bus } = core;
+    bus.on<number>('zone.want', (zone) => this.ensure(zone));
+    bus.on<number[]>('zone.watch', (chunks, from) => this.#watch(from, chunks));
+    bus.on<GhostFrame>('zone.ghosts', (frame, from) => this.#ghosts(frame, from));
+  }
+
+  start(): void {
+    const loop = async (): Promise<void> => {
+      try {
+        await this.#maintain();
+      } catch (e) {
+        this.#core.log('warn', 'maintenance failed', { error: (e as Error).message });
+        // Leases expire by themselves in Valkey: past that point another process may own our zones.
+        if (performance.now() - this.#renewedAt > this.#core.config.leaseMs) this.#core.reset('leases expired');
+      }
+      if (this.#timer) this.#timer = setTimeout(() => void loop(), MAINTAIN_MS);
+    };
+    this.#timer = setTimeout(() => void loop(), 0);
+  }
+  stop(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+  }
+
+  /** The process that should simulate a zone nobody holds. */
+  assigned(zone: number): string {
+    const { bus, config } = this.#core;
+    const peers = bus.peers.length ? bus.peers : [config.id];
+    if (config.parity) {
+      const wanted = peers.find((p) => p.startsWith(`p${zoneOf(zone).x % 2}-`));
+      if (wanted) return wanted;
+    }
+    // Rendezvous hashing: when a process comes or goes, only its own zones move.
+    const score = (peer: string): number => hash(zone, ...Array.from(peer, (ch) => ch.charCodeAt(0)));
+    return peers.reduce((best, p) => (score(p) > score(best) ? p : best));
+  }
+
+  /** Makes sure a zone is simulated somewhere and says where. */
+  async locate(zone: number): Promise<string> {
+    const { bus, config, world } = this.#core;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (world.zones.has(zone)) return config.id;
+      const [holder] = await bus.holders([`zone:${zone}`]);
+      if (holder && holder !== config.id && bus.peers.includes(holder)) return holder;
+      if (!holder) {
+        const target = this.assigned(zone);
+        if (target === config.id) await this.ensure(zone);
+        else await bus.call(target, 'zone.want', zone, 3000).catch(() => undefined);
+        continue;
+      }
+      // Held by a dead process until its lease expires, or loading and closing here.
+      await (this.#loading.get(zone) ?? new Promise((r) => setTimeout(r, 300)));
+    }
+    throw new Error('no process can take this zone');
+  }
+
+  /** Takes the lease and loads the zone, unless somebody else holds it. */
+  ensure(zone: number): Promise<void> {
+    const owned = this.#core.world.zones.get(zone);
+    if (owned) {
+      owned.wantedAt = performance.now();
+      return Promise.resolve();
+    }
+    const running = this.#loading.get(zone);
+    if (running) return running;
+    const load = this.#load(zone).finally(() => this.#loading.delete(zone));
+    this.#loading.set(zone, load);
+    return load;
+  }
+
+  async #load(id: number): Promise<void> {
+    const { bus, db, world, config, log, clock } = this.#core;
+    // Ours, and still being saved by `#unload`: it will be free in a moment.
+    if (this.#held.has(id) || this.#core.stopping || !(await bus.acquire(`zone:${id}`))) return;
+    this.#held.add(id);
+    try {
+      // Waits for a transaction of the previous owner that would be in flight, then shuts the door behind it.
+      const { rows } = await db.query<{ epoch: number; last: number | null; data: Record<string, object> }>(
+        'INSERT INTO zones (id, epoch, owner) VALUES ($1, 1, $2) ON CONFLICT (id) DO UPDATE SET epoch = zones.epoch + 1, owner = $2 RETURNING epoch, last_simulated_at AS last, data',
+        [id, config.id],
+      );
+      const [terrain, entities, containers, tiles] = await Promise.all([
+        this.#core.terrain(id),
+        db.query<{ id: number; kind: EntityKind; def: number; x: number; y: number; comps: PartialComponents; data: Record<string, object> }>('SELECT id, kind, def, x, y, comps, data FROM entities WHERE zone_id = $1', [id]),
+        db.query<{ id: number; owner_id: string; kind: 'chest'; slots: (ItemStack | null)[] }>("SELECT c.id, c.owner_id, c.kind, c.slots FROM containers c JOIN entities e ON c.owner_id = e.id::text WHERE c.owner_kind = 'entity' AND e.zone_id = $1", [id]),
+        db.query<{ tile: number; ground: number | null; object: number | null }>('SELECT tile, ground, object FROM tile_changes WHERE zone_id = $1', [id]),
+      ]);
+      const { epoch, last, data } = rows[0]!;
+      const zone: OwnedZone = { id, epoch, terrain, pois: terrain.pois, data, dataDirty: false, changes: new Map(), wantedAt: performance.now() };
+      for (const { tile, ground, object } of tiles.rows) {
+        const change: TileChange = { ...tileOf(tile), ...(ground !== null && { ground }), ...(object !== null && { object }) };
+        zone.changes.set(tile, change);
+        applyChange(terrain, change);
+      }
+      this.#dropForeign(id);
+      world.zones.set(id, zone);
+      const byId = new Map<string, Ent>();
+      for (const row of entities.rows) {
+        const e = new Ent(row.id, row.kind, row.def, { x: row.x, y: row.y }, row.comps);
+        e.persistent = true;
+        e.data = row.data;
+        byId.set(String(row.id), e);
+        world.add(e);
+      }
+      for (const c of containers.rows) byId.get(c.owner_id)?.containers.push({ id: c.id, kind: c.kind, owner: Number(c.owner_id), slots: c.slots.map((s) => s ?? undefined) });
+      for (const hook of this.#core.hooks.zoneLoad) this.#core.guarded('zone load', () => hook(zone, last === null ? 0 : Math.max(clock.now() - last, 0), terrain));
+      log('info', 'zone loaded', { epoch, entities: entities.rows.length });
+    } catch (e) {
+      this.#held.delete(id);
+      await bus.release(`zone:${id}`).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Saves and forgets idle zones, then gives their lease back. Nobody is inside. */
+  async #unload(zones: OwnedZone[]): Promise<void> {
+    const { world, persistence, bus, hooks } = this.#core;
+    for (const z of zones) for (const hook of hooks.zoneUnload) this.#core.guarded('zone unload', () => hook(z));
+    await persistence.commit([], () => {
+      for (const z of zones) {
+        for (const e of world.entities.values()) if (!e.ghost && e.zone === z.id) world.forget(e);
+        world.zones.delete(z.id);
+      }
+    });
+    await Promise.all(
+      zones.map(async (z) => {
+        await bus.release(`zone:${z.id}`);
+        this.#held.delete(z.id);
+      }),
+    );
+  }
+
+  async #maintain(): Promise<void> {
+    const { bus, world, config } = this.#core;
+    const now = performance.now();
+    await bus.heartbeat();
+    const services = this.#core.services.held();
+    const lost = await bus.renew([...[...this.#held].map((z) => `zone:${z}`), ...services.map((s) => `service:${s}`)]);
+    if (lost.length) return this.#core.reset('leases lost');
+    this.#renewedAt = performance.now();
+    await this.#core.services.elect();
+
+    const chunks = new Set<number>();
+    for (const p of world.players.values()) for (const c of chunksAround(p.pos, VIEW_CHUNKS)) chunks.add(c);
+    const foreign = new Map<number, number[]>();
+    const keep = (chunk: number): void => {
+      const zone = world.zones.get(zoneOfChunk(chunk));
+      if (zone) zone.wantedAt = now;
+    };
+    for (const c of chunks) {
+      const zone = zoneOfChunk(c);
+      if (world.zones.has(zone)) keep(c);
+      else if (foreign.has(zone)) foreign.get(zone)!.push(c);
+      else foreign.set(zone, [c]);
+    }
+    for (const [peer, sub] of this.#subscribers) {
+      if (!bus.peers.includes(peer) || now - sub.at > SUBSCRIPTION_MS * 5) this.#subscribers.delete(peer);
+      else for (const c of sub.chunks) keep(c);
+    }
+
+    const ids = [...foreign.keys()];
+    const holders = await bus.holders(ids.map((z) => `zone:${z}`));
+    ids.forEach((zone, i) => {
+      const holder = holders[i];
+      if (holder && holder !== config.id && bus.peers.includes(holder)) this.#follow(zone, holder);
+      else if (!holder) {
+        const target = this.assigned(zone);
+        if (target === config.id) this.ensure(zone).catch((e: Error) => this.#core.log('error', 'zone load failed', { error: e.message }));
+        else bus.send(target, 'zone.want', zone);
+      }
+    });
+    for (const zone of world.foreign.keys()) if (!foreign.has(zone)) this.#dropForeign(zone);
+
+    const perPeer = new Map<string, number[]>([...this.#subscriptions.keys()].map((p) => [p, []]));
+    for (const [zone, { proc, terrain }] of world.foreign) {
+      if (!terrain) continue;
+      const list = perPeer.get(proc) ?? [];
+      list.push(...(foreign.get(zone) ?? []));
+      perPeer.set(proc, list);
+    }
+    for (const [peer, list] of perPeer) {
+      const key = list.toSorted((a, b) => a - b).join();
+      const sent = this.#subscriptions.get(peer);
+      if (sent?.key === key && now - sent.at < SUBSCRIPTION_MS) continue;
+      bus.send(peer, 'zone.watch', list);
+      if (list.length) this.#subscriptions.set(peer, { key, at: now });
+      else this.#subscriptions.delete(peer);
+    }
+    // Chunks we no longer watch, and ghosts left behind by a handoff.
+    for (const c of world.foreignChunks) if (!chunks.has(c)) world.foreignChunks.delete(c);
+    for (const e of world.entities.values()) if (e.ghost && !world.foreignChunks.has(e.chunk) && !world.zones.has(e.zone)) world.forget(e);
+
+    const idle = [...world.zones.values()].filter((z) => now - z.wantedAt > config.zoneIdleMs);
+    if (idle.length) await this.#unload(idle);
+  }
+
+  #follow(zone: number, proc: string): void {
+    const { world } = this.#core;
+    const known = world.foreign.get(zone);
+    if (known?.proc === proc) return;
+    // A new owner: everything the former one told us may be out of date.
+    if (known) this.#dropForeign(zone);
+    const entry = { proc, terrain: undefined, changes: new Map() };
+    world.foreign.set(zone, entry);
+    this.#core.terrain(zone).then(
+      (terrain) => Object.assign(entry, { terrain }),
+      () => world.foreign.get(zone) === entry && world.foreign.delete(zone),
+    );
+  }
+  #dropForeign(zone: number): void {
+    const { world } = this.#core;
+    if (!world.foreign.delete(zone)) return;
+    for (const c of world.foreignChunks) if (zoneOfChunk(c) === zone) world.foreignChunks.delete(c);
+    for (const e of world.entities.values()) if (e.ghost && e.zone === zone) world.forget(e);
+  }
+
+  // ---- Border ------------------------------------------------------------------------------------------------
+  #watch(peer: string, list: number[]): void {
+    const chunks = new Set(list);
+    const sub = this.#subscribers.get(peer);
+    if (!chunks.size) this.#subscribers.delete(peer);
+    else if (sub) {
+      sub.chunks = chunks;
+      sub.at = performance.now();
+      for (const c of sub.ready) if (!chunks.has(c)) sub.ready.delete(c);
+    } else this.#subscribers.set(peer, { chunks, ready: new Set(), known: new Set(), at: performance.now() });
+  }
+
+  /** End of tick: the neighbours are viewers like the players. */
+  publish(tick: number): void {
+    const { world, bus } = this.#core;
+    for (const [peer, sub] of this.#subscribers) {
+      const chunks: GhostFrame['chunks'] = [];
+      for (const chunk of sub.chunks) {
+        if (sub.ready.has(chunk) || !world.zones.has(zoneOfChunk(chunk))) continue;
+        sub.ready.add(chunk);
+        chunks.push({ chunk, changes: world.changesIn(chunk) });
+      }
+      const fresh = new Set(chunks.map((c) => c.chunk));
+      const tiles = [...world.tileEvents].filter(([c]) => sub.ready.has(c) && !fresh.has(c)).flatMap(([, list]) => list);
+      const bytes = writeSnapshot(world, tick, { known: sub.known, chunks: sub.ready, reset: false, ghosts: false });
+      if (chunks.length || tiles.length || bytes) bus.send(peer, 'zone.ghosts', { chunks, tiles, ...(bytes && { snapshot: bytes }) } satisfies GhostFrame);
+    }
+  }
+  #ghosts(frame: GhostFrame, from: string): void {
+    const { world } = this.#core;
+    for (const { chunk, changes } of frame.chunks) {
+      const o = chunkOrigin(chunk);
+      if (world.foreign.get(zoneIdAt(o.x, o.y))?.proc !== from) continue;
+      for (const change of changes) world.applyTile(change);
+      world.foreignChunks.add(chunk);
+    }
+    for (const change of frame.tiles) if (world.foreign.get(zoneIdAt(change.x, change.y))?.proc === from) world.applyTile(change);
+    if (!frame.snapshot) return;
+    const snap = snapshot.read(new Reader(frame.snapshot));
+    for (const e of snap.enter) world.upsertGhost(e, from);
+    for (const e of snap.change) world.updateGhost(e.id, e.comps, from);
+    for (const id of snap.leave) world.dropGhost(id, from);
+  }
+
+  list(): Iterable<Zone> {
+    return this.#core.world.zones.values();
+  }
+  /** After a reset: the leases that are still ours go back at once. */
+  async releaseAll(): Promise<void> {
+    const held = [...this.#held];
+    this.#held.clear();
+    this.#subscribers.clear();
+    this.#subscriptions.clear();
+    await Promise.all(held.map((z) => this.#core.bus.release(`zone:${z}`).catch(() => undefined)));
+  }
+}

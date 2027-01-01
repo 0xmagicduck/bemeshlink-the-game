@@ -15,8 +15,8 @@ export const name = str(24);
 export const rotation = u8;
 
 export const CHUNK_AREA = CHUNK_TILES * CHUNK_TILES;
-export const groundLayer = runs((n) => new Uint8Array(n), CHUNK_AREA);
-export const objectLayer = runs((n) => new Uint16Array(n), CHUNK_AREA);
+export const groundLayer = runs((n): Uint8Array => new Uint8Array(n), CHUNK_AREA);
+export const objectLayer = runs((n): Uint16Array => new Uint16Array(n), CHUNK_AREA);
 
 /** One stack of items. `ref` links the item to something with an id: a radio node, a claim key, a blueprint. */
 export const itemStack = struct({

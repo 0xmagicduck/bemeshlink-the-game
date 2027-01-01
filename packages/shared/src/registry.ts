@@ -1,6 +1,6 @@
 import type { RadioDef } from './content.ts';
 import type { Vec } from './coords.ts';
-import type { DamageKind, I18nText } from './protocol/common.ts';
+import type { DamageKind, I18nText, ItemStack, Weather } from './protocol/common.ts';
 import type { PowerLoad } from './rules/power.ts';
 import type { RaidSlot } from './rules/protection.ts';
 
@@ -16,6 +16,8 @@ import type { RaidSlot } from './rules/protection.ts';
 /** Events inside one process, in the same tick, where the fact happens (`ctx.events`). */
 export interface ServerEvents {
   'player.entered': { player: number; firstTime: boolean };
+  /** A client has just (re)connected to this avatar and knows nothing: send it the private state of your lot. */
+  'player.connected': { player: number };
   'player.left': { player: number };
   'player.died': { player: number; killer?: number; cause: I18nText };
   'player.respawned': { player: number };
@@ -67,33 +69,36 @@ export type RadioNodeSpec = {
 };
 
 /** Requests to the global services (`ctx.service(name).call`). One method = one line: [payload, result]. */
+export interface RadioMethods {
+  'node.set': [RadioNodeSpec, void];
+  'node.remove': [{ id: number }, void];
+  /** New load or battery of the installation that feeds the node. */
+  'node.power': [{ id: number; power: RadioNodeSpec['power'] }, void];
+  /** For fast travel: is there a radio path now between any node of these two lists of structures? */
+  linked: [{ from: number[]; to: number[] }, boolean];
+  /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
+  'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
+  'channel.remove': [{ id: number }, void];
+  /** The account is being deleted. */
+  forget: [{ player: number }, void];
+}
+export interface ClansMethods {
+  /** Points scored in the war between these two clans; ignored when there is none. */
+  'war.score': [{ by: number; against: number; points: number; reason: string }, void];
+  'claim.removed': [{ claim: number }, void];
+  forget: [{ player: number }, void];
+}
+export interface DirectorMethods {
+  /** Public chronicle. Never a position, never a message body. */
+  note: [{ text: I18nText }, void];
+  /** What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). */
+  report: [{ zone: number; counts: Record<string, number> }, void];
+  forget: [{ player: number }, void];
+}
 export interface ServiceMethods {
-  radio: {
-    'node.set': [RadioNodeSpec, void];
-    'node.remove': [{ id: number }, void];
-    /** New load or battery of the installation that feeds the node. */
-    'node.power': [{ id: number; power: RadioNodeSpec['power'] }, void];
-    /** For fast travel: is there a radio path now between any node of these two lists of structures? */
-    linked: [{ from: number[]; to: number[] }, boolean];
-    /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
-    'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
-    'channel.remove': [{ id: number }, void];
-    /** The account is being deleted. */
-    forget: [{ player: number }, void];
-  };
-  clans: {
-    /** Points scored in the war between these two clans; ignored when there is none. */
-    'war.score': [{ by: number; against: number; points: number; reason: string }, void];
-    'claim.removed': [{ claim: number }, void];
-    forget: [{ player: number }, void];
-  };
-  director: {
-    /** Public chronicle. Never a position, never a message body. */
-    note: [{ text: I18nText }, void];
-    /** What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). */
-    report: [{ zone: number; counts: Record<string, number> }, void];
-    forget: [{ player: number }, void];
-  };
+  radio: RadioMethods;
+  clans: ClansMethods;
+  director: DirectorMethods;
 }
 export type ServiceName = keyof ServiceMethods;
 
@@ -121,12 +126,13 @@ export type ReplicaTopic = keyof Replicas;
  * move items between two processes, or to someone absent.
  */
 export interface Mail {
-  /** Items for a player, wherever he is; what does not fit stays in the mail. */
-  items: { stacks: import('./protocol/common.ts').ItemStack[]; reason: I18nText };
+  /** Items for a player, delivered when he is in the world; what does not fit falls at his feet. */
+  items: { stacks: ItemStack[]; reason: I18nText };
 }
 export type MailTarget = { player: number } | { zone: number } | { service: ServiceName };
 
 /** Messages between the instances of one module in different processes (`ctx.bus`). Lots add theirs by merging. */
 export interface BusMessages {
-  'core.noop': null;
+  /** Test mode: forces the weather everywhere, or gives it back. */
+  'core.weather': Weather | null;
 }
