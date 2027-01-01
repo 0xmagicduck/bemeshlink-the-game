@@ -23,9 +23,9 @@ jobs:
       - id: ready
         run: |
           if [ -z "$HOST" ] || [ -z "$USER_NAME" ] || [ -z "$KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
-            echo "::notice::Deployment is inactive: the DEPLOY_* secrets are missing (see docs/DEPLOY.md)."
+            echo "::notice::Deployment is inactive: the DEPLOY_* secrets are missing."
             echo "ok=false" >> "$GITHUB_OUTPUT"
-          elif ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+          elif ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then # grep would accept a second line
             echo "::error::Invalid version"; exit 1
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"

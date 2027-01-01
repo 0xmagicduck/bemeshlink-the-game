@@ -135,6 +135,15 @@ export const i16 = integer(-0x8000, 0x7fff, (w, v) => w.u16(v & 0xffff), (r) => 
 /** Unsigned, up to 2^53 - 1. Used for ids, which come from one PostgreSQL sequence, and for timestamps in ms. */
 export const varint = integer(0, Number.MAX_SAFE_INTEGER, (w, v) => w.varint(v), (r) => r.varint());
 
+/** Column or row of a tile. `x` wraps in every computation of distance: one past the edge would pass for a tile nearby. */
+export const tileIndex: Codec<number> = {
+  write: (w, v) => (v < WORLD_TILES ? varint.write(w, v) : fail('outside the world')),
+  read(r) {
+    const v = r.varint();
+    return v < WORLD_TILES ? v : fail('outside the world');
+  },
+};
+
 export const f32: Codec<number> = {
   write: (w, v) => (Number.isFinite(Math.fround(v)) ? w.f32(v) : fail('not a finite f32')),
   read(r) {

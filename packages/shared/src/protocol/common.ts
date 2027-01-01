@@ -1,8 +1,8 @@
 import { CHUNK_TILES } from '../coords.ts';
-import { type Infer, array, f32, i16, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
+import { type Codec, type Infer, array, f32, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 /** Bump on any change of a message, a component or the order of a table: old clients are asked to reload. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Entities, players, containers, radio nodes, clans, channels: every id comes from one sequence and is never reused. */
 export const id = varint;
@@ -84,8 +84,13 @@ export type RadioBand = (typeof RADIO_BANDS)[number];
 export const NODE_ROLES = ['handheld', 'companion', 'repeater', 'room', 'station', 'beacon'] as const;
 export type NodeRole = (typeof NODE_ROLES)[number];
 
-/** Quality of one reception. SNR in dB, already fuzzed by the server when precision would betray a distance. */
-export const signal = struct({ snr: i8, rssi: i16 });
+/** dB between two strengths a client can tell apart: finer, a few readings would locate whoever transmits. */
+export const SIGNAL_STEP = 6;
+export const coarse = (db: number): number => Math.round(db / SIGNAL_STEP) * SIGNAL_STEP;
+/** Every strength on the wire, whoever sends it: the step is part of the encoding. */
+export const decibels: Codec<number> = { write: (w, v) => i8.write(w, Math.round(v / SIGNAL_STEP)), read: (r) => i8.read(r) * SIGNAL_STEP };
+/** Quality of one reception, as given by `shownSignal` of the radio rules. Never the raw result of `linkBudget`. */
+export const signal = struct({ snr: decibels, rssi: decibels });
 
 export const radioTarget = union({
   /** Voice or text in clear on the tuned frequency. */

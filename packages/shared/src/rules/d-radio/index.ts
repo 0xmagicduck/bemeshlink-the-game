@@ -1,6 +1,6 @@
 import type { Pos } from '../../coords.ts';
-import { deltaX, metresPerTile } from '../../coords.ts';
-import type { Spoken } from '../../protocol/common.ts';
+import { ZONE_TILES, deltaX, metresPerTile, zoneIdAt, zoneOrigin } from '../../coords.ts';
+import { type Spoken, coarse } from '../../protocol/common.ts';
 import { heightAt } from '../relief.ts';
 
 /**
@@ -56,6 +56,22 @@ export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: Li
   const snr = rssi - noise;
   const ok = rssi >= to.sensitivity && rssi >= noise - 10;
   return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: rock > 20 ? 'rock' : relief > 20 ? 'relief' : noise > QUIET_NOISE ? 'noise' : 'distance' };
+}
+
+/**
+ * Strength that the listener is told, once `linkBudget` has said that he hears. It is the one he would have if the
+ * transmitter stood in the middle of its zoom 14 cell, in coarse steps: whatever the number of readings and of
+ * listeners, they locate that cell and nothing finer. The place of the listener counts, he knows it.
+ */
+export function shownSignal(input: LinkInput): { snr: number; rssi: number } {
+  const { from, to, noise = QUIET_NOISE } = input;
+  const cell = zoneOrigin(zoneIdAt(from.pos.x, from.pos.y));
+  // In one gallery, rock weakens the signal so fast that it would measure the distance.
+  const [a, b] = from.pos.level === to.pos.level ? [0, 0] : [from.pos.level, to.pos.level];
+  const { rssi } = linkBudget({ ...input, from: { ...from, pos: { x: cell.x + ZONE_TILES / 2, y: cell.y + ZONE_TILES / 2, level: a } }, to: { ...to, pos: { ...to.pos, level: b } } });
+  // Heard, so never below what the receiver needs, even if the middle of the cell is behind a hill.
+  const shown = coarse(Math.min(Math.max(rssi, to.sensitivity, noise - 10), 0));
+  return { rssi: shown, snr: coarse(shown - noise) };
 }
 
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */

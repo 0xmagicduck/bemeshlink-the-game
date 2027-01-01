@@ -53,13 +53,15 @@ export class Riding {
   }
 
   #near = (p: Ent, e: Ent): Veto => (e.ghost ? 'error.acrossBorder' : !reaches(p.pos, e.pos, REACH) || !this.#core.world.canPerceive(p, e) ? 'error.tooFar' : undefined);
+  /** The body, or the cart, goes there: a look through a window or over a fence is not enough. */
+  #way = (from: Ent, to: Ent): Veto => (this.#core.world.sight(from.pos, to.pos, 'blocked') ? undefined : 'error.wayBlocked');
   #comps = (e: Ent): NonNullable<Ent['comps']['carrier']> => e.comps.carrier ?? { riders: [], energy: 100 };
 
   mount(p: PlayerEnt, e: Ent): Veto {
     const { world } = this.#core;
     const def = this.def(e);
     if (!def || !e.persistent || p.frozen || e.frozen) return 'error.notRideable';
-    const veto = this.#near(p, e) ?? this.#core.allowed('ride.mount', p, e);
+    const veto = this.#near(p, e) ?? this.#way(p, e) ?? this.#core.allowed('ride.mount', p, e);
     if (veto) return veto;
     const own = this.#comps(e);
     const riders = Array.from({ length: def.seats }, (_, i) => own.riders[i] ?? 0);
@@ -82,7 +84,7 @@ export class Riding {
   hitch(p: PlayerEnt, carrier: Ent, cart?: Ent): Veto {
     const { world } = this.#core;
     const own = this.#comps(carrier);
-    const veto = this.#near(p, carrier) ?? (cart && this.#near(p, cart)) ?? this.#core.allowed('ride.mount', p, carrier) ?? (cart && this.#core.allowed('ride.mount', p, cart));
+    const veto = this.#near(p, carrier) ?? (cart && (this.#near(p, cart) ?? this.#way(cart, carrier))) ?? this.#core.allowed('ride.mount', p, carrier) ?? (cart && this.#core.allowed('ride.mount', p, cart));
     if (veto) return veto;
     if (carrier.frozen || cart?.frozen) return 'error.cannotHitch';
     if (!cart) {

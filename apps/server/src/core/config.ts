@@ -25,6 +25,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     port: number(env, 'BML_PORT', 0),
     metricsToken: env.BML_METRICS_TOKEN,
     parity: env.BML_ZONE_ASSIGNMENT === 'parity',
+    /** Of the terrain. Cannot change once the world is inhabited. */
     seed: number(env, 'BML_SEED', 1),
     flushMs: number(env, 'BML_FLUSH_MS', 3000),
     leaseMs: number(env, 'BML_LEASE_MS', 10_000),

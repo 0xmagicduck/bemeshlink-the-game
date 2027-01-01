@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { rng } from '../rng.ts';
-import { hearVoice, linkBudget } from './index.ts';
+import { ZONE_TILES, zoneIdAt, zoneOrigin } from '../../coords.ts';
+import { SIGNAL_STEP } from '../../protocol/common.ts';
+import { hearVoice, linkBudget, shownSignal } from './index.ts';
 
 const text = 'le pont tient encore et je laisse du cuivre au pied du mât';
 const words = (parts: ReturnType<typeof hearVoice>): number => parts.reduce((n, p) => n + (p.t === 'lost' ? p.words : p.v.split(' ').length), 0);
@@ -36,4 +38,18 @@ test('rock cuts a radio off: one level down only the nearest hear, deeper nobody
   expect(link(at, { ...near, level: -3 })).toMatchObject({ ok: false, why: 'rock' });
   expect(link({ ...at, level: -2 }, { ...near, level: -2 }).ok).toBe(true);
   expect(link({ ...at, level: -2 }, { ...at, x: at.x + 300, level: -2 }).ok).toBe(false);
+});
+
+test('whatever the number of readings, they say no more than the zoom 14 cell of the transmitter', () => {
+  const draw = rng(3);
+  const cell = zoneOrigin(zoneIdAt(4_296_000, 2_813_000));
+  const inCell = (level: number) => ({ x: cell.x + draw.next() * ZONE_TILES, y: cell.y + draw.next() * ZONE_TILES, level });
+  for (let listener = 0; listener < 60; listener++) {
+    const level = draw.int(-2, 0);
+    const to = { pos: { x: cell.x + draw.int(-3000, 3000), y: cell.y + draw.int(-3000, 3000), level: draw.pick([0, level]) }, height: 1.5, gain: 0, sensitivity: -116 };
+    const readings = Array.from({ length: 20 }, () => shownSignal({ from: { pos: inCell(level), height: 1.5, gain: 0, txPower: 37 }, to, freq: 145_000, now: 0 }));
+    expect(new Set(readings.map((r) => JSON.stringify(r))).size).toBe(1);
+    expect(readings[0]!.rssi % SIGNAL_STEP).toBeCloseTo(0);
+    expect(readings[0]!.snr % SIGNAL_STEP).toBeCloseTo(0);
+  }
 });

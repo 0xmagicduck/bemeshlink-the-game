@@ -30,6 +30,8 @@ Processes talk over a bus on Valkey pub/sub: one channel per process, binary, ba
 
 **Rooms.** Walls, closed doors and windows cut a level into rooms (`World.roomOf`). `canPerceive(observer, target)` is the single visibility rule: same level, and same room or an opening in the line of sight. Snapshots, voice, reach and riding use it, so the occupants and containers of a closed room are never sent outside. Walls and roofs are always visible. Tiles of generated buildings travel in chunks, hence are not secret: whatever must stay hidden is an entity or a structure.
 
+A tile intent is checked by who moves. A hand (a door, a chest) needs `canPerceive` or a line of sight; a body (a stair, a saddle, a hitched cart) needs a straight way free of anything solid, so neither a window nor a fence lets it through. An intent that names an entity the player cannot see is answered like one that does not exist (`error.gone`): a more precise refusal would tell where somebody is to whoever tries ids.
+
 **Riding.** Mounts and vehicles share one mechanism: a carrier, its riders and at most one towed cart form a group with one position and one speed, computed by the same function in the client and the server (`rules/riding.ts`). The group crosses a border as a whole.
 
 **Handoff.** When a player crosses into a zone owned by another process: the source freezes the player, flushes everything dirty in one transaction with the player's new owner and epoch, then sends the state to the target, which adopts it and tells the gateway to route there. Riders, carrier and cart are in the same transaction and the same message; adopting twice has no effect, so the message is retried. The source forwards late intents. If the target never answers, the player reloads from PostgreSQL. A player never exists in two processes and the socket does not move.
@@ -52,13 +54,17 @@ Notices, contracts and their escrow live in the `economy` service, because they 
 
 `packages/shared/src/protocol` declares messages with a small schema language that yields the TypeScript type, the encoder and the bounded decoder. The first message carries the protocol version; a mismatch asks the client to reload. Movement intents carry a sequence number; snapshots return the last one processed so the client can reconcile.
 
-A snapshot lists entities entering (full), changed (field mask) and leaving the area of interest. Since the socket is reliable and ordered, all clients that already know an entity need the same delta: it is encoded once per tick and shared. Terrain travels once per chunk, tile changes as deltas.
+A snapshot lists entities entering (full), changed (field mask) and leaving the area of interest. Since the socket is reliable and ordered, all clients that already know an entity need the same delta: it is encoded once per tick and shared. Terrain travels once per chunk, tile changes as deltas, and only for the chunks in view: one that changes just outside is sent again when it comes back, one further away is dropped.
+
+**What a strength tells.** Radio strengths (messages, hops, contacts, cards, map, noise) leave the server in steps of 6 dB: the step is part of the encoding. They come from `shownSignal`, which places the transmitter in the middle of its zoom 14 cell, so no number of readings locates it better than that cell. Words lost in a voice follow the same value. Only the fact of hearing depends on the exact place.
+
+**Limits.** The gateway counts messages by weight and hangs up on a flood, on more than 50 session messages waiting, and on a socket that never says hello. Once it has asked a socket to close, it reads nothing more from it. A module may refuse an address before the socket is accepted (`ctx.guard('connect')`); `Session.ip` is the address Caddy found, one value, whatever the client wrote in `X-Forwarded-For`. An upgrade that is refused gets an HTTP answer, and a request path that would need cleaning is a 400.
 
 ## Terrain
 
 1. The vector tile of a zone gives land cover, water, roads and buildings, rasterised to 512×512 (deterministic, integer).
 2. Without data, a procedural generator gives the same kind of raster.
-3. The seed adds ores, plants, wildlife, caves and dungeons.
+3. The seed (`BML_SEED`) adds plants and the visible rest. Take it as public: what players see betrays it. What must stay hidden (veins, loot, lairs) is drawn with `ctx.rng`, which comes from the system and cannot be foreseen, then saved.
 4. Player changes come from PostgreSQL.
 
 Relief is a pure function in `packages/shared`, used by rendering (contours), generation and radio. OpenStreetMap data holds no altitude, so it is invented and continuous everywhere.

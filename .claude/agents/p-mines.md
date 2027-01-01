@@ -37,3 +37,4 @@ Criteria:
 - radio: no contact from a deep level, contact restored by a cable or relays, proved end to end;
 - e2e: two players dig a shaft, prop a gallery, cause then clear a collapse, and bring up a deep ore;
 - a large mine (10,000 dug tiles) keeps the tick within budget, with the measured figure.
+- Veins are drawn with `ctx.rng` and saved, never computed from the seed: a player can find it from what he sees of the terrain.

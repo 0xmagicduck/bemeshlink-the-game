@@ -17,3 +17,4 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 - Account export and deletion, block, report, message filter, rate limits, admin tools with an audit log.
 - Privacy tests: no raw position in requests, database or logs; no position outside the area of interest in any frame a client receives.
 - Location explanation screen before the browser prompt; refusal leads to picking a point, blurred the same way.
+- Limits per address: `ctx.guard('connect', ip => ...)` for sockets, `session.ip` in your handlers for guests, logins and spawns. Keep `error.banned` (the client keeps its token) and the revocation of the token at logout.

@@ -88,6 +88,9 @@ test('a ramp leads to the level below, and its chunks replace those above', asyn
 test('a closed house tells nothing outside: no player, item, chest or voice, until its door opens', async () => {
   const core = game.cores[0]!;
   const inside = await join(0, { ...middle, level: 0 });
+  // One is never born in a house: walk in, here by a command.
+  await inside.command('tp', middle.x, middle.y);
+  await inside.until('in the house', () => core.world.roomOf(inside.pos) > 0);
   const room = core.world.roomOf(inside.pos);
   expect(room).toBeGreaterThan(0);
   const crate = core.spawn({ kind: 'structure', def: content.structures.need('crate').id, pos: { x: Math.floor(inside.pos.x) + 1.5, y: inside.pos.y, level: 0 }, containers: [{ kind: 'chest', slots: 4 }] }, 'g-survival')!;
@@ -101,7 +104,7 @@ test('a closed house tells nothing outside: no player, item, chest or voice, unt
   await inside.next('talk');
   // Reaching through the wall fails as well.
   outside.send('inv.pickup', { entity: item });
-  expect((await outside.next('toast')).text.key).toBe('error.tooFar');
+  expect((await outside.next('toast')).text.key).toBe('error.gone');
   await settle();
   for (const id of [inside.id, item, crate.id]) expect(told(outside, id)).toBe(false);
   expect(told(inside, outside.id)).toBe(false);

@@ -21,3 +21,4 @@ The most polished system of the game.
 - The player sees the message progress hop by hop on the map, with delay, signal quality and failures.
 - Transmitting exposes: clear channel listening, jamming, bearings.
 - The network lives in the global `radio` service and works across zones without players. Callsigns are fictional and cannot be mistaken for real ones.
+- Every strength given to a client or to another service comes from `shownSignal`, never from `linkBudget`; keep its test. Bearings draw their error with `ctx.rng` and keep it per pair of places, so that repeating a bearing does not narrow it.

@@ -1,7 +1,8 @@
 import {
   type ClientMessageName, type Effects, type Mail, type MailTarget, type Pos, type Questions, type Rng, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, type Weather, type ZoneTerrain,
-  rng, serverProtocol, weatherAt, zoneIdAt,
+  rngFrom, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
+import { randomInt } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
@@ -53,7 +54,8 @@ export class Core {
   readonly clock = new Clock();
   readonly world = new World();
   readonly hooks = new Hooks();
-  rng: Rng = rng(0);
+  /** From the system: a generator with a small state is guessed from a few draws seen in game. */
+  readonly rng: Rng = rngFrom(() => randomInt(2 ** 32) / 2 ** 32);
   readonly persistence: Persistence;
   readonly zones: Zones;
   readonly players: Players;
@@ -107,7 +109,6 @@ export class Core {
     const applied = await migrate(this.db);
     if (applied.length) this.log('info', 'migrations applied', { applied });
     await this.ids.start();
-    this.rng = rng(this.config.seed, this.ids.next());
     await this.bus.start();
     const clock = this.config.testMode ? await this.bus.valkey.get(this.bus.key('clock')) : null;
     if (clock) this.clock.set(JSON.parse(clock));
