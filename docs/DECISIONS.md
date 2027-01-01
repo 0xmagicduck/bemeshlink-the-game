@@ -83,6 +83,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **`ctx.tiles.restore` rend une tuile au générateur** et efface sa ligne dans PostgreSQL : un arbre repoussé ne laisse pas de trace. Il faut que l'étage soit chargé.
 - **Les mesures sont des totaux** : ni identifiant, ni nom, ni lieu, même avec le jeton.
 - **La charge se mesure avec la foule au même endroit** : 100 joueurs qui se voient tous, le pire cas, plutôt que 100 joueurs dispersés dans la zone.
+- **Une graine du chaos ne rejoue pas un scénario** : dix joueurs puisent en même temps dans le même tirage, l'ordre dépend donc du temps réel. La lenteur vue une fois avec la graine 33 n'est pas revenue en sept passages de l'ancien code (38 à 50 s) : elle reste sans explication prouvée. Les appels vers un processus tué, qui attendaient 3 à 10 secondes, sont la cause la plus plausible.
 
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
