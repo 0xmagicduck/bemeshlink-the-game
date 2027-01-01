@@ -164,6 +164,12 @@ export class Scene {
   burst(at: Vec, burst: Burst): void {
     this.#particles.burst(at, burst);
   }
+  /** Roofs that a lot draws: no light comes through those that are shut, no rain under those that are lifted. */
+  #built: { shut: ReadonlySet<string>; under: readonly Vec[] } = { shut: new Set(), under: [] };
+  roofed(shut: ReadonlySet<string>, under: readonly Vec[]): void {
+    this.#built = { shut, under };
+    this.#walls.key = '';
+  }
   print(at: Vec, upright: boolean, color: number): void {
     this.#particles.print(at, upright, color);
   }
@@ -196,7 +202,8 @@ export class Scene {
     let best = TAP_TILES;
     for (const entity of this.#world.entities.values()) {
       // A body stands above its feet.
-      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 });
+      // What hangs on a wall is meant, not the wall.
+      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 }) + (entity.kind === 'structure' && content.structures.byId(entity.def)?.encloses ? 0.01 : 0);
       if (gap < best && entity.id !== this.#world.me.peek()?.id) [nearest, best] = [entity, gap];
     }
     return nearest;
@@ -505,7 +512,8 @@ export class Scene {
     if (e.comps.ride) return 1;
     const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
     if (!def) return 0;
-    if (!def.solid) return -ART;
+    // Under the feet, unless it hangs on a wall: then just in front of it.
+    if (!def.solid) return def.category === 'decor' && def.furniture ? 1 : -ART;
     return ((e.comps.build?.rot ?? 0) % 2 ? def.size.w : def.size.h) * ART - ART;
   }
   #simple(kind: EntityKind): Renderer {
@@ -585,7 +593,7 @@ export class Scene {
     this.#light.draw(this.app.renderer, size, origin, lights, light.dark > 0 && this.#effort < 2 ? this.#wallsAround() : undefined, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#effort < 2);
 
     this.#falling.view.position.set(-this.#root.x, -this.#root.y);
-    const dry = this.#lifted.inside.map((t) => {
+    const dry = [...this.#lifted.inside, ...this.#built.under].map((t) => {
       const p = this.toScreen(t);
       return { x: p.x + this.#root.x, y: p.y + this.#root.y, side: scale };
     });
@@ -606,7 +614,7 @@ export class Scene {
         const object = content.objects.byId(tile?.object ?? 0);
         const ground = content.grounds.byId(tile?.ground ?? 0);
         // A closed roof too: light that comes in by the door is under it.
-        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`))) cells[j * w + i] = 1;
+        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`)) || this.#built.shut.has(`${wrapX(x + i)},${y + j}`)) cells[j * w + i] = 1;
       }
     }
     for (const e of this.#world.entities.values()) {
