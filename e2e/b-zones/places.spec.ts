@@ -40,4 +40,6 @@ test('a door opens on a house, and a ramp leads under the ground', async ({ brow
   await shot('gallery');
   await main('Monter').tap();
   await expect.poll(async () => (await p.position()).level).toBe(0);
+  // Still on the air otherwise: the next spec would be heard by this player.
+  await context.close();
 });

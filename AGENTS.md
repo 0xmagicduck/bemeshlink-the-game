@@ -21,14 +21,14 @@ Single source of truth for anyone (human or agent) changing this repository. Rea
 | `infra/`, `compose.yaml` | Docker images, Compose, Caddy, backup | orchestrator |
 | `e2e/<lot>` | Playwright specs | the lot |
 
-Lots: `a-world`, `b-zones`, `c-render`, `d-radio`, `e-content`, `f-art`, `g-survival`, `h-combat`, `i-clans`, `j-director`, `k-interface`, `l-accounts`, `m-audio` (sound and music, last). A lot writes only in its folders (plus its migrations, inside its server module). If you need a change elsewhere, make the smallest one that unblocks you, only if it cannot wait, and report it as a deviation. For `packages/shared`, do not edit: report the exact change you need, `rules/<lot>` excepted.
+Lots: `a-world`, `b-zones`, `c-render`, `d-radio`, `e-content`, `f-art`, `g-survival`, `h-combat`, `i-clans`, `j-director`, `k-interface`, `l-accounts`, `n-economy`, `o-story`, `p-mines`, `q-homes`, `r-animals`, and `m-audio` (sound and music, last). A lot writes only in its folders (plus its migrations, inside its server module). If you need a change elsewhere, make the smallest one that unblocks you, only if it cannot wait, and report it as a deviation. For `packages/shared`, do not edit: report the exact change you need, `rules/<lot>` excepted.
 
 ## Extending without editing the core
 
 - **Server**: `apps/server/src/modules/<lot>/index.ts` exports `module: ServerModule`. Everything a module can do is in `apps/server/src/core/api.ts`.
-- **Client**: `apps/client/src/features/<lot>/index.ts(x)` exports `feature: ClientFeature`. Everything is in `apps/client/src/core/api.ts`. Sounds: only emit cues (`ctx.sound.cue('step.grass', { at })`); lot M makes them heard.
-- **Content**: `packages/content/src/<lot>/index.ts` exports its definitions. Ids come from `lotIds('<lot>')(n)`, 4096 per lot, and never change once on `main`. Grounds and biomes are bytes (0 to 255) common to all lots: lot A numbers them.
-- **Names between modules** (events, effects, service methods, replicas, mail, bus messages): add yours by merging from your own folder, `declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }`. Same for `Guards` in `core/api.ts`.
+- **Client**: `apps/client/src/features/<lot>/index.ts(x)` exports `feature: ClientFeature`. Everything is in `apps/client/src/core/api.ts`. Buttons that act on a nearby tile come from `tileActions`; a reading that an object must give (clock, compass, receiver) declares `needs`. Sounds: only emit cues (`ctx.sound.cue('step.grass', { at })`); lot M makes them heard.
+- **Content**: `packages/content/src/<lot>/index.ts` exports its definitions. Ids come from `lotIds('<lot>')(n)`, 3072 per lot, and never change once on `main`. Grounds and biomes are bytes (0 to 255) common to all lots: lot A numbers them.
+- **Names between modules** (events, effects, service methods, replicas, mail, bus messages): add yours by merging from your own folder, `declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }`. Same for `Guards` in `core/api.ts`. `emit` announces, `guard`/`allowed` may refuse, `answer`/`ask` returns a value from another module.
 - **Tables**: the first migration already holds those planned for every lot; add columns or tables in `apps/server/src/modules/<lot>/migrations`.
 - Code marked `provisional` belongs to the lot of its folder, which replaces it.
 
@@ -78,6 +78,9 @@ Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, 
 
 - World coordinates exceed float32: keep the Pixi scene relative to the camera; never hand world coordinates to the GPU.
 - Metres per tile depend on latitude. Correct only for radio. Movement, combat and weapon ranges are in tiles, the same everywhere.
+- A position has a level (`Pos`: 0 is the ground, negative is below). Comparing only `x` and `y` is a bug: use the spatial queries of the core, which stay on one level.
+- `near` also returns what stands behind a wall. Before telling a player about something, ask `ctx.canPerceive`; snapshots already do.
+- Riders, mount and towed cart share one position and cross a border together in one transaction. Move the carrier, never a rider.
 - The world wraps in X at the antimeridian and stops in Y at the poles: use the helpers in `shared/coords`.
 - A neighbour entity may be a ghost owned by another process: read it, never write it. Effects on a ghost go through the bus.
 - The zone owner and the process that holds the player's socket are often different.

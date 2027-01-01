@@ -75,5 +75,6 @@ for (const [name, options] of [
     // Nothing overflows sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
+    await context.close();
   });
 }

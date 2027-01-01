@@ -92,4 +92,5 @@ test('two browsers meet, cross the border between two processes, talk, use the r
   expect(await a.id()).toBe(idA);
   expect(await a.inventory()).toBe(bag);
   expect(problems).toEqual([]);
+  await Promise.all([a, b].map((p) => p.page.context().close()));
 });

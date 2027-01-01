@@ -60,6 +60,8 @@ export const module: ServerModule = {
     ctx.system(900, () => {
       const now = performance.now();
       for (const p of ctx.players.list()) {
+        // Nobody at the set: it must not count as an ear.
+        if (!p.online && sentAt.delete(p.id)) ctx.service('radio').cast('forget', { player: p.id });
         if (!p.online || now - (sentAt.get(p.id) ?? -LISTEN_MS) < LISTEN_MS) continue;
         sentAt.set(p.id, now);
         const radio = carried(p, false);

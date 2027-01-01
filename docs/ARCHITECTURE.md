@@ -10,6 +10,8 @@ The world is the Web Mercator square cut into game tiles.
 | chunk | 18 | 32×32 tiles | 2^18 |
 | zone | 14 | 512×512 tiles, 16×16 chunks | 2^14 |
 
+**Levels.** The world has floors: 0 is the ground, down to −15 and up to +7, on the same grid. A position is `x, y, level`; chunk ids and tile keys carry the level. Zones and leases do not: one process owns a zone with all its levels. A level is generated only when somebody needs it (`ctx.zones.onLevel`) and the area of interest covers one level. Ladders and ramps change level through the core; animals and vehicles only take ramps. Rock stops radio: the loss per level is part of the link budget.
+
 Positions are float64 tiles in memory and fixed point (1/256 tile, fits a u32) on the wire. X wraps, Y clamps. A zone is exactly one zoom 14 vector tile, and also the privacy cell: the client draws a random point in it before sending anything, and repeaters are shown at that precision.
 
 ## Processes
@@ -26,7 +28,11 @@ Processes talk over a bus on Valkey pub/sub: one channel per process, binary, ba
 
 **Border.** A process holds in one spatial index the entities it owns and *ghosts*: read-only copies of the entities, structures and tile changes that neighbouring processes own near the border. Snapshots, mob targeting and hit tests read both. A neighbouring process subscribes like a client and receives the same snapshot bytes. An effect on a ghost (damage, knockback) is sent to its owner, which applies its own rules (`ctx.effect`, the same call for both cases). Mobs do not cross a process border. Item containers across a process border are not reachable: the player steps over first.
 
-**Handoff.** When a player crosses into a zone owned by another process: the source freezes the player, flushes everything dirty in one transaction with the player's new owner and epoch, then sends the state to the target, which adopts it and tells the gateway to route there. The source forwards late intents. If the target never answers, the player reloads from PostgreSQL. A player never exists in two processes and the socket does not move.
+**Rooms.** Walls, closed doors and windows cut a level into rooms (`World.roomOf`). `canPerceive(observer, target)` is the single visibility rule: same level, and same room or an opening in the line of sight. Snapshots, voice, reach and riding use it, so the occupants and containers of a closed room are never sent outside. Walls and roofs are always visible. Tiles of generated buildings travel in chunks, hence are not secret: whatever must stay hidden is an entity or a structure.
+
+**Riding.** Mounts and vehicles share one mechanism: a carrier, its riders and at most one towed cart form a group with one position and one speed, computed by the same function in the client and the server (`rules/riding.ts`). The group crosses a border as a whole.
+
+**Handoff.** When a player crosses into a zone owned by another process: the source freezes the player, flushes everything dirty in one transaction with the player's new owner and epoch, then sends the state to the target, which adopts it and tells the gateway to route there. Riders, carrier and cart are in the same transaction and the same message; adopting twice has no effect, so the message is retried. The source forwards late intents. If the target never answers, the player reloads from PostgreSQL. A player never exists in two processes and the socket does not move.
 
 ## Persistence
 
@@ -39,6 +45,8 @@ Two tables are generic: `entities` (everything that stands in a zone, with the p
 ## Global services
 
 The radio graph (stations, repeaters, room servers, NPC beacons, their energy) lives in the `radio` service: in memory in the process that holds the lease, persisted in PostgreSQL, rebuilt on takeover. Energy is integrated from timestamps when needed. Modules in zones declare or remove nodes through the bus. Clans, wars and diplomacy live in the `clans` service, the world director in `director`. Each publishes what other processes must read at once (clans, wars, world events) as *replicas*: a local copy, a few milliseconds late. The link budget is a pure function, `packages/shared/src/rules/d-radio/index.ts`, used by the service to decide and by the client to preview.
+
+Trade has no service of its own: goods stay in the zone of their stall, notices go by radio, payments between processes by mail. The state of the story shared by the world is in the `story` service; the progress of a player is in the data of that player, saved with the inventory, so a reward cannot be given twice.
 
 ## Protocol
 
@@ -57,7 +65,7 @@ Relief is a pure function in `packages/shared`, used by rendering (contours), ge
 
 Map files, in order: `data/belgium.pmtiles` or `BML_MAP_FILE` if present, then the small extract versioned in the repository, then the procedural generator.
 
-A module replaces the generator with `ctx.terrain.provide`. Weather is a pure function of time and place, so every process gives the same answer without talking. Caves and dungeons have no second level in the grid: they are areas of the same map.
+A module replaces the generator with `ctx.terrain.provide`. Weather is a pure function of time and place, so every process gives the same answer without talking.
 
 ## Client
 

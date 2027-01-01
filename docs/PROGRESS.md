@@ -16,10 +16,19 @@ Mis à jour dans chaque PR juste avant son merge. Pour reprendre : lire `AGENTS.
 | 3 | H. mobs, combat, PvP | à faire | |
 | 3 | I. clans et alliances | à faire | |
 | 3 | J. directeur de monde | à faire | |
-| 3 | K. interface, prise en main, traduction (après G à J) | à faire | |
+| 3 | N. économie et commerce (après G à J) | à faire | |
 | 3 | L. comptes, modération, vie privée, administration (après G à J) | à faire | |
-| 4 | M. sound design et musique (après K et L) | à faire | |
+| 3 | O. histoire et quêtes (après G à J) | à faire | |
+| 3 | P. mines et sous-sol (après G à J) | à faire | |
+| 3 | Q. maisons et intérieurs (après N, L, O, P) | à faire | |
+| 3 | R. animaux et montures (après N, L, O, P) | à faire | |
+| 3 | K. interface, prise en main, traduction (après Q et R) | à faire | |
+| 4 | M. sound design et musique (après K) | à faire | |
 | 5 | Intégration, charge, sécurité, release v0.1.0 | à faire | |
+| 6 | Parties de test, équilibrage, endurance, audit, appareils (v1.0.0) | à faire | |
+| 7 | Release v1.0.0 | à faire | |
+
+Ordre de la phase 3 : G, H, I, J ; puis N, L, O, P ; puis Q et R ; puis K. Objectif final : v1.0.0.
 
 ## Prochaine action
 
@@ -30,3 +39,5 @@ Phase 2 : lots A, B, C et E en parallèle, puis D et F. Chaque lot remplace le c
 - Terrain procédural simple, sans données OpenStreetMap (A) ; dessins de remplacement (F) ; aucun son (M).
 - Radio : VHF à un seul saut, sans relais ni énergie ; les méthodes du service `radio` autres que l'écoute et l'émission répondent par une erreur (D).
 - Comptes invités seulement (L) ; pas de faim, d'artisanat, de construction ni de mort (G, H).
+- Étages, pièces et montures : le mécanisme est fait et testé ; le contenu se limite à une galerie, une maison, une rampe, un cheval et une charrette par zone ou par essai (P, Q, R).
+- Mise en page et identité de `docs/DESIGN.md` posées, écrans encore peu nombreux (C, K).
