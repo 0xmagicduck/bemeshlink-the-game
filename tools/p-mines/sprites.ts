@@ -65,7 +65,7 @@ const SEAMS: Sprites = {
   'objects.seam-silver': face('coal', 2, (g) => void (g.c(BAND, 2, 'steel', 5), g.c([[7, 20], [9, 13], [14, 10]], 1.6, 'steel', 4).c([[17, 15], [20, 21], [26, 23]], 1.6, 'bone', 5).c([[22, 14], [21, 8]], 1.2, 'steel', 5).c([[12, 21], [13, 27], [18, 29]], 1.2, 'steel', 4))),
   'objects.seam-bauxite': face('bone', 2, (g) => void (g.over((g) => g.e(16, 19, 13, 9, 'rust', 2, 4)), [[10, 16], [17, 14], [22, 19], [14, 22], [20, 24]].forEach(([x, y], i) => g.e(x!, y!, 2.4, 2, i % 2 ? 'flesh' : 'rust', 3, 5)))),
   'objects.seam-spodumene': face('plum', 1, (g) => { for (const [x, y, a, w] of [[6, 22, 20, 13], [12, 18, -34, 15], [20, 15, 12, 14], [26, 11, -40, 12], [18, 24, -10, 13]] as const) g.over((g) => g.at(x, y, a, 1, (g) => g.b(-w / 2, -2, w, 4, 'leaf', 4).f(-w / 2 + 1, -1, w - 3, 1, 'leaf', 5))); }),
-  'objects.seam-ilmenite': face('steel', 2, bits((g, x, y, i) => void g.p([[x - 4, y], [x, y - 5], [x + 4, y - 1], [x + 1, y + 4]], 'coal', 2 + (i % 2)).p([[x - 4, y], [x, y - 5], [x + 1, y + 1]], 'plum', 4, 0).p([[x, y - 5], [x + 4, y - 1], [x + 1, y + 1]], 'plum', 3, 0).d('plum', 5, [x - 1, y - 3], [x - 2, y - 2]))),
+  'objects.seam-ilmenite': face('steel', 2, bits((g, at, y, i) => { const x = Math.max(6, at); g.p([[x - 4, y], [x, y - 5], [x + 4, y - 1], [x + 1, y + 4]], 'coal', 2 + (i % 2)).p([[x - 4, y], [x, y - 5], [x + 1, y + 1]], 'plum', 4, 0).p([[x, y - 5], [x + 4, y - 1], [x + 1, y + 1]], 'plum', 3, 0).d('plum', 5, [x - 1, y - 3], [x - 2, y - 2]); })),
 };
 
 // ---- Ways down -------------------------------------------------------------------------------------------------------------------------
