@@ -4,12 +4,12 @@ import { type Pick, holds, minus, pick, taxOf, times as multiplied } from '@bml/
 import { can } from '@bml/shared/rules/permissions';
 import type { Container, Entity, Player, ServerContext } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
-import type { beginners } from './beginner.ts';
-import { clanAt, hands, keyOf, mayUse, sound, swap, valid, worth } from './goods.ts';
+import type { Given, beginners } from './beginner.ts';
+import { clanAt, hands, keyOf, mayUse, sees, sound, swap, valid, worth } from './goods.ts';
 import type { Sale } from './journal.ts';
 
 type Offer = { id: number; give: Goods; price: Goods[] };
-export type Stall = { /** Name of its owner, for those who come while he is away */ owner: string; access: ServerMessages['stall.state']['access']; revision: number; offers: Offer[] };
+export type Stall = { /** Name of its owner, for those who come while he is away */ owner: string; access: ServerMessages['stall.state']['access']; revision: number; offers: Offer[]; /** While its owner is new: what it has given away for him */ fresh?: Given };
 const LOOK_MS = 250;
 const PAGE = 20;
 
@@ -32,7 +32,7 @@ export function stalls(ctx: ServerContext, fresh: ReturnType<typeof beginners>, 
   const at = (p: Player, id: number): Entity | undefined => {
     const e = ctx.entities.get(id);
     if (within(p, e)) return e;
-    warn(p, ctx.entities.get(id)?.ghost ? 'error.acrossBorder' : 'error.tooFar');
+    warn(p, ctx.entities.get(id)?.ghost && sees(ctx, p, ctx.entities.get(id)) ? 'error.acrossBorder' : 'error.tooFar');
     return undefined;
   };
   const mine = (p: Player, id: number): Entity | undefined => {
@@ -117,6 +117,13 @@ export function stalls(ctx: ServerContext, fresh: ReturnType<typeof beginners>, 
     }
     if (!valid([sale.give]) || !valid(sale.price) || sale.price.some((g) => g.item === sale.give.item)) return warn(p, 'stall.badOffer');
     if (index < 0 && s.offers.length >= defOf(e)!.stall!.offers) return warn(p, 'stall.full');
+    const [gives, gets] = [worth([sale.give]), worth(sale.price)];
+    if (!fresh.mayLose(p, gives - gets)) return warn(p, 'trade.giftLimit');
+    if (fresh.warns(p, `stall:${JSON.stringify(sale)}`, gives, gets)) return;
+    // shortcut: each stall counts for itself, several of them give as many times more; a count by account if it is ever abused.
+    const young = fresh.copy(p);
+    if (!young) delete s.fresh;
+    else s.fresh ??= young;
     const line = { id: offer ?? ctx.newId(), ...sale };
     if (index < 0) s.offers.push(line);
     else s.offers[index] = line;
@@ -148,15 +155,17 @@ export function stalls(ctx: ServerContext, fresh: ReturnType<typeof beginners>, 
     if (!net || !due) return warn(p, 'stall.cannotPay');
     const loss = worth(price) - worth(give);
     if (!fresh.mayLose(p, loss)) return warn(p, 'trade.giftLimit');
+    if (s.fresh && !fresh.may(s.fresh, -loss)) return warn(p, 'stall.giftLimit');
     const moved = swap(ctx, [{ picks: goods, to: hands(p) }, { picks: net, to: [box(e, 'takings')] }, { picks: due, to: [box(e, 'tax')] }]);
     if (!moved) return warn(p, !roomFor(p, give) ? 'error.bagFull' : 'stall.takingsFull');
     fresh.lost(p, loss);
+    if (s.fresh && fresh.count(s.fresh, -loss)) ctx.touch(e);
     const [sold, paid, taken] = moved as [typeof moved[0], typeof moved[0], typeof moved[0]];
     const id = ctx.newId();
     ctx.events.emit('goods.moved', { how: 'stall', from: { entity: e.id }, to: { player: p.id }, stacks: sold, ref: id });
     ctx.events.emit('goods.moved', { how: 'stall', from: { player: p.id }, to: { entity: e.id }, stacks: paid, ref: id });
     if (clan && taken.length) ctx.events.emit('goods.moved', { how: 'tax', from: { player: p.id }, to: { clan: clan.id }, stacks: taken, ref: id });
-    log.sale({ id, stall_id: e.id, at: ctx.clock.now(), buyer_id: p.id, buyer: p.name, give: give[0]!, price, tax });
+    log.sale({ id, stall_id: e.id, owner_id: owner ?? 0, at: ctx.clock.now(), buyer_id: p.id, buyer: p.name, give: give[0]!, price, tax });
     ctx.events.emit('item.gained', { player: p.id, item: keyOf(o.give.item), qty: give[0]!.qty, how: 'shop' });
     ctx.toast(p.id, 'success', 'stall.bought', { n: give[0]!.qty, item: { t: 'item', v: o.give.item } });
     show(p, e);

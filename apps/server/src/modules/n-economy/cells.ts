@@ -7,7 +7,8 @@ import { CELL, EMPTY_CELL } from './goods.ts';
 export function cells(ctx: ServerContext): void {
   ctx.use('inv.use', 30, (p, { container: id, slot }) => {
     const from = ctx.inventory.container(id)!;
-    if (from.slots[slot]?.item !== CELL) return false;
+    // From his own bag: what is in a till or a chest is moved by hand first, where its guards are asked.
+    if (from.owner !== p.id || from.slots[slot]?.item !== CELL) return false;
     const sets = p.containers.flatMap((container) => container.slots.flatMap((s, i) => {
       const full = (s && content.items.byId(s.item)?.radio?.batteryWh) ?? 0;
       return s && full && s.qty === 1 ? [{ container, slot: i, full: full * 10, load: s.load ?? full * 10 }] : [];

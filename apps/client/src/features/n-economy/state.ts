@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type Goods, type ItemStack, type ServerMessages, type Vec, WORLD_ZONES, distance, zoneIdAt, zoneOf } from '@bml/shared';
-import { MONEY, holds, lopsided } from '@bml/shared/rules/n-economy/index';
+import { MONEY, holds, lopsided, worthOf } from '@bml/shared/rules/n-economy/index';
 import { type Place, placeOfTown, townsAround } from '@bml/shared/rules/n-economy/places';
 import { computed, effect, signal } from '@preact/signals';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
@@ -10,8 +10,10 @@ export type Contract = ServerMessages['contract.state'];
 export type Stall = ServerMessages['stall.state'];
 export type Market = ReturnType<typeof createMarket>;
 export const CELL = content.items.need(MONEY).id;
-/** In cells, worn or not: only to show on which side a deal leans. The server counts exactly. */
-export const worth = (list: readonly (Goods | ItemStack)[]): number => list.reduce((n, s) => n + (content.items.byId(s.item)?.value ?? 0) * s.qty, 0);
+/** In cells, as the server counts. */
+export const worth = (list: readonly (Goods | ItemStack)[]): number => worthOf(list, (item) => content.items.byId(item));
+/** False when something there has no price: nobody may say that it is worth nothing. */
+export const priced = (list: readonly (Goods | ItemStack)[]): boolean => list.every((s) => content.items.byId(s.item)?.value !== undefined);
 /** A stall is three tiles away at most: one more, for the time of the network. */
 const STALL_TILES = 4.5;
 /** Towns to choose from. */
@@ -115,12 +117,16 @@ export function createMarket(ctx: ClientContext) {
     if (ctx.state.connection.value !== 'online') deal.value = undefined;
   });
 
-  /** True when it is fair, or when he insists. */
-  const agreed = async (gives: readonly (Goods | ItemStack)[], gets: readonly (Goods | ItemStack)[]): Promise<boolean> => {
+  /** `insisted`: he was shown that he loses by it, and wants it all the same. Undefined when he backs out. */
+  const agreed = async (gives: readonly (Goods | ItemStack)[], gets: readonly (Goods | ItemStack)[]): Promise<'fair' | 'insisted' | undefined> => {
+    if (!lopsided(worth(gives), worth(gets))) return 'fair';
     const [n, m] = [worth(gives), worth(gets)].map(Math.round) as [number, number];
-    return !lopsided(n, m) || ctx.ui.confirm({ title: ctx.t('trade.unfair'), text: ctx.t('trade.unfairText', { n, m }), confirm: ctx.t('trade.unfairYes'), danger: true });
+    const text = priced(gets) ? ctx.t('trade.unfairText', { n, m }) : ctx.t('trade.unpricedText', { n });
+    return (await ctx.ui.confirm({ title: ctx.t('trade.unfair'), text, confirm: ctx.t('trade.unfairYes'), danger: true })) ? 'insisted' : undefined;
   };
-  return { ctx, notices, contracts, fresh, stall, sales, deal, asked, laid, channels, contacts, own, has, set, here, places, openStall, lay, agreed };
+  /** Papers he carries: they are read anywhere, with or without a radio. */
+  const party = computed(() => contracts.value.some((c) => c.role !== 'reader'));
+  return { ctx, notices, contracts, fresh, stall, sales, deal, asked, laid, channels, contacts, own, has, set, here, places, openStall, lay, agreed, party };
 }
 
 /** What a contract of his can have noted in front of this thing: [contract, entity]. */
@@ -131,7 +137,8 @@ export function provable(m: Market, e: ClientEntity): Contract | undefined {
   return m.contracts.value.find(({ role, state, terms: t }) => {
     if (role !== 'signer' || state !== 'signed') return false;
     if (t.t === 'escort') return e.kind === 'player' && e.id !== me;
-    if (t.t === 'relay') return def?.radio?.role === 'repeater' && owner === me && zoneIdAt(e.shown.x, e.shown.y) === t.cell;
+    // His own, or one of the other party that he has repaired: the server knows whose it is.
+    if (t.t === 'relay') return def?.radio?.role === 'repeater' && zoneIdAt(e.shown.x, e.shown.y) === t.cell;
     return owner !== me && owner !== undefined && (e.kind === 'vehicle' || !!def?.slots || !!def?.workshop || (t.t === 'energy' && !!def));
   });
 }

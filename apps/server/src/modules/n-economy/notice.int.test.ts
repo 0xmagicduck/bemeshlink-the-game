@@ -2,6 +2,7 @@ import { content } from '@bml/content';
 import { type ClientMessages, type Goods, type ServerMessageName, type ServerMessages, type Vec, distance, zoneIdAt } from '@bml/shared';
 import { TOWNS, nearestTown, placeOfTown } from '@bml/shared/rules/n-economy/places';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 import { chain } from '../d-radio/air.fixture.ts';
 
@@ -199,6 +200,41 @@ test('a repeater is paid by the hour it answers, and a word not kept costs the d
   const cells = carried(bob!, CELL);
   bob!.send('contract.collect', { contract: impossible.id });
   await bob!.until('the pay and the deposit', () => carried(bob!, CELL) === cells + 7);
+});
+
+test('a silent repeater of the author is worth a pay once it answers again; one that worked is not', async () => {
+  const ctx = createContext(game.cores[0]!, 'l-accounts');
+  const cell = zoneIdAt(ridge!.x, ridge!.y);
+  const mine = ctx.entities.get(repeater)!.comps.build!.owner;
+  expect(mine).toBe(ada!.id);
+  const power = async (on: boolean): Promise<void> => {
+    const node = ctx.entities.get(repeater)!.comps.node!.id;
+    ada!.send('radio.power', { node, on });
+    await ada!.until(on ? 'answering' : 'silent', async () => (await game.cores[0]!.services.call('radio', 'linked', { from: [repeater], to: [repeater] })) === on);
+  };
+  const post = await build(ada!, 'market-stall', 2, 2);
+  for (const c of [ada!, bob!]) c.send('stall.open', { entity: post });
+  const sign = async (): Promise<number> => {
+    ada!.send('contract.offer', { entity: post, terms: { t: 'relay', cell, hours: 2 }, pay: [g(CELL, 9)], deposit: [], hours: 24 });
+    const { id } = await paper(bob!, (v) => v.state === 'open' && v.terms.t === 'relay');
+    bob!.send('contract.sign', { contract: id });
+    await bob!.until('what answers is noted', () => ctx.replica('contract').get(id)?.working);
+    return id;
+  };
+  await power(true);
+  const idle = await sign();
+  bob!.send('contract.prove', { contract: idle, entity: repeater });
+  await told(bob!, 'economy.contract.answering');
+  bob!.send('contract.cancel', { contract: idle });
+  await power(false);
+  const broken = await sign();
+  await power(true);
+  bob!.send('contract.prove', { contract: broken, entity: repeater });
+  await told(bob!, 'economy.contract.relaying');
+  await paper(bob!, (v) => v.id === broken && v.progress?.started === true);
+  await ada!.command('clock', 60);
+  await paper(bob!, (v) => v.id === broken && v.state === 'kept');
+  await ada!.command('clock', 1);
 });
 
 test('whoever deletes his account leaves no name behind', async () => {

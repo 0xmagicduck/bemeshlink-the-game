@@ -43,7 +43,7 @@ export function loops(asks: number = ASKS[0], most: number = PAYS[1]): { item: s
 
 // ---- Two hundred people ----------------------------------------------------------------------------------------------
 type Box = { slots: (ItemStack | undefined)[] };
-type Agent = { bag: Box; stall: Box; till: Box; clan: boolean; maker: boolean; merchant: number; /** What he brings back, and how much dearer or cheaper than its work he sells it */ good: string; ask: number; /** Cells a minute of his life brings, as he has come to expect */ wage: number; wh: number };
+type Agent = { bag: Box; stall: Box; till: Box; clan: boolean; maker: boolean; merchant: number; /** What he brings back, and how much dearer or cheaper than its work he sells it */ good: string; ask: number; /** Wh in the battery of a maker */ current: number; /** Cells a minute of his life brings, as he has come to expect */ wage: number; wh: number };
 const SEED = 7;
 /** Two hours a real day, in steps of a game hour. */
 const ACTIVE = 1 / 12;
@@ -52,6 +52,12 @@ const MINUTES = DAY_MS / 24 / 60_000;
 const DAILY_LIFE = 1.5;
 /** A VHF handheld on, three percent of the time in transmission. */
 const RADIO_W = 0.3 + 12 * 0.03;
+/** What charges cells at this level: a water wheel, half of it for the rest of the house, and a lead battery behind it. */
+export const WHEEL_W = content.structures.need('water-wheel').power!.supplyW! / 2;
+const BATTERY_WH = 600;
+/** Share of his cells somebody is ready to leave at a merchant he walks by: a guess, and the one that sets the level. A fifth gives 45 cells a head instead of 29, half gives 18; each settles. */
+const SPENDS = 1 / 3;
+const CHARGER = content.structures.need('cell-charger').workshop!;
 const box = (n: number): Box => ({ slots: Array.from({ length: n }, () => undefined) });
 
 /** Minutes of work for one of these, in the best landscape for it. */
@@ -70,9 +76,10 @@ function rawOf(item: string, qty: number): { item: string; qty: number }[] {
   return r.input.flatMap((c) => rawOf(c.item, (c.qty * qty) / r.output[0]!.qty));
 }
 
-export type Day = { day: number; cells: number; cases: number; perHead: number; price: number; minted: number; paidByMerchants: number; spentAtMerchants: number; burnt: number; lostInCharge: number; buried: number; sales: number; poorest: number; richest: number };
-/** Thirty days of the game. Everything changes hands by `exchange`, as in the game, and every cell is counted each day. */
-export function live(people = 200, days = 30): Day[] {
+export type Day = { day: number; cells: number; cases: number; perHead: number; price: number; minted: number; paidByMerchants: number; spentAtMerchants: number; energyWh: number; burnt: number; lostInCharge: number; buried: number; sales: number; poorest: number; richest: number };
+/** So many days of the game. Everything changes hands by `exchange`, as in the game, and every cell is counted each day. */
+/** `start`: cells in each bag on the first day. */
+export function live(people = 200, days = 30, start = 0): Day[] {
   let seed = SEED;
   const random = (): number => {
     seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) | 0;
@@ -81,14 +88,15 @@ export function live(people = 200, days = 30): Day[] {
   const any = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   const cases = content.recipes.need(EMPTY);
   const charge = content.recipes.need(MONEY);
+  const CHARGE_WH = ((CHARGER.drawW ?? 0) * charge.seconds) / 3600;
   const perCase = merged(rawOf(EMPTY, 1).map(({ item, qty }) => ({ item: id(item), qty }))).map((g) => ({ item: content.items.byId(g.item)!.key, qty: g.qty }));
   const GOODS = [...new Set([...perCase.map((c) => c.item), 'wood', 'stone', 'plant-fibre', 'iron-ore', 'coal', 'nettle'])];
   const minutes = new Map(GOODS.map((k) => [k, minutesFor(k)]));
   const caseMinutes = perCase.reduce((n, c) => n + minutes.get(c.item)! * c.qty, 0) + cases.seconds / 60 / cases.output[0]!.qty;
-  const agents: Agent[] = Array.from({ length: people }, (_, i) => ({ bag: box(32), stall: box(16), till: box(8), clan: i % 3 === 0, maker: i % 5 === 0, merchant: i % content.merchants.list.length, good: GOODS[i % GOODS.length]!, ask: 1, wage: 0.5, wh: 5 }));
+  const agents: Agent[] = Array.from({ length: people }, (_, i) => ({ bag: box(32), stall: box(16), till: box(8), clan: i % 3 === 0, maker: i % 5 === 0, merchant: i % content.merchants.list.length, good: GOODS[i % GOODS.length]!, ask: 1, current: 0, wage: 0.5, wh: 5 }));
   const tills: Till[] = content.merchants.list.map(() => ({ at: 0, paid: 0, taken: {} }));
   const clan = box(64);
-  const ledger = { minted: 0, paidByMerchants: 0, spentAtMerchants: 0, burnt: 0, lostInCharge: 0, buried: 0, sales: 0 };
+  const ledger = { minted: 0, paidByMerchants: 0, spentAtMerchants: 0, energyWh: 0, burnt: 0, lostInCharge: 0, buried: 0, sales: 0 };
   let prices: number[] = [];
   const add = (b: Box, item: number, qty: number): number => qty - addStack(b.slots, { item, qty }, stackSize).left;
   const take = (b: Box, item: number, qty: number): number => {
@@ -130,8 +138,10 @@ export function live(people = 200, days = 30): Day[] {
         left -= caseMinutes * fresh;
         add(me.bag, CASE, fresh);
       }
-      if (empty + fresh >= 10) {
+      if (empty + fresh >= 10 && me.current >= CHARGE_WH) {
         take(me.bag, CASE, 10);
+        me.current -= CHARGE_WH;
+        ledger.energyWh += CHARGE_WH;
         ledger.minted += add(me.bag, CELL, charge.output[0]!.qty);
         ledger.lostInCharge += 10 - charge.output[0]!.qty;
       }
@@ -149,18 +159,25 @@ export function live(people = 200, days = 30): Day[] {
       ledger.paidByMerchants += add(me.bag, CELL, pays);
       t.paid += pays;
     }
-    const o = any(m.offers);
-    const asks = Math.ceil(o.price.qty * priceFactor(t, id(o.give.item), 'buy'));
-    if (holds([me.bag], CELL) < asks * 3) return;
-    ledger.spentAtMerchants += take(me.bag, CELL, asks);
-    t.taken[id(o.give.item)] = (t.taken[id(o.give.item)] ?? 0) + value(o.give.item) * o.give.qty;
+    // Who has more spends more: a share of what he carries, at prices that rise under his hand.
+    let purse = holds([me.bag], CELL) * SPENDS;
+    for (let n = 0; n < m.offers.length; n++) {
+      const o = any(m.offers);
+      const asks = Math.ceil(o.price.qty * priceFactor(t, id(o.give.item), 'buy'));
+      if (asks > purse) continue;
+      purse -= asks;
+      ledger.spentAtMerchants += take(me.bag, CELL, asks);
+      t.taken[id(o.give.item)] = (t.taken[id(o.give.item)] ?? 0) + value(o.give.item) * o.give.qty;
+    }
   }
 
+  for (const a of agents) add(a.bag, CELL, start);
   const out: Day[] = [];
-  let before = 0;
+  let before = cells();
   for (let hour = 0; hour < days * 24; hour++) {
     const now = (hour * DAY_MS) / 24;
     for (const me of agents) {
+      if (me.maker) me.current = Math.min(me.current + (WHEEL_W * MINUTES) / 60, BATTERY_WH);
       if (random() > ACTIVE) continue;
       let earned = take(me.till, CELL, Infinity);
       add(me.bag, CELL, earned);

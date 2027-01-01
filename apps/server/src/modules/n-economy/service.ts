@@ -1,9 +1,10 @@
-import type { Goods, ItemStack, Pos, ServerMessages } from '@bml/shared';
+import type { Goods, ItemStack, Party, Pos, ServerMessages } from '@bml/shared';
 import { zoneIdAt } from '@bml/shared';
 import { CONTRACT, type ContractPart, type ContractState, DAY_REAL_MS, GAME_HOUR_MS, HOUR_MS, NOTICE, type Terms, ended, merged, missing, noticeBytes, owed } from '@bml/shared/rules/n-economy/index';
 import type { Place } from '@bml/shared/rules/n-economy/places';
 import type { PoolClient } from 'pg';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
+import { receives } from './goods.ts';
 
 /** What every process knows of a contract, to show it and to check it where things happen. Never where it is. */
 export type Contract = {
@@ -32,9 +33,15 @@ export type Contract = {
   hours: number;
   /** An escort on its way. */
   started?: boolean;
+  /** The stall stands where the goods are wanted: they wait in it. */
+  home?: boolean;
+  /** Last time he came, there was no room for what he brought. */
+  full?: boolean;
+  /** Repeaters of the author that answered there when it was signed: nobody is paid to repair them. */
+  working?: number[];
 };
-type Draft = Pick<Contract, 'id' | 'stall' | 'author' | 'by' | 'to' | 'terms' | 'pay' | 'deposit' | 'at' | 'until'>;
-export type Proof = { contract: number; player: number; goods?: Goods[]; wh?: number; node?: number; escort?: 'from' | 'to' };
+type Draft = Pick<Contract, 'id' | 'stall' | 'author' | 'by' | 'to' | 'home' | 'terms' | 'pay' | 'deposit' | 'at' | 'until'>;
+export type Proof = { contract: number; player: number; goods?: Goods[]; wh?: number; node?: number; escort?: 'from' | 'to'; /** What was handed over at the stall itself */ stacks?: ItemStack[] };
 type Box = { id: number; slots: ItemStack[] };
 type NoticeBody = { player: number; node: number; to: { channel: number } | { room: number }; kind: 'buy' | 'sell'; goods: Goods; price: Goods[]; place: Place; hours: number };
 type Notice = Omit<NoticeBody, 'player' | 'node' | 'hours'> & { id: number; author: number; from: string; at: number; until: number; heard: Map<number, number> };
@@ -48,6 +55,8 @@ declare module '@bml/shared/registry' {
     'contract.seen': [{ contract: number; player: number }, void];
     'contract.cancel': [{ contract: number; player: number }, void];
     'contract.collect': [{ contract: number; player: number }, void];
+    /** He stood before a chest of the author with the goods, and there was no room. */
+    'contract.full': [{ contract: number; player: number }, void];
     /** Whoever was being escorted has fallen. */
     'contract.fell': [{ player: number }, void];
   }
@@ -67,6 +76,7 @@ declare module '@bml/shared/registry' {
   }
 }
 
+const PARTS = ['pay', 'deposit', 'goods'] as const;
 const SECOND = 1000;
 const MINUTE = 60_000;
 /** Journals are for the investigations of a season. */
@@ -92,7 +102,7 @@ async function write(tx: PoolClient, c: Copy): Promise<void> {
 export function economyService(ctx: ServerContext): void {
   const now = (): number => ctx.clock.now();
   let handle: ServiceHandle;
-  const contracts = new Map<number, Contract & { createdAt: number; boxes: Partial<Record<ContractPart, Box>>; /** Last look at its repeater */ looked?: number }>();
+  const contracts = new Map<number, Contract & { createdAt: number; boxes: Partial<Record<ContractPart, Box>>; /** Last look at its repeater */ looked?: number; /** Somebody is asking why it was not kept */ judged?: boolean }>();
   type Kept = NonNullable<ReturnType<typeof contracts.get>>;
   const notices = new Map<number, Notice>();
   const published = new Map<number, number>();
@@ -104,7 +114,7 @@ export function economyService(ctx: ServerContext): void {
   };
 
   // ---- Contracts ---------------------------------------------------------------------------------------------------
-  const open = ({ createdAt: _c, boxes, looked: _l, ...c }: Kept): Contract => ({ ...c, held: (['pay', 'deposit'] as const).filter((p) => boxes[p]) });
+  const open = ({ createdAt: _c, boxes, looked: _l, judged: _j, ...c }: Kept): Contract => ({ ...c, held: PARTS.filter((p) => boxes[p]) });
   function save(c: Kept, tell = true): void {
     dirty.contracts.add(c.id);
     if (tell) handle.publish('contract', c.id, structuredClone(open(c)));
@@ -112,7 +122,7 @@ export function economyService(ctx: ServerContext): void {
   function remove(c: Kept): void {
     contracts.delete(c.id);
     dirty.contracts.add(c.id);
-    dirty.gone.push(owner(c, 'pay'), owner(c, 'deposit'));
+    dirty.gone.push(...PARTS.map((part) => owner(c, part)));
     handle.publish('contract', c.id, undefined);
   }
   function end(c: Kept, state: ContractState): void {
@@ -120,10 +130,10 @@ export function economyService(ctx: ServerContext): void {
     save(c);
   }
   /** He came to fetch it, or had it in hand a moment ago. */
-  const hand = (player: number, stacks: ItemStack[], key: string, contract: number): void => {
+  const hand = (player: number, stacks: ItemStack[], key: string, contract: number, from: Party = { contract }): void => {
     if (!stacks.length) return;
     ctx.mail({ player }, 'items', { stacks, reason: { key, params: [] } });
-    ctx.events.emit('goods.moved', { how: 'contract', from: { contract }, to: { player }, stacks, ref: contract });
+    ctx.events.emit('goods.moved', { how: 'contract', from, to: { player }, stacks, ref: contract });
   };
   ctx.onMail('economy.offer', (_to, { contract: d, stacks }) => {
     if ([...contracts.values()].filter((c) => c.stall === d.stall && !ended(c.state)).length >= CONTRACT.most) return hand(d.author, stacks, 'economy.contract.refused', d.id);
@@ -138,20 +148,33 @@ export function economyService(ctx: ServerContext): void {
     c.seen[player] = 'signed';
     if (stacks.length) c.boxes.deposit = { id: ctx.newId(), slots: stacks };
     save(c);
+    if (c.terms.t === 'relay') void look(c, c.terms.cell);
   });
-  function prove(c: Kept, { goods = [], wh = 0, node, escort }: Omit<Proof, 'contract' | 'player'>): void {
+  /** Which repeaters of the author answer there already. */
+  async function look(c: Kept, cell: number): Promise<void> {
+    const { rows } = await ctx.db.query<{ entity_id: number }>("SELECT entity_id FROM radio_nodes WHERE owner_id = $1 AND zone_id = $2 AND entity_id IS NOT NULL AND spec->'radio'->>'role' = 'repeater'", [c.author, cell]).catch(() => ({ rows: [] }));
+    const answers = await Promise.all(rows.map(({ entity_id: node }) => ctx.service('radio').call('linked', { from: [node], to: [node] }).catch(() => false)));
+    c.working = rows.flatMap(({ entity_id: node }, i) => (answers[i] ? [node] : []));
+    if (contracts.get(c.id) === c) save(c);
+  }
+  function prove(c: Kept, { goods = [], wh = 0, node, escort, stacks }: Omit<Proof, 'contract' | 'player'>): void {
     const { terms } = c;
     c.done = merged([...c.done, ...goods]);
     c.wh += wh;
+    if (goods.length || wh) delete c.full;
+    if (stacks?.length) c.boxes.goods = { id: c.boxes.goods?.id ?? ctx.newId(), slots: [...(c.boxes.goods?.slots ?? []), ...stacks] };
     if (node !== undefined) Object.assign(c, { node, looked: now() });
     if (escort === 'from') c.started = true;
     const kept = terms.t === 'delivery' ? !missing(terms.goods, c.done).length : terms.t === 'energy' ? c.wh >= terms.wh : terms.t === 'relay' ? c.hours >= terms.hours : c.started && escort === 'to';
-    if (kept) end(c, 'kept');
-    else save(c);
+    if (kept) c.state = 'kept';
+    // They were there, and saw it done.
+    for (const one of [c.signer, ...(escort ? [c.author] : [])]) if (one) c.seen[one] = c.state;
+    save(c);
   }
   ctx.onMail('economy.proof', (_to, { contract, player, ...proof }) => {
     const c = contracts.get(contract);
     if (c?.state === 'signed' && c.signer === player) prove(c, proof);
+    else if (proof.stacks) hand(player, proof.stacks, 'economy.contract.over', contract);
   });
   ctx.onMail('economy.fallen', (_to, { stall, at }) => {
     for (const c of contracts.values()) {
@@ -174,9 +197,18 @@ export function economyService(ctx: ServerContext): void {
     if (c.terms.t === 'relay' && c.hours >= c.terms.hours) end(c, 'kept');
     else save(c, false);
   }
+  /** Not kept: by whose fault? A delivery that nobody could receive is nobody's, and each takes back his own. */
+  function fail(c: Kept): void {
+    const { terms } = c;
+    if (terms.t === 'escort' || c.full) return end(c, 'expired');
+    if (terms.t === 'relay' || c.home) return end(c, 'broken');
+    if (c.judged) return;
+    c.judged = true;
+    void receives(ctx, c.author, terms.to, c.signer).then((there) => contracts.get(c.id) === c && c.state === 'signed' && end(c, there ? 'broken' : 'expired'), () => undefined).finally(() => (c.judged = false));
+  }
   function watch(c: Kept): void {
     if (c.state === 'open' && now() >= c.until) end(c, 'expired');
-    else if (c.state === 'signed' && now() >= c.until + CONTRACT.graceMs) end(c, c.terms.t === 'escort' ? 'expired' : 'broken');
+    else if (c.state === 'signed' && now() >= c.until + CONTRACT.graceMs) fail(c);
     else if (ended(c.state) && !Object.keys(c.boxes).length && ([c.author, c.signer].every((p) => p === undefined || c.seen[p] === c.state) || now() > c.until + 7 * DAY_REAL_MS)) remove(c);
   }
 
@@ -187,13 +219,12 @@ export function economyService(ctx: ServerContext): void {
     dirty.notices.add(n.id);
   };
 
-  const find = (player: number, to: number, kind: Terms['t']): Kept | undefined => [...contracts.values()].find((c) => c.state === 'signed' && c.signer === player && c.author === to && c.terms.t === kind);
   ctx.defineService('economy', {
     async start(h) {
       handle = h;
       clear();
       const [c, b, n, r] = await Promise.all([
-        ctx.db.query<{ id: number; stall_id: number; author_id: number; offered_to: number | null; signer_id: number | null; terms: Terms; pay: Goods[]; deposit: Goods[]; state: ContractState; progress: Pick<Contract, 'by' | 'signedBy' | 'at' | 'seen' | 'done' | 'wh' | 'node' | 'hours' | 'started'>; created_at: number; expires_at: number }>('SELECT * FROM contracts'),
+        ctx.db.query<{ id: number; stall_id: number; author_id: number; offered_to: number | null; signer_id: number | null; terms: Terms; pay: Goods[]; deposit: Goods[]; state: ContractState; progress: Pick<Contract, 'by' | 'signedBy' | 'at' | 'seen' | 'done' | 'wh' | 'node' | 'hours' | 'started' | 'home' | 'full' | 'working'>; created_at: number; expires_at: number }>('SELECT * FROM contracts'),
         ctx.db.query<{ id: number; owner_id: string; slots: ItemStack[] }>("SELECT id, owner_id, slots FROM containers WHERE owner_kind = 'service' AND owner_id LIKE 'economy:%'"),
         ctx.db.query<{ id: number; author_id: number; author: string; kind: 'buy' | 'sell'; goods: Goods; price: Goods[]; place: Place; target_kind: string; target_id: number; published_at: number; expires_at: number }>('SELECT * FROM notices'),
         ctx.db.query<{ notice_id: number; player_id: number; heard_at: number }>('SELECT * FROM notice_receptions'),
@@ -228,9 +259,9 @@ export function economyService(ctx: ServerContext): void {
         const [all, told] = [[...dirty.contracts], [...dirty.notices]];
         const live = all.flatMap((id) => contracts.get(id) ?? []);
         const copy: Copy = {
-          contracts: live.map(({ by, signedBy, at, seen, done, wh, node, hours, started, ...c }) => ({ id: c.id, stall_id: c.stall, author_id: c.author, offered_to: c.to ?? null, signer_id: c.signer ?? null, terms: c.terms, pay: c.pay, deposit: c.deposit, state: c.state, progress: { by, signedBy, at, seen, done, wh, node, hours, started }, created_at: c.createdAt, expires_at: c.until })),
+          contracts: live.map(({ by, signedBy, at, seen, done, wh, node, hours, started, home, full, working, ...c }) => ({ id: c.id, stall_id: c.stall, author_id: c.author, offered_to: c.to ?? null, signer_id: c.signer ?? null, terms: c.terms, pay: c.pay, deposit: c.deposit, state: c.state, progress: { by, signedBy, at, seen, done, wh, node, hours, started, home, full, working }, created_at: c.createdAt, expires_at: c.until })),
           goneContracts: all.filter((id) => !contracts.has(id)),
-          boxes: [...dirty.gone, ...live.flatMap((c) => [owner(c, 'pay'), owner(c, 'deposit')])],
+          boxes: [...dirty.gone, ...live.flatMap((c) => PARTS.map((part) => owner(c, part)))],
           held: live.flatMap((c) => Object.entries(c.boxes).map(([part, b]) => ({ id: b.id, owner_kind: 'service', owner_id: owner(c, part as ContractPart), kind: 'escrow', slots: b.slots }))),
           notices: told.flatMap((id) => notices.get(id) ?? []).map((n) => ({ id: n.id, author_id: n.author, author: n.from, kind: n.kind, goods: n.goods, price: n.price, place: n.place, target_kind: 'room' in n.to ? 'room' : 'channel', target_id: 'room' in n.to ? n.to.room : n.to.channel, published_at: n.at, expires_at: n.until })),
           goneNotices: told.filter((id) => !notices.has(id)),
@@ -289,39 +320,44 @@ export function economyService(ctx: ServerContext): void {
       'contract.cancel'({ contract, player }) {
         const c = contracts.get(contract);
         if (c?.state === 'open' && c.author === player) end(c, 'cancelled');
-        else if (c?.state === 'signed' && c.signer === player) end(c, c.terms.t === 'escort' ? 'expired' : 'broken');
+        else if (c?.state === 'signed' && c.signer === player) fail(c);
       },
       'contract.collect'({ contract, player }) {
         const c = contracts.get(contract);
         if (!c) return;
-        const stacks = owed(c, player).flatMap((part) => {
+        const parts = owed(c, player).flatMap((part) => {
           const box = c.boxes[part];
           delete c.boxes[part];
-          return box?.slots ?? [];
+          return box ? [{ part, stacks: box.slots }] : [];
         });
-        if (!stacks.length) return ctx.toast(player, 'info', 'economy.contract.nothing');
+        if (!parts.length) return ctx.toast(player, 'info', 'economy.contract.nothing');
         c.seen[player] = c.state;
         save(c);
-        hand(player, stacks, 'economy.contract.collected', c.id);
+        // What was brought to the stall comes from there, not from what the two of them had put at stake: the journal tells them apart.
+        for (const { part, stacks } of parts) hand(player, stacks, 'economy.contract.collected', c.id, part === 'goods' ? { entity: c.stall } : { contract: c.id });
         // He stands there with his hands out.
         ctx.flush().catch(() => undefined);
+      },
+      async 'contract.full'({ contract, player }) {
+        const c = contracts.get(contract);
+        if (c?.state !== 'signed' || c.signer !== player || c.full || !('to' in c.terms)) return;
+        // A full chest beside an empty one is no excuse.
+        if ((await receives(ctx, c.author, c.terms.to, player, true)) || contracts.get(contract) !== c) return;
+        c.full = true;
+        save(c);
       },
       'contract.fell'({ player }) {
         for (const c of contracts.values()) if (c.author === player && c.state === 'signed' && c.terms.t === 'escort' && c.started) end(c, 'expired');
       },
-      // By the hands of lot G: goods put in a chest of the author, fuel in his generator. A station is heard by `listen`, an escort proved where it ends.
-      fact(f) {
-        if (f.kind !== 'delivered' && f.kind !== 'supplied') return;
-        const c = find(f.player, f.to, f.kind === 'delivered' ? 'delivery' : 'energy');
-        if (c) prove(c, f.kind === 'delivered' ? { goods: f.goods } : { wh: f.wh });
-      },
+      // What was put in a chest by hand can be taken out and put in again: only what `contract.prove` moves itself is counted.
+      fact: () => undefined,
       async forget({ player }) {
         for (const n of notices.values()) if (n.author === player) drop(n);
           else n.heard.delete(player);
         for (const c of contracts.values()) {
           if (c.author !== player && c.signer !== player && c.to !== player) continue;
           if (c.state === 'open' && c.author === player) c.state = 'cancelled';
-          if (c.state === 'signed' && c.signer === player) c.state = 'broken';
+          if (c.state === 'signed') c.state = c.signer === player ? 'broken' : 'expired';
           // What is owed to him goes with his account, like his bag.
           for (const part of owed(c, player)) delete c.boxes[part];
           delete c.seen[player];
@@ -332,6 +368,7 @@ export function economyService(ctx: ServerContext): void {
         }
         await ctx.db.query('DELETE FROM notice_receptions WHERE player_id = $1', [player]);
         await ctx.db.query('UPDATE stall_sales SET buyer = $2, buyer_id = 0 WHERE buyer_id = $1', [player, FORGOTTEN]);
+        await ctx.db.query('UPDATE stall_sales SET owner_id = 0 WHERE owner_id = $1', [player]);
       },
     },
   });

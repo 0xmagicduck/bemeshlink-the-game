@@ -98,6 +98,19 @@ export const minus = (goods: readonly Goods[], less: readonly Goods[]): Goods[] 
   return left > 0 ? [{ item, qty: left }] : [];
 });
 
+// ---- What a thing is worth --------------------------------------------------------------------------------------------
+type Lasts = { durability: number };
+type Def = { value?: number; tool?: Lasts; weapon?: Lasts; armor?: Lasts } | undefined;
+/** Share of its life a thing still has, 0 to 1. */
+export const fresh = (s: Goods | ItemStack, def: Def): number => {
+  const lasts = def?.tool?.durability ?? def?.weapon?.durability ?? def?.armor?.durability;
+  return lasts && 'wear' in s && s.wear !== undefined ? Math.min(s.wear / lasts, 1) : 1;
+};
+/** In cells, worn things for what is left of them: both sides of a table and the server count alike. What has no price counts for nothing. */
+export const worthOf = (list: readonly (Goods | ItemStack)[], def: (item: number) => Def): number => list.reduce((n, s) => n + (def(s.item)?.value ?? 0) * s.qty * fresh(s, def(s.item)), 0);
+/** Good enough to count as what was asked: half worn at most, and tied to nobody (a key, a station). */
+export const isSound = (s: ItemStack, def: Def): boolean => s.ref === undefined && fresh(s, def) >= 0.5;
+
 /** One gives three times what he receives, and more than a trifle. A gift is allowed: it only has to be seen. */
 export const lopsided = (gives: number, gets: number): boolean => gives > 3 * gets && gives - gets > 20;
 /** What a newcomer may give away in a day for nothing, in cells of value: accounts made to feed another one stop there. */
@@ -132,21 +145,22 @@ export const noticeBytes = (price: readonly Goods[]): number => 12 + 5 * (1 + pr
 // ---- Contracts -------------------------------------------------------------------------------------------------------
 export type Terms = ClientMessages['contract.offer']['terms'];
 export type ContractState = ServerMessages['contract.state']['state'];
-export type ContractPart = 'pay' | 'deposit';
+/** `goods`: what was delivered at the stall itself, for its author. */
+export type ContractPart = 'pay' | 'deposit' | 'goods';
 export const CONTRACT = { most: 8, /** Of the real world, like those of a notice: an economy of people who sleep */ hours: 720, wh: 100_000, relayHours: 240, /** Given to what is under way when the time is up */ graceMs: 60_000 } as const;
 export const HOUR_MS = 3_600_000;
 /** An hour of the game: what a relay is paid for. */
 export const GAME_HOUR_MS = DAY_MS / 24;
 export const ended = (state: ContractState): boolean => state !== 'open' && state !== 'signed';
 /**
- * What the stall owes this person once it is over. The deposit is the declared value of what was entrusted, so a broken contract
- * gives it to the author. An escort depends on both: when it fails, each takes back his own (`expired`).
+ * What the stall owes this person: what was delivered there at once, the rest once it is over. The deposit is the declared value of
+ * what was entrusted, so a broken contract gives it to the author. An escort depends on both: when it fails, each takes back his own
+ * (`expired`). So does a delivery nobody was there to receive.
  */
 export function owed(c: { state: ContractState; author: number; signer?: number }, player: number): ContractPart[] {
-  if (c.state === 'kept') return player === c.signer ? ['pay', 'deposit'] : [];
-  if (c.state === 'broken') return player === c.author ? ['pay', 'deposit'] : [];
-  if (!ended(c.state)) return [];
-  return player === c.author ? ['pay'] : player === c.signer ? ['deposit'] : [];
+  if (player === c.author) return c.state === 'broken' ? ['goods', 'pay', 'deposit'] : c.state === 'kept' || !ended(c.state) ? ['goods'] : ['goods', 'pay'];
+  if (player !== c.signer || !ended(c.state) || c.state === 'broken') return [];
+  return c.state === 'kept' ? ['pay', 'deposit'] : ['deposit'];
 }
 /** What is still to be brought. */
 export const missing = (wanted: readonly Goods[], done: readonly Goods[]): Goods[] => minus(wanted, done);

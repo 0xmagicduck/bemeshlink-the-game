@@ -1,14 +1,15 @@
 import type { ClientMessages, ItemStack } from '@bml/shared';
 import { reaches } from '@bml/shared';
-import { TRADE_REACH, lopsided } from '@bml/shared/rules/n-economy/index';
+import { TRADE_REACH } from '@bml/shared/rules/n-economy/index';
 import type { Container, Player, ServerContext } from '../../core/api.ts';
 import type { beginners } from './beginner.ts';
-import { dead, hands, keyOf, swap, worth } from './goods.ts';
+import { dead, hands, keyOf, sees, swap, worth } from './goods.ts';
 
 type Item = { box: Container; slot: number; qty: number; /** The stack as it was shown: the inventory never changes one in place */ stack: ItemStack };
-type Side = { player: number; items: Item[]; lock: boolean; /** Last revision he was warned about */ warned: number };
+type Side = { player: number; items: Item[]; lock: boolean; /** When a bad bargain was held back: he is told, unless he insists at once, having read it on his screen */ held?: number };
 type Trade = { sides: [Side, Side]; revision: number };
 const ASK_MS = 30_000;
+const INSIST_MS = 300;
 
 /**
  * Two people, hand to hand. Nothing leaves a bag before both have accepted the same revision: an offer is a pointer to slots, and
@@ -29,7 +30,10 @@ export function trades(ctx: ServerContext, fresh: ReturnType<typeof beginners>):
   }
   function changed(t: Trade): void {
     t.revision = (t.revision + 1) % 65_536;
-    for (const s of t.sides) s.lock = false;
+    for (const s of t.sides) {
+      s.lock = false;
+      delete s.held;
+    }
     tell(t);
   }
   function end(t: Trade, done: boolean, key?: string): void {
@@ -51,13 +55,13 @@ export function trades(ctx: ServerContext, fresh: ReturnType<typeof beginners>):
   function begin(a: Player, b: Player): void {
     asked.delete(`${a.id}:${b.id}`);
     asked.delete(`${b.id}:${a.id}`);
-    const t: Trade = { sides: [a, b].map((p): Side => ({ player: p.id, items: [], lock: false, warned: -1 })) as [Side, Side], revision: 0 };
+    const t: Trade = { sides: [a, b].map((p): Side => ({ player: p.id, items: [], lock: false })) as [Side, Side], revision: 0 };
     for (const s of t.sides) open.set(s.player, t);
     tell(t);
   }
   ctx.intent('trade.ask', (p, { player }) => {
     const seen = ctx.entities.get(player);
-    if (!seen || seen.kind !== 'player' || player === p.id) return warn(p.id, 'error.gone');
+    if (!sees(ctx, p, seen) || seen.kind !== 'player' || player === p.id) return warn(p.id, 'error.gone');
     const other = ctx.players.get(player);
     if (!other) return warn(p.id, 'error.acrossBorder');
     if (!close(p, other)) return warn(p.id, 'error.tooFar');
@@ -114,10 +118,8 @@ export function trades(ctx: ServerContext, fresh: ReturnType<typeof beginners>):
     const [gives, gets] = [worth(shown(me)), worth(shown(other))];
     if (!gives && !gets && !me.items.length && !other.items.length) return;
     if (!fresh.mayLose(p, gives - gets)) return warn(p.id, 'trade.giftLimit');
-    if (fresh.is(p) && lopsided(gives, gets) && me.warned !== revision) {
-      me.warned = revision;
-      return warn(p.id, 'trade.lopsided');
-    }
+    if (fresh.warns(p, `trade:${other.player}:${revision}`, gives, gets, false)) return void (me.held = now());
+    delete me.held;
     me.lock = true;
     if (!other.lock) return tell(t);
     conclude(t);
@@ -160,7 +162,10 @@ export function trades(ctx: ServerContext, fresh: ReturnType<typeof beginners>):
     for (const t of new Set(open.values())) {
       const [a, b] = t.sides.map((s) => ctx.players.get(s.player));
       if (!a || !b || !close(a, b)) end(t, false, 'trade.left');
-      else stale(t);
+      else if (!stale(t)) for (const s of t.sides) if (s.held !== undefined && now() - s.held > INSIST_MS) {
+        delete s.held;
+        warn(s.player, 'trade.lopsided');
+      }
     }
     for (const [key, until] of asked) if (until <= now()) asked.delete(key);
   });

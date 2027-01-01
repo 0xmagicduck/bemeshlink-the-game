@@ -81,6 +81,8 @@ export const createLedger = (m: Market) => () => {
   const { t } = ctx;
   const tab = useSignal('heard');
   useEffect(() => ctx.send('notice.list', {}), []);
+  // The papers he signed are in his bag; the rest of the ledger is heard by radio.
+  if (!ctx.state.readouts.value.has('contacts')) return <Contracts m={m} />;
   const alive = m.notices.value.filter((n) => n.until > ctx.state.now()).toSorted((a, b) => b.heardAt - a.heardAt);
   const [mine, heard] = [alive.filter((n) => n.mine), alive.filter((n) => !n.mine)];
   return (

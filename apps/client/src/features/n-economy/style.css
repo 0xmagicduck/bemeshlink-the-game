@@ -29,6 +29,9 @@
 .foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; }
 .foot-row > .btn { flex: 1 1 9rem; }
 
+.foot > [role='status']:empty { margin-bottom: -0.625rem; }
+.form:focus { outline: none; }
+
 .asked .btn { flex-basis: 6rem; }
 .stepper { display: flex; align-items: center; }
 .stepper .btn { min-width: 2.75rem; padding: 0; font-size: 1.25rem; }
@@ -79,6 +82,7 @@
 .paper dl > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 1.5rem; }
 .paper dd { margin: 0; text-align: end; }
 .paper dd .price { justify-content: flex-end; }
+.paper-line { display: block; font-variant-numeric: tabular-nums; }
 .stamp { padding: 0 0.375rem; border: 2px solid #33555a; color: #1f4b50; font-weight: 700; font-size: 0.8125rem; }
 .paper[data-over] .stamp { rotate: -3deg; }
 .paper .btn, .slip .btn { color: var(--text); background: var(--raise); }

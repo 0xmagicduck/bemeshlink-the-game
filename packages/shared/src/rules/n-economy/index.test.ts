@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Goods, ItemStack } from '../../protocol/common.ts';
 import { type Slots, addStack, takeSlot } from '../inventory.ts';
 import { rng } from '../rng.ts';
-import { ASKS, CONTRACT, DAY_REAL_MS, HOUR_MS, PAYS, PURSE, type Pick, type Till, exchange, faded, holds, lopsided, merged, minus, missing, noticeBytes, owed, pick, priceFactor, taxOf, times } from './index.ts';
+import { ASKS, CONTRACT, DAY_REAL_MS, HOUR_MS, PAYS, PURSE, type Pick, type Till, exchange, faded, holds, isSound, lopsided, merged, minus, missing, noticeBytes, owed, pick, priceFactor, taxOf, times, worthOf } from './index.ts';
 import { TOWNS, inTown, nearestTown, placeOfTown, samePlace, townsAround } from './places.ts';
 
 type Box = { slots: Slots };
@@ -70,6 +70,13 @@ test('a bad bargain is a big one, not a gift of two apples', () => {
   expect([lopsided(100, 20), lopsided(100, 40), lopsided(21, 0), lopsided(15, 0)]).toEqual([true, false, true, false]);
 });
 
+test('a worn thing is worth what is left of it, and stops counting as goods past half', () => {
+  const axe = (item: number) => (item === 9 ? { value: 50, tool: { durability: 500 } } : { value: 2 });
+  expect([worthOf([{ item: 9, qty: 1 }], axe), worthOf([{ item: 9, qty: 1, wear: 5 }, { item: 1, qty: 3 }], axe), worthOf([{ item: 9, qty: 1, wear: 900 }], axe), worthOf([{ item: 1, qty: 9 }], () => undefined)]).toEqual([50, 6.5, 50, 0]);
+  expect([250, 249].map((wear) => isSound({ item: 9, qty: 1, wear }, axe(9)))).toEqual([true, false]);
+  expect([isSound({ item: 1, qty: 1, ref: 4 }, axe(1)), isSound({ item: 1, qty: 1 }, undefined)]).toEqual([false, true]);
+});
+
 test('a merchant pays less and less, asks more and more, forgets in a day, and is never worth a journey between two of them', () => {
   const rested: Till = { at: 0, paid: 0, taken: {} };
   expect(priceFactor({ ...rested, paid: PURSE }, 1, 'sell', 'scarce')).toBe(0);
@@ -86,7 +93,7 @@ test('a merchant pays less and less, asks more and more, forgets in a day, and i
 test('what a stall owes once a contract is over', () => {
   const c = { author: 1, signer: 2 };
   const all = (['open', 'signed', 'kept', 'broken', 'expired', 'cancelled'] as const).map((state) => [1, 2, 3].map((who) => owed({ ...c, state }, who).join('+')));
-  expect(all).toEqual([['', '', ''], ['', '', ''], ['', 'pay+deposit', ''], ['pay+deposit', '', ''], ['pay', 'deposit', ''], ['pay', 'deposit', '']]);
+  expect(all).toEqual([['goods', '', ''], ['goods', '', ''], ['goods', 'pay+deposit', ''], ['goods+pay+deposit', '', ''], ['goods+pay', 'deposit', ''], ['goods+pay', 'deposit', '']]);
   expect(owed({ state: 'expired', author: 1 }, 2)).toEqual([]);
   expect(CONTRACT.hours * HOUR_MS).toBe(30 * DAY_REAL_MS);
 });

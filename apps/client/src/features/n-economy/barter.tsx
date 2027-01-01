@@ -1,7 +1,7 @@
 import type { ItemStack } from '@bml/shared';
 import { Button, Crease } from '../../core/kit.tsx';
 import { Cell, Scale, Stepper, nameOf } from './parts.tsx';
-import { type Market, worth } from './state.ts';
+import { type Market, priced, worth } from './state.ts';
 
 /** Two people, one table: what the other lays down, the scale, what one lays down oneself. */
 export function Barter({ m }: { m: Market }) {
@@ -20,16 +20,17 @@ export function Barter({ m }: { m: Market }) {
   );
   const accept = async (): Promise<void> => {
     const { revision } = d;
-    if (!(await m.agreed(d.mine, d.theirs))) return;
+    const how = await m.agreed(d.mine, d.theirs);
+    if (!how) return;
     send('trade.lock', { revision });
-    // The server asks a newcomer twice; he has just been asked.
-    send('trade.lock', { revision });
+    // The server asks a newcomer twice: this is his second answer, given to the question he has just read.
+    if (how === 'insisted') send('trade.lock', { revision });
   };
   return (
     <>
       <div class="barter" aria-live="polite">
         {side(t('trade.theirs', { name: d.name }), d.theirs)}
-        <Scale ctx={ctx} mine={worth(d.mine)} theirs={worth(d.theirs)} />
+        <Scale ctx={ctx} mine={worth(d.mine)} theirs={worth(d.theirs)} known={[priced(d.mine), priced(d.theirs)]} />
         {side(t('trade.mine'), d.mine)}
       </div>
       {last && lastStack && lastStack.qty > 1 && (
@@ -51,7 +52,7 @@ export function Barter({ m }: { m: Market }) {
         </div>
       </Crease>
       <Crease class="foot">
-        {d.theirLock && <p>{t('trade.theyAccept', { name: d.name })}</p>}
+        <p role="status">{d.theirLock && t('trade.theyAccept', { name: d.name })}</p>
         <div class="foot-row">
           <Button tone="quiet" onClick={() => send('trade.cancel', {})}>{t('ui.cancel')}</Button>
           <Button tone="primary" disabled={d.myLock || (!d.mine.length && !d.theirs.length)} onClick={() => void accept()}>{d.myLock ? t('trade.accepted', { name: d.name }) : t('trade.accept')}</Button>

@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type ClientMessages, type Goods, type Replicas, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, distance, lonLatToTile, rng, zoneIdAt, zoneOf } from '@bml/shared';
-import { nearestTown, placeOfTown } from '@bml/shared/rules/n-economy/places';
+import { TOWNS, nearestTown, placeOfTown } from '@bml/shared/rules/n-economy/places';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -11,6 +11,8 @@ let game: Game;
 let ctx: ServerContext;
 let [ada, bob, eve]: TestClient[] = [];
 let stall = 0;
+/** In the place of lot G: chests that only their owner opens. */
+const locked = new Set<number>();
 const item = (key: string): number => content.items.need(key).id;
 const [CELL, WOOD, STONE, APPLE] = [item('charged-cell'), item('wood'), item('stone'), item('apple')];
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -87,6 +89,7 @@ beforeAll(async () => {
   game = await startGame('economy', 2, { BML_LINGER_MS: '300', BML_FLUSH_MS: '150' });
   game.cores.forEach(ruins);
   ctx = createContext(game.cores[0]!, 'l-accounts');
+  ctx.guard('container.open', (p, e) => (locked.has(e.id) && e.comps.build?.owner !== p.id ? 'error.locked' : undefined));
   ada = await person(game.ports[0]!, [WOOD, 60], [CELL, 50], [APPLE, 30]);
   bob = await person(game.ports[1]!, [CELL, 100], [STONE, 60]);
   eve = await person(game.ports[0]!, [STONE, 20]);
@@ -316,11 +319,13 @@ test('a delivery is signed, honoured and paid at the stall, and neither party le
   await ada!.until('away', () => distance(ada!.pos, MARKET) > 10);
   const stones = carried(bob!, STONE);
   bob!.send('contract.prove', { contract: open.id });
-  await told(bob!, 'economy.contract.brought');
+  await told(bob!, 'economy.contract.done');
   await contract(bob!, (v) => v.state === 'kept');
   await bob!.until('the stones handed over', () => carried(bob!, STONE) === stones - 30);
   ada!.send('contract.list', {});
-  expect((await ada!.next('contract.list')).list.find((v) => v.id === open.id)).toMatchObject({ state: 'signed' });
+  const far = (await ada!.next('contract.list')).list.find((v) => v.id === open.id)!;
+  expect(far).toMatchObject({ state: 'signed' });
+  expect([far.progress, far.due]).toEqual([undefined, undefined]);
   // His pay waits at the stall, for him alone.
   eve!.send('contract.collect', { contract: open.id });
   await told(eve!, 'economy.contract.nothing');
@@ -328,10 +333,12 @@ test('a delivery is signed, honoured and paid at the stall, and neither party le
   await bob!.until('his pay and his deposit', () => carried(bob!, CELL) === cells + 12);
   await ada!.command('tp', MARKET.x, MARKET.y);
   await ada!.until('back', () => distance(ada!.pos, MARKET) < 1);
-  expect(await look(ada!)).toBeDefined();
-  await ada!.until('the stones', () => inside(ada!, 'takings').some((s) => s.item === STONE && s.qty === 30));
+  // What he brought waits there too, for her.
   ada!.send('contract.list', {});
-  expect((await ada!.next('contract.list')).list.find((v) => v.id === open.id)).toMatchObject({ state: 'kept' });
+  expect((await ada!.next('contract.list')).list.find((v) => v.id === open.id)).toMatchObject({ state: 'kept', due: true, progress: { done: g([STONE, 30]) } });
+  const hers = carried(ada!, STONE);
+  ada!.send('contract.collect', { contract: open.id });
+  await ada!.until('the stones', () => carried(ada!, STONE) === hers + 30);
   await flush();
   expect(await totals()).toEqual(before);
 });
@@ -360,6 +367,217 @@ test('a contract nobody signs gives its pay back; a stall that falls drops what 
   expect((await game.cores[0]!.db.query('SELECT 1 FROM contracts WHERE stall_id = $1', [other])).rowCount).toBe(0);
   for (const [id, e] of ada!.entities) if (e.kind === 'item') ada!.send('inv.pickup', { entity: id });
   await ada!.until('picked up', () => carried(ada!, CELL) === cells + 3);
+});
+
+/** Another town, on the same process: there, a delivery needs a chest. */
+const there = (() => {
+  const town = TOWNS.find((t) => t.name === 'Verviers')!;
+  const zone = zoneOf(zoneIdAt(town.x, town.y));
+  return { x: (zone.x - (zone.x % 2)) * ZONE_TILES + 300.5, y: zone.y * ZONE_TILES + 300.5 };
+})();
+const go = async (c: TestClient, to: Vec): Promise<void> => {
+  await c.command('tp', to.x, to.y);
+  await c.until('there', () => distance(c.pos, to) < 1);
+};
+/** Written at the market, signed by him there. */
+async function signed(by: TestClient, who: TestClient, terms: ClientMessages['contract.offer']['terms'], pay: Goods[], deposit: Goods[]): Promise<number> {
+  await Promise.all([look(by), look(who)]);
+  by.log.length = who.log.length = 0;
+  by.send('contract.offer', { entity: stall, terms, pay, deposit, hours: 24 });
+  const { id } = await contract(who, (v) => v.state === 'open');
+  who.send('contract.sign', { contract: id });
+  await contract(who, (v) => v.id === id && v.state === 'signed');
+  return id;
+}
+async function read(c: TestClient, id: number): Promise<ServerMessages['contract.state'] | undefined> {
+  c.send('contract.list', {});
+  return (await c.next('contract.list')).list.find((v) => v.id === id);
+}
+
+test('goods count once: what he could take back is refused, what does not fit stays with him, and a full chest is not his fault', async () => {
+  const PLACE = placeOfTown(nearestTown(there));
+  await look(ada!);
+  // Where she has nothing, nobody could deliver: a deposit there would be hers for nothing.
+  ada!.send('contract.offer', { entity: stall, terms: { t: 'delivery', goods: g([STONE, 30]), to: PLACE }, pay: g([CELL, 12]), deposit: g([CELL, 20]), hours: 24 });
+  await told(ada!, 'economy.contract.noChest');
+  await go(ada!, there);
+  const crate = await build(ada!, 'crate', 1, 0);
+  const e = ctx.entities.get(crate)!;
+  ctx.inventory.resize(e, 'chest', 2);
+  ctx.touch(e);
+  await go(ada!, MARKET);
+  await bob!.command('give', STONE, 60);
+  const cells = carried(bob!, CELL);
+  const id = await signed(ada!, bob!, { t: 'delivery', goods: g([STONE, 30]), to: PLACE }, g([CELL, 12]), g([CELL, 20]));
+  await go(bob!, there);
+  const stones = carried(bob!, STONE);
+  // Nothing keeps him from opening it: he would put in and take out the same stone thirty times.
+  bob!.send('contract.prove', { contract: id, entity: crate });
+  await told(bob!, 'economy.contract.openBox');
+  expect(carried(bob!, STONE)).toBe(stones);
+  locked.add(crate);
+  const box = ctx.inventory.of(e, 'chest')!;
+  const pile = content.items.need('stone').stack!;
+  ctx.inventory.add(box, { item: WOOD, qty: 1 });
+  ctx.inventory.add(box, { item: STONE, qty: pile - 10 });
+  bob!.send('contract.prove', { contract: id, entity: crate });
+  await told(bob!, 'economy.contract.brought');
+  await bob!.until('ten stones less', () => carried(bob!, STONE) === stones - 10);
+  await wait(300);
+  expect(await read(bob!, id)).toMatchObject({ state: 'signed', progress: { done: g([STONE, 10]) } });
+  bob!.send('contract.prove', { contract: id, entity: crate });
+  await told(bob!, 'economy.contract.full');
+  expect(carried(bob!, STONE)).toBe(stones - 10);
+  await wait(500);
+  await go(bob!, MARKET);
+  bob!.send('contract.cancel', { contract: id });
+  await bob!.until('nobody’s fault', async () => (await read(bob!, id))?.state === 'expired');
+  bob!.send('contract.collect', { contract: id });
+  await bob!.until('his deposit', () => carried(bob!, CELL) === cells);
+  ada!.send('contract.collect', { contract: id });
+
+  // With room somewhere, giving up costs the deposit; once she has taken her chest away, it does not.
+  ctx.inventory.takeSlot(box, 1, 1);
+  ctx.inventory.takeSlot(box, 0, 1);
+  await flush();
+  for (const [gone, state] of [[false, 'broken'], [true, 'expired']] as const) {
+    const next = await signed(ada!, bob!, { t: 'delivery', goods: g([STONE, 30]), to: PLACE }, g([CELL, 2]), g([CELL, 3]));
+    if (gone) {
+      ctx.entities.remove(e);
+      await flush();
+    }
+    bob!.send('contract.cancel', { contract: next });
+    await bob!.until(state, async () => (await read(bob!, next))?.state === state);
+    for (const c of [ada!, bob!]) c.send('contract.collect', { contract: next });
+    await wait(200);
+  }
+});
+
+test('handed over at the stall, goods wait for their author and cannot be proved twice', async () => {
+  await flush();
+  const before = await totals();
+  const stones = carried(bob!, STONE);
+  const id = await signed(ada!, bob!, { t: 'delivery', goods: g([STONE, stones + 40]), to: HERE }, g([CELL, 20]), []);
+  bob!.send('contract.prove', { contract: id });
+  await told(bob!, 'economy.contract.brought');
+  await bob!.until('no stone left', () => carried(bob!, STONE) === 0);
+  await wait(300);
+  bob!.send('contract.prove', { contract: id });
+  await told(bob!, 'economy.contract.empty');
+  // She need not wait for the rest; he has no right to them.
+  bob!.send('contract.collect', { contract: id });
+  await told(bob!, 'economy.contract.nothing');
+  const hers = carried(ada!, STONE);
+  ada!.send('contract.collect', { contract: id });
+  await ada!.until('the stones', () => carried(ada!, STONE) === hers + stones);
+  expect(await read(ada!, id)).toMatchObject({ state: 'signed', due: false, progress: { done: g([STONE, stones]) } });
+  bob!.send('contract.cancel', { contract: id });
+  await contract(ada!, (v) => v.id === id && v.state === 'broken');
+  ada!.send('contract.collect', { contract: id });
+  await wait(300);
+  await flush();
+  expect(await totals()).toEqual(before);
+});
+
+test('a newcomer is not milked by a contract, a deposit or his own stall, and the moderators see all three', async () => {
+  await Promise.all([ada!, bob!, eve!].map((c) => c.command('give', CELL, 700)));
+  const offer = (c: TestClient, pay: number, stones = 1): void => c.send('contract.offer', { entity: stall, terms: { t: 'delivery', goods: g([STONE, stones]), to: HERE }, pay: g([CELL, pay]), deposit: [], hours: 24 });
+  await look(ada!);
+  offer(ada!, 400);
+  await told(ada!, 'trade.giftLimit');
+  const young = createContext(game.cores[0]!, 'n-economy').data<{ given: number }>(ctx.players.get(ada!.id)!, () => ({ given: 0 }));
+  young.given = 0;
+  offer(ada!, 60);
+  await told(ada!, 'trade.lopsided');
+  offer(ada!, 60);
+  await told(ada!, 'economy.contract.posted');
+  const { id } = await contract(ada!, (v) => v.pay[0]!.qty === 60);
+  await eve!.command('give', STONE, 5);
+  await look(eve!);
+  eve!.send('contract.sign', { contract: id });
+  await contract(eve!, (v) => v.id === id && v.state === 'signed');
+  eve!.send('contract.prove', { contract: id });
+  await contract(eve!, (v) => v.id === id && v.state === 'kept');
+  eve!.send('contract.collect', { contract: id });
+  await told(eve!, 'economy.contract.nothing').catch(() => undefined);
+
+  // What he would leave as a deposit is at risk as well.
+  young.given = 0;
+  ada!.send('contract.offer', { entity: stall, terms: { t: 'delivery', goods: g([STONE, 30]), to: HERE }, pay: g([CELL, 10]), deposit: g([CELL, 200]), hours: 24 });
+  const dear = await contract(eve!, (v) => v.state === 'open' && v.deposit[0]?.qty === 200);
+  eve!.send('contract.sign', { contract: dear.id });
+  await told(eve!, 'trade.giftLimit');
+  ada!.send('contract.cancel', { contract: dear.id });
+
+  // His stall sells for him while he is away: it knows that he is new.
+  young.given = 0;
+  const post = (cells: number): void => ada!.send('stall.offer', { entity: stall, sale: { give: { item: CELL, qty: cells }, price: g([STONE, 1]) } });
+  const box = [...ada!.containers].find(([, b]) => b.kind === 'stall')!;
+  for (const n of [100, 200]) {
+    ada!.send('inv.move', { from: slotOf(ada!, 'bag', CELL), to: { container: box[0], slot: box[1].slots.findIndex((s) => !s) }, qty: 100 });
+    await ada!.until('cells on the shelf', () => inside(ada!, 'stall').reduce((m, s) => m + (s.item === CELL ? s.qty : 0), 0) === n);
+  }
+  post(250);
+  await told(ada!, 'trade.giftLimit');
+  post(90);
+  await told(ada!, 'trade.lopsided');
+  post(90);
+  const line = await ada!.until('on the slate', () => last(ada!, 'stall.state')?.offers.find((o) => o.give.item === CELL && o.left === 2));
+  const shown = await look(eve!);
+  eve!.send('stall.buy', { entity: stall, offer: line.id, times: 1, revision: shown.revision });
+  await told(eve!, 'stall.bought');
+  eve!.send('stall.buy', { entity: stall, offer: line.id, times: 1, revision: shown.revision });
+  await told(eve!, 'stall.giftLimit');
+  ada!.send('stall.offer', { entity: stall, offer: line.id });
+  young.given = 0;
+  await flush();
+  const odd = ((await game.cores[1]!.hooks.commands.get('transfers.odd')!.handler(undefined as never, [])) as string[]).find((l) => l.startsWith(`${ada!.id} > ${eve!.id}`));
+  // 40 by hand in another test, 60 by contract, 90 over the counter.
+  expect(odd).toMatch(/: 190 cells of goods, \d back/);
+});
+
+test('ids tell nothing of who is far away, and what is in a till is not burnt by others', async () => {
+  await go(bob!, there);
+  for (const player of [bob!.id, 987_654]) {
+    eve!.send('trade.ask', { player });
+    await told(eve!, 'error.gone');
+    ada!.send('contract.offer', { entity: stall, terms: { t: 'energy', wh: 20, to: HERE }, pay: g([CELL, 5]), deposit: [], hours: 1, to: { t: 'near', player } });
+    await told(ada!, 'economy.contract.nobody');
+  }
+  await go(bob!, MARKET);
+  // A collector of the clan opens the till for the share of the clan. The rest is not hers, not even as current.
+  publish('clan', 7, { id: 7, name: 'Les Relais', tag: 'REL', color: 0, leader: eve!.id, cells: [zoneIdAt(MARKET.x, MARKET.y)], tax: 0 });
+  publish('member', eve!.id, { clan: 7, role: 1, permissions: 0xffff, rank: 0 });
+  const e = ctx.entities.get(stall)!;
+  ctx.inventory.add(ctx.inventory.of(e, 'takings')!, { item: CELL, qty: 20 });
+  await eve!.command('give', item('mesh-companion'), 1);
+  await eve!.until('a set', () => eve!.count(item('mesh-companion')) === 1);
+  await eve!.command('radio.test', 'charge', 10);
+  await look(eve!);
+  await eve!.until('the till', () => inside(eve!, 'takings').some((s) => s.item === CELL));
+  const till = (): number => ctx.inventory.of(e, 'takings')!.slots.reduce((n, s) => n + (s?.item === CELL ? s.qty : 0), 0);
+  const held = till();
+  eve!.send('inv.use', slotOf(eve!, 'takings', CELL));
+  await wait(400);
+  expect(till()).toBe(held);
+  for (const slot of [...eve!.containers].flatMap(([container, b]) => (b.kind === 'bag' ? b.slots.flatMap((s, i) => (s?.item === item('mesh-companion') ? [{ container, slot: i, qty: 1 }] : [])) : []))) eve!.send('inv.drop', slot);
+  publish('clan', 7, undefined);
+  publish('member', eve!.id, undefined);
+});
+
+test('a deleted author takes nobody’s deposit with him, and leaves no stall locked behind', async () => {
+  publish('member', eve!.id, { clan: 7, role: 1, permissions: 0, rank: 1 });
+  publish('member', ada!.id, { clan: 7, role: 1, permissions: 0, rank: 0 });
+  const cells = carried(bob!, CELL);
+  const id = await signed(eve!, bob!, { t: 'energy', wh: 200, to: HERE }, g([CELL, 11]), g([CELL, 50]));
+  publish('member', eve!.id, undefined);
+  publish('member', ada!.id, undefined);
+  await game.cores[0]!.services.call('economy', 'forget', { player: eve!.id });
+  await contract(bob!, (v) => v.id === id && v.state === 'expired');
+  bob!.send('contract.collect', { contract: id });
+  await bob!.until('his deposit', () => carried(bob!, CELL) === cells);
+  await wait(1500);
+  expect(ctx.replica('contract').get(id)).toBeUndefined();
 });
 
 test('a charged cell feeds the set he carries, and leaves its case', async () => {

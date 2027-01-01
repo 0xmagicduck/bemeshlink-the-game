@@ -13,7 +13,7 @@ export const feature: ClientFeature = {
   i18n,
   setup(ctx) {
     const m = createMarket(ctx);
-    ctx.ui.panel({ id: 'economy', title: 'economy.title', component: createLedger(m), icon: LEDGER_ICON, order: 40, key: 'KeyL', badge: m.fresh, needs: 'contacts' });
+    ctx.ui.panel({ id: 'economy', title: 'economy.title', component: createLedger(m), icon: LEDGER_ICON, order: 40, key: 'KeyL', badge: m.fresh, needs: 'contacts', or: m.party });
     ctx.ui.panel({ id: 'stall', title: 'stall.title', component: createStall(m) });
     ctx.ui.panel({ id: 'trade', title: 'trade.title', component: () => <Barter m={m} /> });
     ctx.ui.hud('topLeft', { order: 200, component: () => <Asked m={m} /> });

@@ -1,11 +1,11 @@
 import type { ClientMessages, Goods } from '@bml/shared';
 import { CHUNK_TILES, ZONE_TILES, clampY, wrapX, zoneIdAt } from '@bml/shared';
 import { type Terms, owed } from '@bml/shared/rules/n-economy/index';
-import type { Place } from '@bml/shared/rules/n-economy/places';
+import { type Place, samePlace } from '@bml/shared/rules/n-economy/places';
 import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { Button, Crease, Empty, Field } from '../../core/kit.tsx';
-import { GoodsLines, PlaceField, Price, left, nameOf, where, words } from './parts.tsx';
+import { GoodsLines, PlaceField, Price, left, nameOf, useForm, where, words } from './parts.tsx';
 import { CELL, type Contract, type Market, type Stall, wayTo } from './state.ts';
 
 const KINDS = ['delivery', 'energy', 'relay', 'escort'] as const;
@@ -26,11 +26,23 @@ function sentence(m: Market, { terms: x, by }: Contract): string {
   }
 }
 
+/** How far it has gone. Each thing on its own line: what is missing is what one has to bring. */
+function gone({ ctx }: Market, { terms: x, progress: p }: Contract): string[] {
+  const { t } = ctx;
+  if (!p) return [];
+  if (x.t === 'delivery') return x.goods.map((g) => t('economy.done.goods', { n: Math.min(p.done.find((d) => d.item === g.item)?.qty ?? 0, g.qty), m: g.qty, item: nameOf(ctx, g.item) }));
+  if (x.t === 'energy') return [t('economy.done.wh', { n: Math.min(p.wh, x.wh), m: x.wh })];
+  if (x.t === 'escort') return [t(p.started ? 'economy.done.walking' : 'economy.done.notYet')];
+  return [!p.started ? t('economy.done.noRelay') : p.hours === undefined ? t('economy.done.atStall') : t('economy.done.hours', { n: Math.min(p.hours, x.hours), m: x.hours })];
+}
+
 /** A sheet of paper, with what is owed at the bottom. What can be done with it is under it. */
 function Paper({ m, c }: { m: Market; c: Contract }) {
   const { ctx } = m;
   const { t, send } = ctx;
-  const mine = c.role !== 'reader' && owed({ state: c.state, author: 1, signer: 2 }, c.role === 'author' ? 1 : 2).some((part) => c[part].length);
+  // Away from the stall, what it owed him the last time he read it.
+  const mine = c.due ?? (c.role !== 'reader' && owed({ state: c.state, author: 1, signer: 2 }, c.role === 'author' ? 1 : 2).some((part) => part !== 'goods' && c[part].length));
+  const home = 'to' in c.terms && c.terms.t !== 'escort' && samePlace(c.at, c.terms.to);
   const sign = async (): Promise<void> => {
     if (!c.deposit.length || (await ctx.ui.confirm({ title: t('economy.signTitle'), text: `${words(ctx, c.deposit)}. ${t('economy.signText', { name: c.by })}`, confirm: t('economy.sign') }))) send('contract.sign', { contract: c.id });
   };
@@ -46,11 +58,12 @@ function Paper({ m, c }: { m: Market; c: Contract }) {
         {c.terms.t !== 'escort' && <div><dt>{t('economy.deposit')}</dt><dd>{c.deposit.length ? <Price ctx={ctx} goods={c.deposit} /> : t('economy.noDeposit')}</dd></div>}
         <div><dt>{t('economy.where')}</dt><dd>{where(ctx, c.at)}</dd></div>
         {c.signedBy && c.role !== 'signer' && <div><dt>{t('economy.signer')}</dt><dd>{c.signedBy}</dd></div>}
+        {c.progress && c.state !== 'kept' && <div><dt>{t('economy.done')}</dt><dd>{gone(m, c).map((line) => <span key={line} class="paper-line">{line}</span>)}</dd></div>}
         {['open', 'signed'].includes(c.state) && <div><dt>{t('economy.until')}</dt><dd>{left(ctx, c.until)}</dd></div>}
       </dl>
       {c.role === 'signer' && c.state === 'signed' && (
         <>
-          <p class="paper-how">{t(`economy.prove.${c.terms.t}`, { name: c.by })}</p>
+          <p class="paper-how">{t(home ? 'economy.prove.home' : `economy.prove.${c.terms.t}`, { name: c.by })}</p>
           <div class="foot-row">
             <Button tone="danger" onClick={() => void giveUp()}>{t('economy.giveUp')}</Button>
             <Button onClick={() => send('contract.prove', { contract: c.id })}>{t('economy.prove')}</Button>
@@ -74,18 +87,19 @@ export function Contracts({ m, stall }: { m: Market; /** Where he stands: a cont
   const { ctx } = m;
   const { t } = ctx;
   const writing = useSignal(false);
+  const { form, back } = useForm(writing.value);
   useEffect(() => ctx.send('contract.list', {}), [stall?.entity]);
-  if (writing.value && stall) return <Draft m={m} stall={stall} done={() => (writing.value = false)} />;
+  if (writing.value && stall) return <Draft m={m} stall={stall} form={form} done={() => (writing.value = false)} />;
   const list = m.contracts.value.toSorted((a, b) => RANK[a.state] - RANK[b.state] || b.id - a.id);
   return (
     <>
-      {stall?.mine && <div><Button onClick={() => (writing.value = true)}>{t('economy.offer')}</Button></div>}
+      {stall?.mine && <div ref={back}><Button onClick={() => (writing.value = true)}>{t('economy.offer')}</Button></div>}
       {list.length ? <ul class="papers">{list.map((c) => <Paper key={c.id} m={m} c={c} />)}</ul> : <Empty title={t('economy.noContract')} text={t('economy.noContractText')} />}
     </>
   );
 }
 
-function Draft({ m, stall, done }: { m: Market; stall: Stall; done(): void }) {
+function Draft({ m, stall, form, done }: { m: Market; stall: Stall; form: ReturnType<typeof useForm>['form']; done(): void }) {
   const { ctx } = m;
   const { t } = ctx;
   const kind = useSignal<Terms['t']>('delivery');
@@ -103,21 +117,32 @@ function Draft({ m, stall, done }: { m: Market; stall: Stall; done(): void }) {
   void ctx.state.revision.value;
   const near = [...ctx.state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me && e.comps.name && Math.hypot(e.shown.x - at.x, e.shown.y - at.y) < CHUNK_TILES / 2);
   const terms = (): Terms => (kind.value === 'delivery' ? { t: 'delivery', goods: goods.value, to: to.value } : kind.value === 'energy' ? { t: 'energy', wh: number.value, to: to.value } : kind.value === 'relay' ? { t: 'relay', cell: cells[cell.value]!, hours: number.value } : { t: 'escort', from: from.value, to: to.value });
+  const nowhere = kind.value === 'escort' && samePlace(from.value, to.value);
   const short = pay.value.find((g) => m.has(g.item) < g.qty);
   const payable = m.own.value.flatMap((c) => c.slots).flatMap((s) => (s ? [s.item] : []));
+  // It hangs at the stall: the form has done its work. Refused, what he wrote stays here, under the reason.
+  const before = useRef<Set<number>>(undefined);
+  const waiting = useSignal(false);
+  useEffect(() => void (before.current && m.contracts.value.some((c) => c.role === 'author' && !before.current!.has(c.id)) && done()), [m.contracts.value]);
   const send = (): void => {
+    before.current = new Set(m.contracts.value.map((c) => c.id));
+    waiting.value = true;
+    setTimeout(() => (waiting.value = false), 1500);
     const [how, ...rest] = person.value.split(':');
     const who: ClientMessages['contract.offer']['to'] = how === 'near' ? { t: 'near', player: Number(rest[0]) } : how === 'radio' ? { t: 'radio', callsign: rest.join(':') } : undefined;
     ctx.send('contract.offer', { entity: stall.entity, terms: terms(), pay: pay.value, deposit: kind.value === 'escort' ? [] : deposit.value, hours: days.value * 24, ...(who && { to: who }) });
-    done();
   };
   const amount = ({ label, value, most, set }: { label: string; value: number; most: number; set(n: number): void }) => (
     <Field label={label}><input type="number" inputMode="numeric" min={1} max={most} required value={value || ''} onInput={(e) => set(Math.min(Math.floor(Number(e.currentTarget.value)), most))} /></Field>
   );
   return (
-    <form class="form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+    <form ref={form} tabIndex={-1} aria-label={t('economy.offer')} class="form" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <Field label={t('economy.offer.kind')}>
-        <select value={kind.value} onChange={(e) => (kind.value = e.currentTarget.value as Terms['t'])}>{KINDS.map((k) => <option key={k} value={k}>{t(`economy.contract.${k}`)}</option>)}</select>
+        <select value={kind.value} onChange={(e) => {
+          kind.value = e.currentTarget.value as Terms['t'];
+          // An escort goes somewhere else: the next town is a first guess.
+          if (samePlace(from.value, to.value)) to.value = m.places()[kind.value === 'escort' ? 1 : 0]!;
+        }}>{KINDS.map((k) => <option key={k} value={k}>{t(`economy.contract.${k}`)}</option>)}</select>
       </Field>
       {kind.value === 'delivery' && <GoodsLines m={m} label={t('economy.offer.goods')} value={goods.value} set={(v) => (goods.value = v)} most={8} />}
       {kind.value === 'energy' && amount({ label: t('economy.offer.wh'), value: number.value, most: 100_000, set: (n) => (number.value = n) })}
@@ -146,7 +171,7 @@ function Draft({ m, stall, done }: { m: Market; stall: Stall; done(): void }) {
       </Crease>
       <Crease class="foot"><div class="foot-row">
         <Button tone="quiet" onClick={done}>{t('ui.cancel')}</Button>
-        <Button tone="primary" type="submit" disabled={!!short || [...pay.value, ...deposit.value].some((g) => !g.qty)}>{short ? t('stall.short', { n: short.qty - m.has(short.item), item: nameOf(ctx, short.item) }) : t('economy.offer.go')}</Button>
+        <Button tone="primary" type="submit" disabled={waiting.value || nowhere || !!short || [...pay.value, ...deposit.value].some((g) => !g.qty)}>{nowhere ? t('economy.offer.sameTown') : short ? t('stall.short', { n: short.qty - m.has(short.item), item: nameOf(ctx, short.item) }) : t('economy.offer.go')}</Button>
       </div></Crease>
     </form>
   );

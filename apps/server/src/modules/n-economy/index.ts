@@ -16,6 +16,6 @@ export const module: ServerModule = {
     cells(ctx);
     prices(ctx);
     trades(ctx, fresh);
-    contracts(ctx, stalls(ctx, fresh, journal(ctx)));
+    contracts(ctx, stalls(ctx, fresh, journal(ctx)), fresh);
   },
 };
