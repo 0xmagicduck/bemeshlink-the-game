@@ -9,7 +9,9 @@ import type { ClientWorld } from './world.ts';
 const STRIDE = 0.42;
 /** Grounds that keep a print, by material, and the colour of it. */
 const PRINTS: Record<string, number> = { sand: 0x3f4f45, dirt: 0x1f3532, mud: 0x1a2c2a, snow: 0x7f9ba6 };
-type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number };
+type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number; act: number | undefined };
+/** Half a turn is 128: 0 looks east, 64 south. */
+const facing = (turn = 64): Pick<Walk, 'way' | 'flip'> => ({ way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160 });
 
 /** Four directions, four drawings each, and what a step does to the ground. Lot F replaces the drawings, or all of it with `scene.draw`. */
 export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprites): Renderer {
@@ -19,9 +21,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const body = new Sprite(sprites.get('player.down.0'));
       body.anchor.set(0.5, 0.9);
       const c = new Container({ children: [body] });
-      // Half a turn is 128: 0 looks east, 64 south.
-      const turn = e.comps.dir ?? 64;
-      walks.set(c, { at: { ...e.shown }, way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160, gone: 0, frame: 0, idle: 0 });
+      walks.set(c, { at: { ...e.shown }, ...facing(e.comps.dir), gone: 0, frame: 0, idle: 0, act: e.comps.act?.seq });
       return c;
     },
     update: (view, e, ms) => {
@@ -42,6 +42,11 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
+      // Who stands and does something turns to it.
+      if (e.comps.act?.seq !== w.act) {
+        w.act = e.comps.act?.seq;
+        if (w.idle > 90 && !riding) Object.assign(w, facing(e.comps.dir));
+      }
       // In the saddle, one looks where the mount looks.
       if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
