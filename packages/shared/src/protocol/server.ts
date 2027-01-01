@@ -235,6 +235,8 @@ export const SERVER_MESSAGES = {
   'home.rights': struct({ claim: c.id, list: array(struct({ who: c.grantee, name: c.name, rights: u8 }), 64) }),
   'home.plans': struct({ list: array(struct({ id: c.id, name: c.name, w: u8, h: u8, cost: array(c.goods, 64) }), 32) }),
   'home.notes': struct({ entity: c.id, notes: array(struct({ id: c.id, at: c.time, from: c.name, text: str(140) }), 50) }),
+  /** What this player may hang on his walls: bosses he brought down, sheets he walked. */
+  'home.memories': struct({ bosses: array(c.def, 64), sheets: array(c.zoneCell, 200) }),
 
   // Underground. What the player feels where he stands, and what his tools tell.
   /** Never a map: a direction, its uncertainty, a richness. Empty: nothing around. */

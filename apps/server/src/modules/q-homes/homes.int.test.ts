@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { HOME_RIGHT, type Pos, type Vec, ZONE_TILES, lonLatToTile, tileKey, zoneIdAt, zoneOf } from '@bml/shared';
+import { HOME_RIGHT, type Vec, ZONE_TILES, lonLatToTile, tileKey, zoneIdAt, zoneOf } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Ent, PlayerEnt } from '../../core/world.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
@@ -298,7 +298,7 @@ test('warmth, light and people make a room, and the sleeper knows it; a planter 
   await c.command('weather', 'clear', 0);
   await house(c, x, y, 6, 5);
   const bare = (await c.next('home.room', (d) => d.room?.tiles === 12)).room!;
-  const pick = (use: string, more = (_: (typeof content.structures.list)[number]): boolean => true) => content.structures.list.find((s) => s.furniture?.use === use && !s.power && more(s))!.key;
+  const pick = (use: string, more: (s: (typeof content.structures.list)[number]) => boolean = () => true) => content.structures.list.find((s) => s.furniture?.use === use && !s.power && more(s))!.key;
   const stove = await put(c, pick('heat', (s) => s.size.w === 1), x + 1, y + 1);
   await put(c, pick('sleep'), x + 2, y + 1);
   c.send('build.toggle', { entity: stove.id, on: true });
