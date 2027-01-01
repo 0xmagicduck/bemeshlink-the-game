@@ -1,4 +1,5 @@
 import { type LonLat, type Vec, blurPosition } from '@bml/shared';
+import type { ReadonlySignal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
 import { drawContours } from '../../core/contours.ts';
@@ -48,7 +49,7 @@ function Relief({ cell = false }: { cell?: boolean }) {
   return <canvas ref={ref} class="relief" aria-hidden="true" />;
 }
 
-export function makeScreens(ctx: ClientContext) {
+export function makeScreens(ctx: ClientContext, suspended: ReadonlySignal<boolean>) {
   const { t, lang } = ctx;
 
   const Language = () => (
@@ -69,7 +70,7 @@ export function makeScreens(ctx: ClientContext) {
             <img src="/logo.svg" alt="BeMeshLink: The Game" width="652" height="128" />
           </h1>
           <p class="slogan">{t('title.slogan')}</p>
-          <p class="lead">{t('title.lead')}</p>
+          {suspended.value ? <p class="lead" role="alert">{t('error.banned')}</p> : <p class="lead">{t('title.lead')}</p>}
           <Button tone="primary" disabled={!online || resuming} onClick={() => ctx.send('session.guest', {})}>
             {t(resuming ? 'title.resuming' : online ? 'title.play' : 'title.connecting')}
           </Button>
