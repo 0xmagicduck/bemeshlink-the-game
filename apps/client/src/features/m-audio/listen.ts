@@ -3,6 +3,7 @@ import { FLAG, type ItemStack, type Vec, chunkIdAt, CHUNK_TILES, dayFraction, da
 import { effect } from '@preact/signals';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import type { CueParams, SoundEngine, Situation } from '../../core/sound.ts';
+import { inHand } from '../d-radio/hand.ts';
 import { heard } from '../d-radio/heard.ts';
 import { type Around, bedsOf, humOf, livesOf, motorOf, placeOf, workOf } from './around.ts';
 import { resolve } from './cues.ts';
@@ -15,7 +16,14 @@ const ROUND = 10;
 const SAME = 2;
 /** A sound given by a lot for what just happened takes the place of the one found here: within so many ms, and tiles. */
 const YIELD_MS = 90;
+/** What a hand does is given by its lot at the press, and found here when the server has answered. */
+const PRESSED_MS = 600;
+const PRESSED = /^(door|chest|craft)\.|^inv\.(move|use|equip)$/;
 const YIELD_TILES = 2;
+/** The blows of a body. A lot that has given one gives them all: nothing is found here any more, for him or for the others. */
+const BLOWS = new Set(['gather.hit', 'combat.swing', 'combat.shoot']);
+/** The tool is in the air until then. Time enough, too, for a lot that waits for the contact. */
+const CONTACT_MS = 150;
 /** Seconds the receiver stays open after a hand has touched it. */
 const OPEN_MS = 9000;
 const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 1);
@@ -59,20 +67,26 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   /** Hooves that their own lot gives are not given twice. */
   let hooves = true;
   /** What the lots have just said by themselves. */
+  const given = new Set<string>();
   let spoke: { key: string; known: boolean; at: Vec | undefined; when: number }[] = [];
   const area = (key: string): string => key.slice(0, key.indexOf('.'));
   /** The same thing, at the same place. A name that nobody has made stands for all its family. */
   const spoken = (key: string, at: Vec | undefined): boolean =>
-    spoke.some((s) => performance.now() - s.when <= YIELD_MS && (s.key === key || (!s.known && area(s.key) === area(key))) && (!s.at || !at || distance(s.at, at) <= YIELD_TILES));
+    spoke.some((s) => performance.now() - s.when <= (s.known && PRESSED.test(key) ? PRESSED_MS : YIELD_MS) && (s.key === key || (!s.known && area(s.key) === area(key))) && (!s.at || !at || distance(s.at, at) <= YIELD_TILES));
   const say = {
-    cue(key: string, params: CueParams = {}): void {
+    cue(key: string, params: CueParams = {}, wait = 0): void {
       // The lots that come after this one in the same message must have had their say.
-      setTimeout(() => spoken(resolve(key).key, params.at) || engine.cue(key, params));
+      setTimeout(() => spoken(resolve(key).key, params.at) || engine.cue(key, params), wait);
+    },
+    /** `as`: the blow by which a lot gives it. */
+    blow(key: string, params: CueParams & { at: Vec }, as = key, wait = 0): void {
+      setTimeout(() => given.has(whose(as, params.at)) || spoken(as, params.at) || say.cue(key, params), wait);
     },
   };
   const entity = (id: number): ClientEntity | undefined => ctx.state.entities.get(id);
   const me = (): ClientEntity | undefined => entity(ctx.state.me.peek()?.id ?? -1);
   const here = (): Vec => me()?.shown ?? { x: 0, y: 0 };
+  const whose = (key: string, at: Vec): string => `${key} ${distance(here(), at) <= YIELD_TILES ? 'his' : 'theirs'}`;
   const level = (): number => me()?.comps.pos?.level ?? 0;
   const itemKey = (id: number | undefined): string => content.items.byId(id ?? 0)?.key ?? '';
   const creature = (e: ClientEntity): string => (content.mobs.byId(e.def) ?? content.bosses.byId(e.def) ?? content.animals.byId(e.def))?.key ?? '';
@@ -199,19 +213,19 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   // ---- Bodies: what each one does, once
   const seen = new Map<number, { act: number | undefined; mood: string | undefined; hp: number | undefined; open: boolean | undefined; call: number }>();
   const ACTS: Partial<Record<string, (e: ClientEntity) => void>> = {
-    swing: (e) => say.cue('combat.swing', { at: e.shown, variant: itemKey(e.comps.held) }),
-    shoot: (e) => say.cue('combat.shoot', { at: e.shown, variant: itemKey(e.comps.held) }),
+    swing: (e) => say.blow('combat.swing', { at: e.shown, variant: itemKey(e.comps.held) }),
+    shoot: (e) => say.blow('combat.shoot', { at: e.shown, variant: itemKey(e.comps.held) }),
     reload: (e) => say.cue('combat.reload', { at: e.shown }),
     hurt: (e) => (e.kind === 'player' ? say.cue('combat.hurt', { at: e.shown }) : say.cue('mob.cry', { at: e.shown, variant: creature(e) })),
     gather: (e) => {
       const turn = ((e.comps.act?.dir ?? 0) / 128) * Math.PI;
       const tile = ctx.state.tile(Math.floor(e.shown.x + Math.cos(turn)), Math.floor(e.shown.y + Math.sin(turn)));
-      say.cue('gather.hit', { at: e.shown, variant: itemKey(e.comps.held), material: content.objects.byId(tile?.object ?? 0)?.key ?? 'plant', intensity: 0.6 });
+      say.blow('gather.hit', { at: e.shown, variant: itemKey(e.comps.held), material: content.objects.byId(tile?.object ?? 0)?.key ?? 'plant', intensity: 0.6 }, 'gather.hit', CONTACT_MS);
     },
-    craft: (e) => say.cue('craft.start', { at: e.shown }),
+    craft: (e) => say.blow('craft.start', { at: e.shown }, 'gather.hit', CONTACT_MS),
     use: (e) => say.cue('inv.use', { at: e.shown }),
     eat: (e) => say.cue('body.eat', { at: e.shown }),
-    build: (e) => say.cue('build.repair', { at: e.shown }),
+    build: (e) => say.blow('build.repair', { at: e.shown }, 'gather.hit', CONTACT_MS),
     roar: (e) => say.cue('mob.threat', { at: e.shown, variant: creature(e) }),
     charge: (e) => say.cue('mob.threat', { at: e.shown, variant: creature(e) }),
     transmit: (e) => say.cue('radio.squelch', { at: e.shown }),
@@ -365,11 +379,14 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
     const step = Math.max(marks.length / 13, 1);
     return Array.from({ length: Math.min(marks.length, 13) }, (_, i) => marks[Math.floor(i * step)]!).join('');
   };
+  /** Somebody speaks in this set. In another than the one in hand, his voice comes alone: the breath would be that of the wrong one. */
+  const opens = (by: Node | undefined): void => void (by && by === inHand(nodes) && (touched = performance.now()));
   const who = (name: string): number => hash(...[...name].map((c) => c.charCodeAt(0))) % 9973;
   ctx.on('radio.nodes', (m) => {
+    const hand = inHand(m.nodes);
     for (const n of m.nodes) {
       const before = nodes.find((b) => b.id === n.id);
-      if (before && (before.freq !== n.freq || before.on !== n.on)) touched = performance.now();
+      if (n === hand && before && (before.freq !== n.freq || before.on !== n.on)) touched = performance.now();
       if (before && before.on !== n.on) engine.cue('radio.squelch', { variant: n.on ? 'open' : 'close' });
     }
     nodes = m.nodes;
@@ -381,7 +398,7 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
     if (m.kind === 'packet' || m.kind === 'advert') engine.cue('radio.packet', { signal });
     else if (m.kind === 'jam') engine.cue('radio.jammed', { signal });
     else if (m.text) {
-      touched = performance.now();
+      opens(nodes.filter((n) => n.on && n.band === m.band).toSorted((a, b) => Math.abs(a.freq - m.freq) - Math.abs(b.freq - m.freq))[0]);
       const said = words(m.text, m.id, m.signal.snr);
       // A station gives its sign first, in morse; then it speaks. The chime of the message has passed.
       if (m.kind === 'beacon') engine.cue('radio.ident', { signal, variant: 'DE' });
@@ -391,14 +408,15 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   ctx.on('radio.message', (m) => {
     const signal = quality(m.signal.snr);
     if (nodes.find((n) => n.id === m.node)?.band === 'lora') return engine.cue('radio.packet', { signal });
-    touched = performance.now();
+    opens(nodes.find((n) => n.id === m.node));
     const said = words(m.text, m.id, m.signal.snr);
     setTimeout(() => engine.cue('radio.voice', { signal, variant: `${who(m.from)}:${said}` }), 350);
   });
   addEventListener('pointerdown', (e) => e.target instanceof Element && e.target.closest('.dial canvas') && (touched = performance.now()));
   addEventListener('keydown', (e) => e.target instanceof Element && e.target.closest('.dial canvas') && (touched = performance.now()));
   setInterval(() => {
-    const set = nodes.find((n) => n.on && n.band !== 'lora');
+    const hand = inHand(nodes);
+    const set = hand?.on && hand.band !== 'lora' ? hand : undefined;
     const now = set && air.get(set.id);
     // A receiver is silent until somebody speaks or turns the dial: nobody could live with its breath.
     const listening = !!set && ctx.state.playing.peek() && (ctx.ui.opened.peek() === 'radio' || performance.now() - touched < OPEN_MS);
@@ -422,12 +440,10 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   }, 200);
 
   // ---- The music: what the lots describe, and what can be seen without them
-  const homes = new Map<number, { at: Vec; radius: number }>();
-  ctx.on('claim.info', (m) => {
-    const at = entity(m.entity)?.shown;
-    if (!m.mine) homes.delete(m.entity);
-    else if (at) homes.set(m.entity, { at: { ...at }, radius: m.radius });
-  });
+  const homes = new Map<number, number>();
+  ctx.on('claim.info', (m) => void (m.mine ? homes.set(m.entity, m.radius) : homes.delete(m.entity)));
+  // Nobody tells that a base was razed: one sees that it is no longer there.
+  const home = (): boolean => [...homes].some(([id, radius]) => entity(id) && distance(here(), entity(id)!.shown) <= radius);
   const scene = (shared: Situation): Situation & { title: boolean } => {
     const flags = me()?.comps.flags ?? 0;
     let [danger, fought] = [shared.danger, shared.boss];
@@ -437,13 +453,22 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       danger = Math.max(danger, 1 - far / 24);
       if (boss(e) && far < 30) fought ??= creature(e);
     }
-    const base = shared.base || [...homes.values()].some((h) => distance(here(), h.at) <= h.radius);
+    const base = shared.base || home();
     return { ...shared, danger, base, boss: fought, combat: shared.combat || !!(flags & FLAG.inCombat), dead: shared.dead || !!(flags & FLAG.dead), title: !ctx.state.playing.peek() };
   };
   setInterval(() => engine.situation(scene(ctx.sound.situation.peek())), 400);
+  let player = 0;
+  ctx.on('welcome', (m) => {
+    if (m.player === player) return;
+    player = m.player;
+    // Another life on the same page: nothing of the one before.
+    for (const known of [homes, held, done, needs, air]) known.clear();
+    nodes = [];
+  });
   ctx.on('radio.card', () => {
-    const first = localStorage.getItem(CONTACT) === null;
-    localStorage.setItem(CONTACT, '1');
+    const key = `${CONTACT}.${player}`;
+    const first = localStorage.getItem(key) === null;
+    localStorage.setItem(key, '1');
     engine.once('contact', { first });
   });
   const linked = new Map<number, boolean>();
@@ -455,11 +480,14 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   });
 
   return {
-    cue(key, params) {
+    cue(name, params) {
+      // A door that is open is being closed.
+      const key = name === 'door.move' && params.at && [...ctx.state.entities.values()].some((e) => e.comps.open && distance(e.shown, params.at!) < 0.5) ? 'door.close' : name;
       const { key: sound, known } = resolve(key);
       const when = performance.now();
-      spoke = [...spoke.filter((s) => when - s.when <= YIELD_MS), { key: sound, known, at: params.at, when }];
+      spoke = [...spoke.filter((s) => when - s.when <= PRESSED_MS), { key: sound, known, at: params.at, when }];
       if (sound === 'step.hoof') hooves = false;
+      if (BLOWS.has(name) && params.at) given.add(whose(name, params.at));
       if (key === 'radio.tune') touched = performance.now();
       if (!known && ctx.test.peek()) console.warn(`m-audio: nobody has made "${key}" yet`);
       engine.cue(key, sound.startsWith('mob.') ? throated(params) : params);

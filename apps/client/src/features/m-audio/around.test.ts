@@ -3,6 +3,7 @@ import { BIOME_KEYS } from '@bml/shared';
 import { expect, test } from 'vitest';
 import { type Around, LIVES, bedsOf, humOf, livesOf, motorOf, placeOf, workOf } from './around.ts';
 import { CUES } from './cues.ts';
+import { speak } from './voices.ts';
 
 const DAY: Around = { biome: 'forest', time: 'day', season: 'summer', weather: { kind: 'clear', intensity: 0, wind: 5, celsius: 18 }, below: false, indoors: false };
 const rain = { kind: 'rain', intensity: 200, wind: 5, celsius: 14 } as const;
@@ -27,6 +28,11 @@ test('one hears where, when and under what sky one is', () => {
   expect(bedsOf({ ...DAY, season: 'winter' })['air.leaves']!).toBeLessThan(bedsOf(DAY)['air.leaves']!);
   expect(bedsOf({ ...DAY, weather: { ...DAY.weather, wind: 18 } })['air.wind']!).toBeGreaterThan(bedsOf(DAY)['air.wind']! * 2);
 });
+test('the scenery never speaks with the voice of a creature that may be there', () => {
+  const text = (layers: unknown): string => JSON.stringify(layers);
+  const voices = new Set([...content.mobs.list, ...content.bosses.list, ...content.animals.list].map((d) => text(speak(d.key, 'call'))));
+  for (const { cue } of LIVES) expect(voices.has(text(CUES[cue]!.make({ intensity: 1, material: '', signal: 1, variant: '' }))), cue).toBe(false);
+});
 test('a roof stops the wind and drums under the rain; rock stops everything', () => {
   const [out, inside] = [bedsOf({ ...DAY, weather: rain }), bedsOf({ ...DAY, weather: rain, indoors: true })];
   expect(inside['air.rain']!).toBeLessThan(out['air.rain']! / 2);
@@ -39,7 +45,7 @@ test('a roof stops the wind and drums under the rain; rock stops everything', ()
 test('birds have their hours, their season and their country, and keep quiet under the rain', () => {
   const who = (a: Partial<Around>): string[] => livesOf({ ...DAY, ...a }).map(([cue]) => cue);
   expect(who({ time: 'dawn' })).toContain('life.blackbird');
-  expect(who({ time: 'night' })).toEqual(expect.arrayContaining(['life.owl', 'life.wolf']));
+  expect(who({ time: 'night' })).toEqual(['life.owl']);
   expect(who({ time: 'night' })).not.toContain('life.blackbird');
   expect(who({ season: 'winter', time: 'dawn' })).not.toContain('life.blackbird');
   expect(who({ season: 'spring' })).toContain('life.cuckoo');

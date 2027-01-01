@@ -64,6 +64,22 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
   expect(await made()).toBe(0);
   await page.mouse.click(5, 5);
   expect(await made()).toBe(1);
+  // The title sings, and can be silenced from there, by hand or by key: nobody is held by it.
+  await page.waitForFunction(() => 'bmlSound' in globalThis && bmlSound.context.state === 'running');
+  await spy(page);
+  await expect.poll(() => peak(page), { timeout: 30_000 }).toBeGreaterThan(0.001);
+  await page.screenshot({ path: shots ? `${shots}/title-wide.png` : info.outputPath('title-wide.png') });
+  await page.getByRole('button', { name: 'Couper le son' }).click();
+  await expect.poll(() => peak(page)).toBeLessThan(0.00002);
+  await page.keyboard.press('KeyN');
+  await expect.poll(() => peak(page), { timeout: 30_000 }).toBeGreaterThan(0.001);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: shots ? `${shots}/390-title.png` : info.outputPath('title.png') });
+  await page.getByRole('button', { name: 'Jouer' }).click();
+  await page.getByRole('button', { name: 'Choisir une ville' }).waitFor();
+  await page.keyboard.press('KeyN');
+  await expect(page.getByRole('button', { name: 'Remettre le son' })).toBeVisible();
+  await page.screenshot({ path: shots ? `${shots}/390-arrival.png` : info.outputPath('arrival.png') });
   await page.context().close();
 
   const { p, problems } = await enter(browser);
@@ -80,6 +96,12 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
   await expect(radio).toHaveAttribute('aria-valuetext', '85 %');
   // One hears what one has just set.
   await heard(p.page, 'radio.receive');
+  const music = p.page.getByRole('slider', { name: 'Musique' });
+  await music.focus();
+  await music.press('ArrowRight');
+  await heard(p.page, 'music.call');
+  await expect(p.page.getByRole('button', { name: 'Couper le son' })).toHaveCount(0);
+  await radio.focus();
   await p.page.screenshot({ path: shots ? `${shots}/390-sound.png` : info.outputPath('sound.png') });
   await p.page.setViewportSize({ width: 1440, height: 900 });
   await p.page.screenshot({ path: shots ? `${shots}/1440-sound.png` : info.outputPath('sound-wide.png') });
@@ -129,6 +151,21 @@ test('steps and a door are heard, by the one who acts and by the one beside him;
   await expect(ada.page.getByText('Loup menace')).toHaveCount(0);
   await ada.page.getByRole('button', { name: 'Son' }).click();
   await ada.page.getByLabel('Couper tout le son').check();
+  // A tall sheet is open on a phone: what is written is not behind it, whatever its height.
+  for (const size of [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 1440, height: 900 }]) {
+    await ada.page.setViewportSize(size);
+    await growl();
+    const line = ada.page.getByText('Loup menace, à gauche').filter({ visible: true });
+    await expect(line).toHaveCount(1);
+    expect(await line.evaluate((li) => {
+      const { x, y, height } = li.getBoundingClientRect();
+      const sheet = document.querySelector('.sheet')!.getBoundingClientRect();
+      return y >= 0 && (y + height <= sheet.top + 1 || x >= sheet.right);
+    }), `${size.width}`).toBe(true);
+    await ada.page.screenshot({ path: shots ? `${shots}/${size.width}-captions-sheet.png` : info.outputPath(`captions-${size.width}.png`) });
+  }
+  await ada.page.setViewportSize({ width: 390, height: 844 });
+  await expect(ada.page.getByText('Loup menace, à gauche')).toHaveCount(0, { timeout: 8000 });
   await ada.page.getByRole('button', { name: 'Fermer' }).click();
   await expect(ada.page.getByRole('button', { name: 'Fermer' })).toHaveCount(0);
   await growl();

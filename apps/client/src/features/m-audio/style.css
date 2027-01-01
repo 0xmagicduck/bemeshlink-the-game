@@ -24,3 +24,16 @@
 .sound-row .field > label { gap: 0; }
 .sound-row .field > label > span { font-size: 1rem; color: var(--text); }
 .sound-row .field-hint { margin-top: -0.625rem; }
+
+/* Opposite the language, and only over what covers the game. */
+.sound-quick { display: none; position: fixed; top: max(1rem, env(safe-area-inset-top)); left: 1rem; z-index: 1; text-shadow: var(--relief); }
+body:has(.screen) .sound-quick { display: block; }
+
+.heard-above { position: absolute; inset: auto 0 calc(100% + 0.5rem); }
+.heard-above li:nth-last-child(n + 3) { display: none; }
+@media (max-width: 55.99rem) {
+  .hud-open .hud-centre > .heard { display: none; }
+  /* Above the notices, which stand there too. */
+  body:has(.toast) .heard-above { bottom: calc(100% + 3.75rem); }
+}
+@media (min-width: 56rem) { .heard-above { display: none; } }

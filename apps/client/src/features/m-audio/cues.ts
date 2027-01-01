@@ -13,6 +13,8 @@ export type CueDef = {
   /** LUFS of its loudest 50 ms, volumes at full. */
   level: number;
   make(p: P): Layer[];
+  /** Of a radio, when nobody says it: perfect by default. */
+  signal?: number;
   /** What changes the drawing of the sound. Anything else only changes how loud it is. */
   by?: readonly (keyof P)[];
   /** Takes of the same sound, so that two steps are never the same. */
@@ -83,10 +85,9 @@ const TOOLS: readonly (readonly [RegExp, (force: number) => Layer[]])[] = [
 
 // ---- What plays in a home: everybody knows the call, and nobody its answer.
 const PLAYED_DOT = 0.15;
-const tune = (by: InstrumentKey, up: number, seconds: number, more: Partial<Layer> = {}): CueDef => ({
-  bus: 'ambience', level: -32, loop: seconds, range: 14, seen: 'the instrument is drawn in use',
-  make: () => morse('CQ').beats.flatMap(({ at, dots }, i) => (INSTRUMENTS[by].layers(hertz(CALL[i]! + up)) as Layer[]).map((l) => ({ ...l, ...more, ...((l.hold ?? 0) > 1 && { hold: dots * PLAYED_DOT, decay: 0.3 }), at: (l.at ?? 0) + 0.3 + at * PLAYED_DOT, gain: (l.gain ?? 1) * (dots > 1 ? 1 : 0.8) }) as Layer)),
-});
+const played = (by: InstrumentKey, up: number, text: 'C' | 'CQ', more: Partial<Layer> = {}): Layer[] =>
+  morse(text).beats.flatMap(({ at, dots }, i) => (INSTRUMENTS[by].layers(hertz(CALL[i]! + up)) as Layer[]).map((l) => ({ ...l, ...more, ...((l.hold ?? 0) > 1 && { hold: dots * PLAYED_DOT, decay: 0.3 }), at: (l.at ?? 0) + 0.3 + at * PLAYED_DOT, gain: (l.gain ?? 1) * (dots > 1 ? 1 : 0.8) }) as Layer));
+const tune = (by: InstrumentKey, up: number, seconds: number, more: Partial<Layer> = {}): CueDef => ({ bus: 'ambience', level: -32, loop: seconds, range: 14, seen: 'the instrument is drawn in use', make: () => played(by, up, 'CQ', more) });
 
 // ---- Machines and places.
 const engine = (hz: number, rough: number): Layer[] => [
@@ -124,6 +125,9 @@ export const CUES: Record<string, CueDef> = {
   'ui.switch': ui(() => latch(), -36, 'what it commands changes'),
   'ui.mark': ui(() => [n('white', 'band', [[0, 2100], [0.12, 3600]], 1.1, { attack: 0.02, hold: 0.05, decay: 0.07 }), n('white', 'band', [[0, 3300], [0.1, 1900]], 1.1, { at: 0.13, attack: 0.02, hold: 0.03, decay: 0.08, gain: 0.8 })], -37, 'the notebook or the chronicle says so'),
   'talk.hear': { bus: 'interface', level: -33, takes: 4, make: () => [soft(D5 / 2, 0, 0.8), n('pink', 'band', 900, 0.8, { attack: 0.02, decay: 0.1, gain: 0.5 })], seen: 'bubble above who speaks' },
+
+  /** What the ruler of the music gives to hear: the first letter of the call. */
+  'music.call': { bus: 'music', level: -25, make: () => later(played('piano', 0, 'C'), -0.28), rank: 2, seen: 'the ruler under the thumb' },
 
   // Bag and hands
   'inv.move': { bus: 'effects', level: -36, by: ['material'], takes: 3, make: ({ material }) => [...blow('cloth', 0.3).slice(0, 1), ...later(blow(matterOf(material), 0.2, 0.7), 0.03, 0.7)], seen: 'the slots change' },
@@ -173,7 +177,7 @@ export const CUES: Record<string, CueDef> = {
   'animal.whistle': { bus: 'effects', level: -30, range: 30, echo: 0.5, make: () => [sine([[0, 1450], [0.12, 2350], [0.2, 2300]], { attack: 0.02, hold: 0.14, decay: 0.06 }), sine([[0, 2250], [0.1, 1650], [0.32, 2700]], { at: 0.27, attack: 0.02, hold: 0.24, decay: 0.09 }), n('pink', 'band', 2400, 2, { attack: 0.02, hold: 0.45, decay: 0.1, gain: 0.12 })], seen: 'the animal comes' },
 
   // Radio. See `on-air.ts`.
-  'radio.tune': { bus: 'radio', level: -37, by: ['signal'], takes: 3, make: ({ signal }) => AIR.tune(signal), seen: 'the ruler turns, signals rise in red' },
+  'radio.tune': { bus: 'radio', level: -37, signal: 0, by: ['signal'], takes: 3, make: ({ signal }) => AIR.tune(signal), seen: 'the ruler turns, signals rise in red' },
   'radio.lock': { bus: 'radio', level: -33, make: AIR.lock, rank: 2, seen: 'the meter of the set' },
   'radio.receive': { bus: 'radio', level: -30, by: ['signal'], make: ({ signal }) => AIR.receive(signal), rank: 3, seen: 'the message is written' },
   'radio.voice': { bus: 'radio', level: -27, by: ['signal', 'variant'], takes: 1, make: ({ signal, variant }) => { const [who = '0', said = '11'] = variant.split(':'); return spoken(Number(who), said, signal); }, rank: 3, seen: 'the words, with their gaps' },
@@ -217,11 +221,8 @@ export const CUES: Record<string, CueDef> = {
   'life.cuckoo': life(-38, () => [0, 1.15].flatMap((at) => chirps([[at, 700, 690, 0.18], [at + 0.3, 560, 550, 0.26]]))),
   'life.buzzard': life(-37, () => chirps([[0, 2300, 1500, 0.75], [1.3, 2200, 1450, 0.6]], 'triangle')),
   'life.gull': life(-35, () => [0, 0.42, 0.78, 1.08].flatMap((at, i) => later(speakGull(), at, 1 - i * 0.15))),
-  'life.crow': life(-35, () => speak('crow', 'call')),
   'life.owl': life(-36, () => [[0, 0.5], [1.5, 0.12], [1.75, 0.14], [2.05, 0.9]].map(([at, s]): Layer => ({ tone: 'sine', hz: [[0, 385], [s! * 0.3, 408], [s!, 372]], at, attack: 0.05, hold: s! * 0.7, decay: 0.22, vibrato: [7, s! > 0.8 ? 45 : 8], formants: [[420, 160, 1], [840, 240, 0.25]], dry: 0.4 }))),
   'life.frog': life(-38, () => [0, 0.3, 0.57].flatMap((at) => later([{ tone: 'saw', hz: [[0, 190], [0.16, 240]], swell: [38, 0.9], filters: [{ kind: 'band', hz: 1350, q: 1.3 }], attack: 0.02, hold: 0.13, decay: 0.07 }], at))),
-  'life.wolf': { ...life(-38, () => speak('wolf', 'call')), echo: 0.8 },
-  'life.stag': { ...life(-39, () => speak('deer', 'call')), echo: 0.7 },
   'life.drip': { ...life(-38, () => [sine([[0, 980], [0.03, 1750]], { attack: 0.002, decay: 0.09 }), sine([[0, 640], [0.03, 900]], { at: 0.09, attack: 0.002, decay: 0.06, gain: 0.4 })]), echo: 1 },
   'life.pebble': { ...life(-40, () => [0, 0.17, 0.27, 0.33].flatMap((at, i) => later(blow('stone', 0.4, 0.8), at, 1 - i * 0.22))), echo: 1 },
   'life.branch': life(-39, () => [{ tone: 'saw', hz: [[0, 66], [0.3, 105], [0.7, 73]], rough: 0.7, formants: [[410, 60, 1], [930, 100, 0.6]], attack: 0.12, hold: 0.3, decay: 0.3 }, { ...tap(900, 0.5), at: 0.5 }]),
@@ -345,7 +346,7 @@ export function paramsOf(def: CueDef, params: CueParams): P {
   const voice = def.make === CUES['mob.call']!.make || def.make === CUES['mob.threat']!.make || def.make === CUES['mob.cry']!.make;
   return {
     intensity: by.has('intensity') ? near(params.intensity ?? 0.6) : 0.6,
-    signal: by.has('signal') ? near(params.signal ?? 1) : 1,
+    signal: by.has('signal') ? near(params.signal ?? def.signal ?? 1) : 1,
     material: by.has('material') ? matterOf(params.material) : '',
     variant: by.has('variant') ? (voice ? voiceOf(word) : word) : '',
   };

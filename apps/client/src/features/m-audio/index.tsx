@@ -1,12 +1,13 @@
 import { content } from '@bml/content';
 import { effect, signal } from '@preact/signals';
+import { render } from 'preact';
 import type { ClientFeature } from '../../core/api.ts';
 import { workshop } from './bank.ts';
 import { CUES } from './cues.ts';
 import { RATE } from './dsp.ts';
 import { Engine } from './engine.ts';
 import { listen, sideOf, untilTouched } from './listen.ts';
-import { SoundPanel } from './panel.tsx';
+import { Mute, SoundPanel, typing } from './panel.tsx';
 import './style.css';
 import * as i18n from './texts.ts';
 
@@ -40,9 +41,21 @@ export const feature: ClientFeature = {
       written.value = [...written.peek().filter((w) => w.until > now && w.what !== what), { what, until: now + CAPTION_MS }].slice(-3);
       setTimeout(() => (written.value = written.peek().filter((w) => w.until > performance.now())), CAPTION_MS + 20);
     };
-    const Heard = () => <ul class="heard" role="log">{written.value.map((w) => <li key={w.what}>{w.what}</li>)}</ul>;
-    ctx.ui.hud('centre', { order: 90, component: Heard });
+    const lines = () => written.value.map((w) => <li key={w.what}>{w.what}</li>);
+    ctx.ui.hud('centre', { order: 90, component: () => <ul class="heard" role="log">{lines()}</ul> });
+    // On a phone the sheet covers the centre: they stand on its edge, in what is left of the map.
+    ctx.ui.hud('dock', { order: 90, component: () => (ctx.ui.opened.value && written.value.length ? <ul class="heard heard-above" role="log">{lines()}</ul> : null) });
     ctx.ui.panel({ id: 'sound', title: 'sound.title', component: () => <SoundPanel ctx={ctx} captions={captions} />, icon: ICON, order: 90, key: 'KeyN' });
+
+    // ---- Where there is no sheet to open: the title, the choice of a place, death
+    const corner = document.createElement('div');
+    document.body.prepend(corner);
+    render(<Mute ctx={ctx} />, corner);
+    addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyN' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !document.querySelector('.screen')) return;
+      e.stopImmediatePropagation();
+      ctx.sound.volumes.value = { ...ctx.sound.volumes.peek(), muted: !ctx.sound.volumes.peek().muted };
+    }, { capture: true });
 
     // ---- The first touch
     let context: AudioContext | undefined;

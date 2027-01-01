@@ -19,10 +19,10 @@ function asked(): Map<string, string> {
   const found = new Map<string, string>();
   for (const file of sources) {
     const text = readFileSync(file, 'utf8');
-    for (const [, call] of text.matchAll(/\b(?:cue|sustain)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
+    for (const [, call] of text.matchAll(/\b(?:cue|sustain|blow)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
     for (const [, name] of text.matchAll(/'effect', \{[^}]*?\bkey: '(\w+\.[\w.-]+)'/g)) found.set(name!, file);
     // Here the names come from tables.
-    if (/m-audio\/(listen|around)\.ts$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine)\.[\w-]+)'/g)) if (CUES[name!]) found.set(name!, file);
+    if (/m-audio\/(listen|around|panel)\.tsx?$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine|music)\.[\w-]+)'/g)) if (CUES[name!]) found.set(name!, file);
   }
   return found;
 }
@@ -157,6 +157,12 @@ describe('what is heard', () => {
     // A lost word leaves a hole in the voice.
     const voice = (said: string): number => rms(render({ ...made({ key: 'radio.voice', params: paramsOf(CUES['radio.voice']!, { signal: 1, variant: `7:${said}` }), take: 0 }), level: 0 }, 1)[0]!);
     expect(voice('1000000001')).toBeLessThan(voice('1111111111') * 0.8);
+  });
+  test('a notch of the dial over empty air is a click; over a station, a whistle too', () => {
+    const notch = (signal?: number): number => render(made({ key: 'radio.tune', params: paramsOf(CUES['radio.tune']!, signal === undefined ? {} : { signal }), take: 0 }), 1)[0]!.length / RATE;
+    expect(notch()).toBe(notch(0));
+    expect(notch(0)).toBeLessThan(0.04);
+    expect(notch(1)).toBeGreaterThan(0.08);
   });
   test('each hop of a message is one step higher', () => {
     const hz = [1, 2, 3, 4].map((variant) => {

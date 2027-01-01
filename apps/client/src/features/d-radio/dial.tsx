@@ -16,6 +16,10 @@ export const mhz = (freq: number, lang: string): string => (freq < 2000 ? String
 export const withUnit = (freq: number, lang: string): string => `${mhz(freq, lang)} ${freq < 2000 ? 'kHz' : 'MHz'}`;
 export const alive = (peaks: Peak[]): Peak[] => peaks.filter((p) => performance.now() - p.at < HEARD_MS);
 
+/** 0..1: how high a signal stands above the breath of the band at this place of the ruler, for the eye and for the ear. */
+export const riseAt = (peaks: readonly Peak[], freq: number, step: number): number =>
+  Math.max(0, ...peaks.map((p) => (0.3 + 0.7 * p.quality) * Math.exp(-(((freq - p.freq) / (1.4 * step)) ** 2)) * (1 - (performance.now() - p.at) / HEARD_MS)));
+
 /** The ruler along the bottom edge. Dragged by the thumb, moved by the arrows, read as a slider. */
 export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: { ctx: ClientContext; band: RadioBand; /** Battery, time left on the air */ state: string; freq: number; range: readonly [number, number]; peaks: Signal<Peak[]>; onTune(freq: number): void; onOpen(): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -35,7 +39,7 @@ export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: {
     const next = Math.min(Math.max(Math.round(to / step) * step, range[0]), range[1]);
     if (next === (held.peek() ?? freq)) return;
     held.value = next;
-    ctx.sound.cue('radio.tune');
+    ctx.sound.cue('radio.tune', { signal: riseAt(alive(peaks.peek()), next, step) });
     clearTimeout(send.current);
     send.current = setTimeout(() => {
       send.current = undefined;
@@ -108,7 +112,7 @@ function paint(canvas: HTMLCanvasElement, freq: number, step: number, peaks: Pea
   for (let x = middle % (BAR + 1); x < width; x += BAR + 1) {
     const at = freqAt(x);
     // Each signal rises above the breath of the band.
-    const rise = Math.max(0, ...peaks.map((p) => (0.3 + 0.7 * p.quality) * Math.exp(-(((at - p.freq) / (1.4 * step)) ** 2)) * (1 - (performance.now() - p.at) / HEARD_MS)));
+    const rise = riseAt(peaks, at, step);
     const strong = rise > 0.12;
     c.fillStyle = strong ? '#e11d48' : '#2f5f63';
     const h = strong ? Math.round(rise * 20) + 2 : 1 + Math.round(Math.random() * 3);

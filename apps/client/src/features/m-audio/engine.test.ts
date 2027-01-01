@@ -194,6 +194,17 @@ test('the first blow of a fight does not wait for its music', async () => {
   expect(notes).toBeGreaterThan(0);
   expect(notes).toBeLessThan(all * 0.7);
 });
+test('the ruler of the music gives a phrase to hear, once at a time, and not over the band', () => {
+  const engine = build();
+  for (let i = 0; i < 5; i++, t += 0.2) engine.cue('music.call', {});
+  expect(engine.counts().playing).toEqual(['music.call']);
+  t += 3;
+  run(engine, 3);
+  expect(engine.counts().notes).toBeGreaterThan(0);
+  const before = started.length;
+  engine.cue('music.call', {});
+  expect(started).toHaveLength(before);
+});
 test('a day of exploration is mostly silent', () => {
   const engine = build();
   engine.situation(CALM);

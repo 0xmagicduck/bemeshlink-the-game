@@ -4,6 +4,7 @@ import { signal } from '@preact/signals';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ClientContext } from '../../core/api.ts';
 import type { CueParams, Situation, SoundEngine } from '../../core/sound.ts';
+import { chosen } from '../d-radio/hand.ts';
 import { type Ear, listen, sideOf, untilTouched } from './listen.ts';
 
 const AT = { x: 1_000_000.5, y: 700_000.5, level: 0 };
@@ -57,6 +58,7 @@ beforeEach(() => {
   vi.advanceTimersByTime(20_000);
 });
 afterEach(() => {
+  chosen.value = undefined;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -97,6 +99,65 @@ test('a lot that speaks of something else, or of elsewhere, silences nothing', (
   w.say('mine.warning', { pos: AT, radius: 3, sign: 'cracks' });
   w.wait(5);
   expect(w.names().slice(3)).toEqual(['combat.explosion', 'trap.snap', 'mine.cracks']);
+});
+test('a blow that its lot gives at the contact, or at the press long before the server answers, is heard once', () => {
+  const w = world();
+  const act = (id: number, kind: string, seq: number): void => w.put({ id, kind: 'player', def: 0, comps: { pos: AT, flags: 0, act: { kind, seq, dir: 0 } }, x: id === 1 ? 0 : 7 });
+  act(2, 'swing', 0);
+  const given: unknown[] = [];
+  const give = (key: string, x: number): void => {
+    const params = { at: { x: AT.x + x, y: AT.y } };
+    given.push([key, params]);
+    w.engine.cue(key, params);
+  };
+  for (let n = 1; n < 4; n++) {
+    // 110 ms after the gesture, one tile ahead.
+    act(1, 'gather', n * 10);
+    w.wait(110);
+    give('gather.hit', 1);
+    w.wait(800);
+    for (const late of [40, 150, 400]) {
+      give('combat.swing', 0);
+      w.wait(late);
+      act(1, 'swing', n * 10 + late / 10);
+      w.wait(700);
+    }
+  }
+  expect(w.cues).toEqual(given);
+  // Nobody has given those of the others yet: they are still found here.
+  act(2, 'swing', 5);
+  w.wait(5);
+  expect(w.cues.at(-1)).toEqual(['combat.swing', expect.objectContaining({ at: expect.objectContaining({ x: AT.x + 7 }) })]);
+});
+test('without its lot each blow is found here, and setting a volume, or the pick of a miner, changes nothing to it', () => {
+  const w = world();
+  const act = (kind: string, seq: number): void => w.put({ id: 1, kind: 'player', def: 0, comps: { pos: AT, flags: 0, act: { kind, seq, dir: 0 } }, x: 0 });
+  w.engine.cue('gather.hit', { material: 'tree' });
+  w.engine.cue('mine.pick', { at: AT });
+  w.wait(500);
+  for (const [i, kind] of ['gather', 'craft', 'build', 'swing', 'shoot'].entries()) {
+    act(kind, 2 + i);
+    w.wait(500);
+  }
+  expect(w.names().slice(2)).toEqual(['gather.hit', 'craft.start', 'build.repair', 'combat.swing', 'combat.shoot']);
+});
+test('a door pushed by its lot is heard once, whatever the network takes, and closes with the sound of a door that closes', () => {
+  const w = world();
+  const def = content.structures.list.find((d) => d.category === 'door') ?? content.structures.list.find((d) => d.opens)!;
+  const door = (open: boolean): void => w.put({ id: 8, kind: 'structure', def: def.id, comps: { open }, x: 1 });
+  door(false);
+  for (const open of [true, false, true]) {
+    w.engine.cue('door.move', { at: { x: AT.x + 1, y: AT.y } });
+    w.wait(350);
+    door(open);
+    w.wait(300);
+  }
+  expect(w.names().map((n) => n.replace('door.move', 'door.open'))).toEqual(['door.open', 'door.close', 'door.open']);
+  // Pushed by somebody else.
+  w.wait(700);
+  door(false);
+  w.wait(5);
+  expect(w.names().at(-1)).toBe('door.close');
 });
 test('what a lot says of a blow is said by the throat that stands there, once; an effect without a sound is left to its lot', () => {
   const w = world();
@@ -186,13 +247,36 @@ test('the music follows what can be seen, whatever the other lots say', () => {
     w.wait(500);
     expect(w.asked()!.base).toBe(mine);
   }
+  // Razed: nobody says so, it is no longer there.
+  w.entities.delete(8);
+  w.wait(500);
+  expect(w.asked()!.base).toBe(false);
   const boss = content.bosses.list[0]!;
   w.put({ id: 6, kind: 'mob', def: boss.id, comps: { mood: 'attacking' }, x: 4 });
   w.wait(500);
   expect(w.asked()!.boss).toBe(boss.key);
 });
+test('another account on the same page is at home nowhere, hears no set of the first, and has its own first contact', () => {
+  const w = world();
+  w.say('welcome', { player: 1 });
+  w.put({ id: 8, kind: 'structure', def: content.structures.list[0]!.id, comps: {}, x: 9 });
+  w.say('claim.info', { entity: 8, radius: 12, mine: true });
+  w.say('radio.card', {});
+  w.say('radio.nodes', { nodes: [set] });
+  w.opened.value = 'radio';
+  // The line was cut for a moment: still him.
+  w.say('welcome', { player: 1 });
+  w.wait(500);
+  expect([w.asked()!.base, breath(w)?.signal]).toEqual([true, 0]);
+  w.say('welcome', { player: 2 });
+  w.say('radio.card', {});
+  w.wait(500);
+  expect([w.asked()!.base, breath(w)]).toEqual([false, undefined]);
+  expect(w.once.map(([, mood]) => mood)).toEqual([{ first: true }, { first: true }]);
+});
 const set = { id: 3, band: 'vhf', freq: 145_000, on: true, txPower: 5 };
-const signalAt = (snr: number) => ({ node: 3, signal: { snr, rssi: -90 }, jammed: false });
+const breath = (w: ReturnType<typeof world>): CueParams | undefined => [...w.lasting].find(([k]) => k.startsWith('radio.hiss'))?.[1];
+const signalAt = (snr: number, node = 3) => ({ node, signal: { snr, rssi: -90 }, jammed: false });
 test('a set that nobody touches is silent; turned, it breathes, quieter as the signal rises; then it shuts up', () => {
   const w = world();
   w.say('radio.nodes', { nodes: [set] });
@@ -214,6 +298,39 @@ test('a set that nobody touches is silent; turned, it breathes, quieter as the s
   w.opened.value = 'radio';
   w.wait(15_000);
   expect([...w.lasting.keys()].some((k) => k.startsWith('radio.hiss'))).toBe(true);
+});
+test('with several sets, one hears the one in hand, as the dial shows it', () => {
+  const w = world();
+  const [pocket, manpack, short] = [{ ...set, txPower: 0 }, { ...set, id: 4, freq: 144_550 }, { ...set, id: 5, band: 'hf', freq: 6300, txPower: 0 }];
+  w.opened.value = 'radio';
+  w.say('radio.nodes', { nodes: [pocket, manpack, short] });
+  w.say('radio.signal', { ...signalAt(0), signal: undefined });
+  w.say('radio.signal', signalAt(60, 4));
+  w.say('radio.signal', signalAt(10, 5));
+  w.wait(300);
+  // By default the one that can answer, on a perfect station, while the other hears nothing.
+  expect(breath(w)!.signal).toBe(1);
+  expect(w.names()).toContain('radio.lock');
+  const fading = (): boolean => [...w.lasting.keys()].some((k) => k.startsWith('radio.fading'));
+  expect(fading()).toBe(false);
+  chosen.value = 5;
+  w.wait(300);
+  expect([breath(w)!.signal, fading()]).toEqual([0.5, true]);
+  chosen.value = 3;
+  w.wait(300);
+  expect([breath(w)!.signal, fading()]).toEqual([0, false]);
+  // Folded, the one in hand does not breathe noise over a voice that came by another.
+  w.opened.value = undefined;
+  w.wait(10_000);
+  const message = { id: 1, from: 'ON4ABC', text: [], signal: { snr: 30, rssi: -60 } };
+  const heard = { id: 1, band: 'vhf', freq: 144_550, text: [], signal: { snr: 30, rssi: -60 }, kind: 'voice' };
+  w.say('radio.message', { ...message, node: 4 });
+  w.say('radio.heard', heard);
+  w.wait(300);
+  expect(breath(w)).toBeUndefined();
+  w.say('radio.heard', { ...heard, freq: 145_000 });
+  w.wait(300);
+  expect(breath(w)).toBeDefined();
 });
 test('a voice has the holes of its text, and a packet of the mesh is not a voice', () => {
   const w = world();

@@ -41,7 +41,10 @@ type Life = { cue: string; in: readonly (BiomeKey | 'below' | 'indoors')[]; at?:
 const BRIGHT = ['dawn', 'day'] as const;
 const GREEN = ['spring', 'summer'] as const;
 const DARK = ['dusk', 'night'] as const;
-/** Who sings, where and when. Winter is quiet, and so is rain. */
+/**
+ * Who sings, where and when. Winter is quiet, and so is rain. None has the voice of a creature of the game: a howl is
+ * always a wolf that is there.
+ */
 export const LIVES: readonly Life[] = [
   { cue: 'life.blackbird', in: ['forest', 'plain', 'farmland', 'town'], at: ['dawn', 'dusk'], season: GREEN, every: 9 },
   { cue: 'life.blackbird', in: ['forest', 'plain', 'farmland', 'town'], at: ['day'], season: GREEN, every: 38 },
@@ -50,11 +53,8 @@ export const LIVES: readonly Life[] = [
   { cue: 'life.cuckoo', in: ['forest', 'heath', 'wetland'], at: BRIGHT, season: ['spring'], every: 45 },
   { cue: 'life.buzzard', in: ['upland', 'farmland', 'heath', 'plain', 'desert'], at: ['day'], every: 60 },
   { cue: 'life.gull', in: ['coast'], at: ['dawn', 'day', 'dusk'], every: 16 },
-  { cue: 'life.crow', in: ['farmland', 'upland', 'town', 'snowfield', 'industrial'], at: ['dawn', 'day', 'dusk'], season: ['autumn', 'winter'], every: 34 },
   { cue: 'life.owl', in: ['forest', 'farmland', 'town', 'heath'], at: ['night'], every: 42 },
   { cue: 'life.frog', in: ['wetland'], at: DARK, season: GREEN, every: 7 },
-  { cue: 'life.wolf', in: ['forest', 'upland', 'snowfield'], at: ['night'], every: 150 },
-  { cue: 'life.stag', in: ['forest', 'heath'], at: ['dawn', 'dusk'], season: ['autumn'], every: 60 },
   { cue: 'life.branch', in: ['forest'], wind: 6, every: 30 },
   { cue: 'life.sheet', in: ['industrial', 'town'], wind: 5, every: 32 },
   { cue: 'life.shutter', in: ['town'], wind: 7, every: 36 },

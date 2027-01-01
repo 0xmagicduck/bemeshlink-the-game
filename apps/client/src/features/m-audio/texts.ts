@@ -3,6 +3,8 @@ import type { Dictionary } from '../../core/api.ts';
 export const fr: Dictionary = {
   'sound.title': 'Son',
   'sound.mute': 'Couper tout le son',
+  'sound.cut': 'Couper le son',
+  'sound.back': 'Remettre le son',
   'sound.captions': 'Écrire les bruits utiles à l’écran',
   'sound.captions.hint': 'Tirs, bêtes, moteurs, roche qui craque : qui, et de quel côté. Toujours écrits quand le son est coupé.',
   'sound.percent': '{n} %',
@@ -40,6 +42,8 @@ export const fr: Dictionary = {
 export const en: Dictionary = {
   'sound.title': 'Sound',
   'sound.mute': 'Mute everything',
+  'sound.cut': 'Mute',
+  'sound.back': 'Unmute',
   'sound.captions': 'Write useful noises on screen',
   'sound.captions.hint': 'Shots, beasts, engines, cracking rock: who, and on which side. Always written while the sound is muted.',
   'sound.percent': '{n}%',

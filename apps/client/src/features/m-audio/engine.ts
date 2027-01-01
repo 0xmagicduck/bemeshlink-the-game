@@ -140,6 +140,8 @@ export class Engine implements SoundEngine {
     const { key } = resolve(name);
     const def = CUES[key]!;
     const now = this.#now();
+    // The band that plays is its own sample.
+    if (def.bus === 'music' && this.music.sounding(now)) return;
     const before = this.#last.get(key);
     if (before && now - before.at < TWIN && (!params.at || !before.where || Math.hypot(deltaX(before.where.x, params.at.x), before.where.y - params.at.y) < 1.5)) return;
     const heard = this.#near(params.at, def.range ?? 16);
@@ -166,6 +168,8 @@ export class Engine implements SoundEngine {
     const level = heard.gain * (def.by?.includes('intensity') ? 0.55 + 0.45 * (params.intensity ?? 1) : 1) * (loose ? 0.88 + this.#random() * 0.24 : 1);
     const weight = (def.rank ?? 1) * 2 + level;
     this.#voices = this.#voices.filter((v) => v.ends > now);
+    // A phrase asked again starts again.
+    if (def.bus === 'music') this.#voices.filter((v) => v.key === key).forEach((v) => this.#silence(v, now));
     if (this.#voices.length >= MAX_VOICES) {
       const least = this.#voices.reduce((a, b) => (b.weight < a.weight ? b : a));
       if (least.weight > weight) return;
