@@ -33,7 +33,7 @@ h2 { font-size: 1.5625rem; }
 h3 { font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
-#world, #world canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+#world, #world canvas { position: fixed; inset: 0; display: block; touch-action: none; image-rendering: pixelated; }
 
 .btn { min-height: 2.75rem; padding: 0.5rem 1rem; border: 0; border-radius: 2px; background: var(--raise); cursor: pointer; font-weight: 700; }
 .btn:disabled { background: var(--ink); color: var(--muted); cursor: default; }

@@ -102,7 +102,7 @@ export class LightMap {
   readonly view = new Container({ children: [this.#multiply.sprite, this.#add.sprite] });
 
   /** `origin`: place of the top left of the map, in pixels of the drawing. */
-  draw(renderer: Renderer, [width, height]: readonly [number, number], origin: readonly [number, number], lights: Light[], { dark, multiply, add }: ReturnType<typeof sky>, fog: { amount: number; drift: number }, flash: number): void {
+  draw(renderer: Renderer, [width, height]: readonly [number, number], origin: readonly [number, number], lights: Light[], { dark, multiply, add }: ReturnType<typeof sky>, fog: { amount: number; drift: number }, flash: number, /** The second pass: warmth, sun, lightning */ glowing: boolean): void {
     const near = lights
       .filter((l) => l.x > -l.radius && l.y > -l.radius && l.x < width + l.radius && l.y < height + l.radius)
       .toSorted((a, b) => Math.hypot(a.x - width / 2, a.y - height / 2) - Math.hypot(b.x - width / 2, b.y - height / 2))
@@ -110,6 +110,8 @@ export class LightMap {
       .map((l) => ({ ...l, strength: l.strength * dark }));
     const offset = [((origin[0] % 4096) + 4096) % 4096, ((origin[1] % 4096) + 4096) % 4096] as const;
     this.#multiply.draw(renderer, width, height, { lights: near, offset, dark: multiply, lit: [1, 0.88, 0.66], fog: [fog.drift, 0.72, 0, fog.amount * 0.6] });
+    this.#add.sprite.visible = glowing;
+    if (!glowing) return;
     const glow = dark * 0.3;
     const lift = (i: 0 | 1 | 2): number => add[i] + flash * 0.4;
     this.#add.draw(renderer, width, height, { lights: near, offset, dark: [lift(0), lift(1), lift(2)], lit: [glow, glow * 0.46, glow * 0.06], fog: [fog.drift, 0.3, 0, fog.amount * 0.75] });

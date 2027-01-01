@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, type Pos, type Vec, chunkIdAt, chunkOrigin, deltaX, distance, hash, roomAround, wrapX } from '@bml/shared';
-import { Application, Container, Graphics, type RenderTexture, Sprite } from 'pixi.js';
+import { Application, Container, Graphics, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
 import { Falling } from './falling.ts';
 import { ART, GroundPainter } from './ground.ts';
@@ -8,6 +8,7 @@ import { DEAD_PX } from './input.ts';
 import { Labels } from './labels.ts';
 import { type Light, LightMap, sky } from './light.ts';
 import { still } from './motion.ts';
+import { type Effort, Pace, drawnByProcessor } from './pace.ts';
 import { type Burst, Particles } from './particles.ts';
 import { playerRenderer } from './people.ts';
 import type { Sprites } from './sprites.ts';
@@ -69,6 +70,7 @@ export class Scene {
   #roofsMoving = false;
   #flash = { next: 0, left: 0 };
   #time = 0;
+  #pace = new Pace(0);
   #pressed = 0;
   view: View = { centre: { x: 0, y: 0, level: 0 }, scale: ART, width: 1, height: 1 };
   /** For the sounds: lightning strikes, somebody takes a step. */
@@ -84,6 +86,7 @@ export class Scene {
 
   async start(host: HTMLElement, input: () => MoveInput): Promise<void> {
     await this.app.init({ resizeTo: window, background: '#08212a', antialias: false, autoDensity: true, resolution: Math.min(devicePixelRatio, 2), preference: 'webgl' });
+    if (drawnByProcessor((this.app.renderer as WebGLRenderer).gl)) this.#spare(2);
     host.append(this.app.canvas);
     this.app.canvas.setAttribute('aria-hidden', 'true');
     this.app.stage.addChild(this.#root);
@@ -112,9 +115,14 @@ export class Scene {
       for (const id of this.#chunks.keys()) this.#dropChunk(id);
       this.#free = [];
     });
-    this.app.ticker.add(({ deltaMS }) => this.#frame(deltaMS, input()));
+    // `deltaMS` stops at 100: below ten images a second, one would walk more slowly than the server allows.
+    this.app.ticker.add(({ elapsedMS }) => this.#frame(Math.min(elapsedMS, 250), input()));
   }
 
+  #spare(saved: Effort): void {
+    this.#pace.saved = saved;
+    if (saved === 2) this.app.ticker.maxFPS = 20;
+  }
   layer(z: number): Container {
     let layer = this.#layers.get(z);
     if (!layer) {
@@ -208,6 +216,10 @@ export class Scene {
     const centre = this.#world.centre;
     const zoom = Math.max(width >= WIDE_PX ? 1.5 : 1, Math.ceil((Math.max(width, height) / MAX_TILES / ART) * 2) / 2);
     const scale = ART * zoom;
+    if (document.visibilityState === 'visible' && this.#pace.frame(ms)) this.#spare(this.#pace.saved);
+    const sharp = Math.min(devicePixelRatio, 2);
+    const resolution = this.#pace.saved ? Math.min(1 / zoom, sharp) : sharp;
+    if (this.app.renderer.resolution !== resolution) this.app.renderer.resize(width, height, resolution);
     this.view = { centre, scale, width, height };
     this.#recentre(centre);
     const ease = still() ? 1 : 1 - Math.exp(-ms / 60);
@@ -497,7 +509,7 @@ export class Scene {
     }
     this.#flash.left = Math.max(this.#flash.left - ms, 0);
     const fog = weather?.kind === 'fog' ? 0.35 + (weather.intensity / 255) * 0.3 : 0;
-    this.#light.draw(this.app.renderer, size, origin, lights, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0);
+    this.#light.draw(this.app.renderer, size, origin, lights, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#pace.saved < 2);
 
     this.#falling.view.position.set(-this.#root.x, -this.#root.y);
     const dry = this.#lifted.inside.map((t) => {
