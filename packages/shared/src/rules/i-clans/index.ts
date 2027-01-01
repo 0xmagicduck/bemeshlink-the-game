@@ -38,7 +38,7 @@ export const CLAN_COLORS: readonly { color: number; name: Localized }[] = [
   { color: 0xc98058, name: { fr: 'Rouille', en: 'Rust' } },
   { color: 0xb37f53, name: { fr: 'Noyer', en: 'Walnut' } },
   { color: 0x86a656, name: { fr: 'Mousse', en: 'Moss' } },
-  { color: 0x3f8a68, name: { fr: 'Sapin', en: 'Fir' } },
+  { color: 0x4d9c78, name: { fr: 'Sapin', en: 'Fir' } },
   { color: 0x78bba2, name: { fr: 'Vert-de-gris', en: 'Verdigris' } },
   { color: 0x76a5bf, name: { fr: 'Guède', en: 'Woad' } },
   { color: 0xb08ebb, name: { fr: 'Prune', en: 'Plum' } },

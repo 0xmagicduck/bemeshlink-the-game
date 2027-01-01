@@ -11,6 +11,7 @@ import { chain } from '../d-radio/air.fixture.ts';
 let game: Game;
 let ctx: ServerContext;
 let both: ServerContext[] = [];
+let ground: number | undefined;
 let ford: Vec | undefined;
 const who = {} as Record<'ada' | 'bob' | 'cara' | 'dan' | 'eve', TestClient>;
 const item = (key: string): number => content.items.need(key).id;
@@ -71,6 +72,7 @@ beforeAll(async () => {
   game = await startGame('clans', 2, { BML_LINGER_MS: '0' });
   both = game.cores.map((core) => createContext(core, 'l-accounts'));
   ctx = both[1]!;
+  for (const c of both) c.answer('claim', () => (ground === undefined ? undefined : { entity: 0, owner: ground }));
   who.ada = await person('Ada', ford!, ['plank', 40], ['rope', 10]);
   await who.ada.command('weather', 'clear', 0);
   who.bob = await person('Bob', { x: ford!.x + 2, y: ford!.y });
@@ -270,7 +272,10 @@ test('a war: notice, daily window, raid, and leaving the clan is not leaving the
   ada.send('war.declare', { clan: guild, slot: slot(), goal: 'tribute', tribute: [{ item: item('candle'), qty: 12 }] });
   const war = (await ties(dan, 'war is declared', (s) => s.wars.length)).wars[0]!;
   expect(war).toMatchObject({ attacker: false, goal: 'tribute', ourScore: 0 });
-  // Notice is given: nothing may be struck yet.
+  // Notice is given: nothing may be struck yet, except what stands on one's own ground (lot G says whose it is).
+  ground = ada.id;
+  expect(strikes(ada, shed)).toBeUndefined();
+  ground = undefined;
   expect(strikes(ada, shed)).toBe('protection.noWar');
   // She leaves, and the war keeps her.
   dan.send('clan.leave', {});
@@ -352,6 +357,7 @@ test('a war for land takes it, and it cannot be taken back at once; time alone g
   cara.send('clan.territory', { claim, on: true });
   await clanOf(cara, 'her land', (s) => s.territory.length === 1);
   expect(await refused(ada, 'war.declare', { clan: guild, slot: slot(), goal: 'territory' })).toBe('war.no.word');
+  expect(await refused(ada, 'diplomacy.break', { clan: guild })).toBe('diplo.no.truce');
   await skip(7.1);
   await ties(ada, 'the truce is over', (s) => !s.relations.length);
   await go(ada, ford!);

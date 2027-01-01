@@ -147,8 +147,13 @@ export const module: ServerModule = {
         // A ruin, a crate of the map: nobody answers for it.
         if (!of.length) return undefined;
         const fought = of.map((o) => front(player, o)).find((w) => w);
-        const tie = of.map((o) => tieOf(clanOf(player), clanOf(o))).find((t) => t === 'clan');
-        return wallVeto(fought, now(), target.comps.build?.owner === player, tie);
+        const builder = target.comps.build?.owner;
+        const mine = clanOf(player);
+        const ours = mine !== undefined && clanOf(builder) === mine;
+        const ground = ctx.ask('claim', target.pos)?.owner;
+        // What a stranger put up on one's own ground is one's to take down.
+        const own = builder === player || (!ours && ground !== undefined && (ground === player || (mine !== undefined && clanOf(ground) === mine)));
+        return wallVeto(fought, now(), own, ours ? 'clan' : undefined);
       }
       const person = target.kind === 'player' ? target.id : (target.comps.animal?.keeper ?? (target.kind === 'vehicle' ? target.comps.build?.owner : undefined));
       return person === undefined || person === player ? undefined : personVeto(front(player, person), tieOf(clanOf(player), clanOf(person)));

@@ -25,6 +25,8 @@ type Kept = {
   fallen: { entity: number; at: Pos }[];
   /** No land until then: the goal of a lost war. */
   landless?: number;
+  /** By clan: what ended a war cannot be taken back. */
+  truces?: Record<number, number>;
 };
 type Clan = { id: number; name: string; tag: string; color: number; motto: string; leader: number; channel: number; createdAt: number; tax: number; kept: Kept; roles: Map<number, Role>; members: Map<number, Member>; land: Map<number, { claim: number; owner: number }> };
 type Relation = { a: number; b: number; kind: 'alliance' | 'pact'; since: number; until?: number; channel?: number; key?: string };
@@ -488,7 +490,9 @@ export function clansService(ctx: ServerContext): void {
     for (const p of people) say(p, won ? 'war.over.won' : `war.over.${outcome}`, { winner, loser, a: w.names[0], b: w.names[1] });
     for (const p of proposals.values()) if (p.kind === 'peace' && pairKey(p.from, p.to) === pairKey(w.a, w.b)) withdrawProposal(p);
     if (a && b) {
-      bind(a.id, b.id, 'pact', now() + TRUCE_MS);
+      const until = now() + TRUCE_MS;
+      bind(a.id, b.id, 'pact', until);
+      for (const [x, y] of [[a, b], [b, a]] as const) x.kept.truces = { ...x.kept.truces, [y.id]: until };
       if (outcome === 'attacker' && w.goal === 'territory') {
         for (const zone of b.land.keys()) unland(b, zone);
         b.kept.landless = now() + TRUCE_MS;
@@ -790,6 +794,7 @@ export function clansService(ctx: ServerContext): void {
         const tie = own && other && relations.get(pairKey(own.c.id, other.id));
         if (!own || !other || !tie) return;
         const until = now() + BREAK_NOTICE_MS;
+        if ((own.c.kept.truces?.[other.id] ?? 0) > now()) return no(player, 'diplo.no.truce');
         if (tie.kind === 'pact' && (tie.until ?? Infinity) <= until) return no(player, 'diplo.no.lapsing');
         const days = Math.floor((now() - tie.since) / DAY);
         // The doors close at once; the blades wait a day.
@@ -953,7 +958,9 @@ export function clansService(ctx: ServerContext): void {
         if (!own) return;
         const { c } = own;
         if (!on) {
-          for (const [cell, l] of c.land) if (l.claim === claim) unland(c, cell);
+          const cell = [...c.land].find(([, l]) => l.claim === claim)?.[0];
+          if (cell === undefined) return;
+          unland(c, cell);
           write(c, 'clan.log.landLeft', { who: c.members.get(player)!.name });
         } else {
           if (zone === undefined || owner === undefined || memberOf.get(owner) !== c) return no(player, 'clan.no.claim');
