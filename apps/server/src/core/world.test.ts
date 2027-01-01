@@ -187,3 +187,23 @@ test('an entity the protocol cannot carry never enters the world, and one that h
   world.place(e, at(4, 4));
   expect([world.dirtyEntities.size, world.blocked(4, 4, 0), [...world.removedEntities]]).toEqual([0, false, [e.id]]);
 });
+
+test('a car that is taken away takes its ends with it', () => {
+  const [car, end, boulder] = ['car-wreck', 'car-end', 'boulder'].map((k) => content.objects.need(k).id) as [number, number, number];
+  for (const [x, object] of [[9, end], [10, car], [11, end], [12, boulder]] as const) world.setTile({ x, y: 5, level: 0, object });
+  expect([9, 10, 11].map((x) => world.blocked(x, 5, 0))).toEqual([true, true, true]);
+  world.setTile({ x: 10, y: 5, level: 0, ground: content.grounds.need('sand').id });
+  expect(world.blocked(9, 5, 0)).toBe(true);
+  world.setTile({ x: 10, y: 5, level: 0, object: 0 });
+  expect([9, 10, 11, 12].map((x) => world.blocked(x, 5, 0))).toEqual([false, false, false, true]);
+  expect(world.dirtyTiles.size).toBe(4);
+});
+
+test('a car that the generator had put comes back with its ends', () => {
+  const [car, end] = [content.objects.need('car-wreck').id, content.objects.need('car-end').id];
+  const { objects } = world.zones.get(zoneIdAt(10, 7))!.levels.get(0)!;
+  for (const [x, object] of [[9, end], [10, car], [11, end]] as const) objects[7 * ZONE_TILES + x] = object;
+  world.setTile({ x: 10, y: 7, level: 0, object: 0 });
+  world.restoreTile(10, 7, 0);
+  expect([9, 10, 11].map((x) => world.blocked(x, 7, 0))).toEqual([true, true, true]);
+});

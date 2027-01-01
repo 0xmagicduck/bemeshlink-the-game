@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { hash } from '@bml/shared';
 import { Texture } from 'pixi.js';
+import type { ClientEntity } from './api.ts';
 
 const SIZE = 32;
 const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
@@ -8,14 +9,47 @@ const shade = (color: number, by: number): string => css([16, 8, 0].reduce((out,
 
 /** Drawings by key. Provisional shapes, drawn in code: lot F provides the atlas. */
 export class Sprites {
-  #cache = new Map<string, Texture>();
+  #cache = new Map<string, Texture | undefined>();
+  #drawn = new Map<string, Texture>();
+  #variants = new Map<string, number>();
   #providers: ((key: string) => Texture | undefined)[] = [];
 
+  /** Changes when the drawings do: whoever holds one asks again. */
+  version = 0;
+  /** A player as he is dressed, when somebody can draw that. */
+  dressed: ((e: ClientEntity, way: 'down' | 'up' | 'left' | 'right', step: number, ms: number) => Texture) | undefined;
+  /** The colour of a ground at this time of the year. Call `provide` again when it changes. */
+  ground: (key: string, color: number) => number = (_, color) => color;
+
+  /** Again with the same function: it has something new to say. */
   provide(find: (key: string) => Texture | undefined): void {
-    this.#providers.unshift(find);
+    if (!this.#providers.includes(find)) this.#providers.unshift(find);
     this.#cache.clear();
+    this.#variants.clear();
+    this.version++;
+    for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-sprite]')) this.paint(c, c.dataset.sprite!);
+  }
+  /** Kept, found or not: a texture listens to its source for as long as that one lives. */
+  #find(key: string): Texture | undefined {
+    if (this.#cache.has(key)) return this.#cache.get(key);
+    let found: Texture | undefined;
+    for (const find of this.#providers) if ((found = find(key))) break;
+    this.#cache.set(key, found);
+    return found;
+  }
+  has = (key: string): boolean => !!this.#find(key);
+  /** One of the drawings `<key>`, `<key>~1`, `<key>~2`: always the same for a place. */
+  variant(key: string, pick: number): string {
+    let n = this.#variants.get(key);
+    if (n === undefined) {
+      n = 1;
+      while (n < 8 && this.has(`${key}~${n}`)) n++;
+      this.#variants.set(key, n);
+    }
+    return pick % n ? `${key}~${pick % n}` : key;
   }
   paint(canvas: HTMLCanvasElement, key: string): void {
+    canvas.dataset.sprite = key;
     const { frame, source } = this.get(key);
     canvas.width = frame.width;
     canvas.height = frame.height;
@@ -23,12 +57,8 @@ export class Sprites {
     ctx.drawImage(source.resource as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
   }
   get(key: string): Texture {
-    let texture = this.#cache.get(key);
-    if (!texture) {
-      for (const find of this.#providers) if ((texture = find(key))) break;
-      texture ??= placeholder(key);
-      this.#cache.set(key, texture);
-    }
+    let texture = this.#find(key) ?? this.#find('fx.missing') ?? this.#drawn.get(key);
+    if (!texture) this.#drawn.set(key, (texture = placeholder(key)));
     return texture;
   }
 }

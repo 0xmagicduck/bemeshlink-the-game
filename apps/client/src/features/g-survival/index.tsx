@@ -30,7 +30,7 @@ export const feature: ClientFeature = {
       const def = content.items.byId(stack.item);
       return (
         <>
-          <canvas key={stack.item} aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, def?.sprite ?? `items.${def?.key}`))} />
+          <canvas key={`${stack.item}.${stack.tint}`} aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, def?.sprite ?? `items.${def?.key}${stack.tint ? `.${stack.tint}` : ''}`))} />
           {stack.qty > 1 && <b>{stack.qty}</b>}
         </>
       );
@@ -82,6 +82,10 @@ export const feature: ClientFeature = {
               <p>{t('bag.hint')}</p>
             )}
           </Crease>
+          {/* Lot F: what one looks like, beside what one wears. */}
+          <div>
+            <Button onClick={() => ctx.ui.open('looks')}>{t('look.title')}</Button>
+          </div>
         </>
       );
     };

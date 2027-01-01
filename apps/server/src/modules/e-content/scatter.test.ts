@@ -1,4 +1,4 @@
-import { LOT_CONTENT, content } from '@bml/content';
+import { LOT_CONTENT, content, isWide } from '@bml/content';
 import { EVERYWHERE, INDOORS, SOURCES, VIEW } from '@bml/content/e-content/sources';
 import { ZONE_TILES, type ZoneTerrain, emptyTerrain, hash } from '@bml/shared';
 import { expect, test } from 'vitest';
@@ -43,10 +43,17 @@ test('each landscape holds all it has to give, and each thing stands where it ca
       for (let i = 0; i < t.objects.length; i++) {
         if (t.objects[i] === before.objects[i]) continue;
         const def = content.objects.byId(t.objects[i]!)!;
+        // A car stands on three tiles: its ends are counted with it.
+        if (def.key === 'car-end') {
+          if (!isWide(t.objects[i - 1]!) && !isWide(t.objects[i + 1]!)) wrong.push('an end without its car');
+          continue;
+        }
+        const body = isWide(def.id) ? [-1, 0, 1] : [0];
+        if (body.some((b) => b && t.objects[i + b] !== object('car-end'))) wrong.push(`${def.key} without its ends`);
         if (before.objects[i]) wrong.push(`${def.key} replaces something`);
         const expected = INDOORS.has(def.key) && b.key !== 'underground' ? floor : def.key === 'fishing-spot' ? ford : meadow;
         if (t.ground[i] !== expected) wrong.push(`${def.key} on ${content.grounds.byId(t.ground[i]!)!.key}`);
-        if (def.solid && AROUND.some((d) => content.objects.byId(t.objects[i + d]!)?.solid)) wrong.push(`${def.key} touches something solid`);
+        if (def.solid && body.some((b) => AROUND.some((d) => !body.includes(b + d) && content.objects.byId(t.objects[i + b + d]!)?.solid))) wrong.push(`${def.key} touches something solid`);
       }
       expect(wrong, b.key).toEqual([]);
     }

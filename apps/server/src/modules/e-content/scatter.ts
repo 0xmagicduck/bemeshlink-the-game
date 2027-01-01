@@ -1,4 +1,4 @@
-import { LOT_CONTENT, content } from '@bml/content';
+import { LOT_CONTENT, content, isWide } from '@bml/content';
 import { EVERYWHERE, INDOORS, SOURCES, SURFACE, type Source, VIEW } from '@bml/content/e-content/sources';
 import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, hash, zoneOrigin } from '@bml/shared';
 
@@ -8,8 +8,9 @@ const TRIES = 64;
 const FURNISHED = 30;
 
 const mine = new Set(LOT_CONTENT['e-content'].objects?.map((o) => o.key));
-type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; /** How many for each tile outside, and its weight among the others inside */ share: number };
-const thing = (s: Source, share: number): Thing => ({ id: content.objects.need(s.key).id, solid: !!content.objects.need(s.key).solid, wet: s.key === 'fishing-spot', rank: SOURCES.indexOf(s), share });
+type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; /** The tiles it blocks, from its own */ body: readonly number[]; /** How many for each tile outside, and its weight among the others inside */ share: number };
+const thing = (s: Source, share: number): Thing => ({ id: content.objects.need(s.key).id, solid: !!content.objects.need(s.key).solid, wet: s.key === 'fishing-spot', rank: SOURCES.indexOf(s), body: isWide(content.objects.need(s.key).id) ? [-1, 0, 1] : [0], share });
+const CAR_END = content.objects.need('car-end').id;
 /** By id of biome: what stands outside, and what stands in the houses. */
 const outside = new Map<number, Thing[]>();
 const inside = new Map<number, Thing[]>();
@@ -70,14 +71,14 @@ export function scatter(zone: number, level: number, { ground, objects, biomes }
       if (t.wet && !water) continue;
       const ok = t.wet ? wade : land;
       for (let n = Math.floor(t.share * area + hash(chunkSeed, t.rank) / 2 ** 32); n > 0; n--) {
-        for (let k = 0; k < TRIES; k++) {
+        for (let k = 0; k < TRIES * t.body.length; k++) {
           const spot = hash(chunkSeed, t.rank, n, k) % CHUNK_TILES ** 2;
           const [x, y] = [cx + (spot % CHUNK_TILES), cy + Math.floor(spot / CHUNK_TILES)];
           const i = y * ZONE_TILES + x;
           if (!ok[ground[i]!] || objects[i]) continue;
           // A neighbouring zone may hold something just across the edge.
-          if (t.solid && (x < 1 || y < 1 || x > ZONE_TILES - 2 || y > ZONE_TILES - 2 || AROUND.some((d) => objects[i + d] || !open[ground[i + d]!]))) continue;
-          objects[i] = t.id;
+          if (t.solid && (x < t.body.length - 1 || y < 1 || x > ZONE_TILES - t.body.length || y > ZONE_TILES - 2 || t.body.some((b) => AROUND.some((d) => objects[i + b + d] || !open[ground[i + b + d]!])))) continue;
+          for (const b of t.body) objects[i + b] = b ? CAR_END : t.id;
           break;
         }
       }
