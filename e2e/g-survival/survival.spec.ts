@@ -168,7 +168,8 @@ test('one dies, gets up near by, and takes the bag back', async ({ page }) => {
   await expect(page.getByText(/^Votre sac : \d+ pas/)).toBeVisible();
   expect(await p.inventory()).not.toContain('"qty":25');
   await p.teleport({ x: fell.x, y: fell.y });
-  await use(page, '', 'Fouiller');
+  // The map of before is still there for a moment, with its own action.
+  await page.locator('.main-action[aria-label="Fouiller"]').click();
   await page.getByRole('button', { name: 'Tout prendre' }).click();
   await expect.poll(() => p.inventory()).toContain('"qty":25');
 });
