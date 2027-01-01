@@ -9,8 +9,8 @@ const BAG_ICON = 'M7 8V7a5 5 0 0 1 10 0v1M5 8h14l1 12H4zM9 13h6';
 /** Provisional inventory: pick a stack, then its destination. */
 export const feature: ClientFeature = {
   i18n: {
-    fr: { 'bag.title': 'Sac', 'bag.bag': 'Sac', 'bag.hotbar': 'À portée de main', 'bag.gear': 'Équipement', 'bag.chest': 'Contenu', 'bag.drop': 'Jeter', 'bag.empty': 'Case vide', 'bag.pickup': 'Ramasser', 'bag.open': 'Ouvrir', 'bag.hint': 'Touchez un objet, puis sa destination.' },
-    en: { 'bag.title': 'Bag', 'bag.bag': 'Bag', 'bag.hotbar': 'At hand', 'bag.gear': 'Gear', 'bag.chest': 'Contents', 'bag.drop': 'Drop', 'bag.empty': 'Empty slot', 'bag.pickup': 'Pick up', 'bag.open': 'Open', 'bag.hint': 'Tap an item, then where it goes.' },
+    fr: { 'bag.title': 'Sac', 'bag.bag': 'Rangement', 'bag.hotbar': 'À portée de main', 'bag.gear': 'Équipement', 'bag.chest': 'Contenu', 'bag.drop': 'Jeter', 'bag.empty': 'Case vide', 'bag.pickup': 'Ramasser', 'bag.open': 'Ouvrir', 'bag.hint': 'Touchez un objet, puis sa destination.' },
+    en: { 'bag.title': 'Bag', 'bag.bag': 'Storage', 'bag.hotbar': 'At hand', 'bag.gear': 'Gear', 'bag.chest': 'Contents', 'bag.drop': 'Drop', 'bag.empty': 'Empty slot', 'bag.pickup': 'Pick up', 'bag.open': 'Open', 'bag.hint': 'Tap an item, then where it goes.' },
   },
   setup(ctx) {
     const { t } = ctx;

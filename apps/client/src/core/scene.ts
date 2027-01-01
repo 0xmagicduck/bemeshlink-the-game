@@ -12,7 +12,7 @@ const MAX_TILES = 52;
 /** Pixels per tile in the drawing of a chunk. */
 const GROUND = 16;
 const TAP_TILES = 1.1;
-const CONTOUR_METRES = 2;
+const CONTOUR_METRES = 1;
 
 type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
 type Drawn = { version: number; ground: Sprite; objects: Container };
@@ -146,7 +146,7 @@ export class Scene {
       s.position.set(x * TILE, y * TILE);
       objects.addChild(s);
     }
-    drawContours(ctx, chunkOrigin(c.id), CHUNK_TILES, canvas.width, { cell: 2, step: CONTOUR_METRES, color: 'rgba(150, 200, 180, .13)', strong: 'rgba(170, 215, 190, .3)' });
+    drawContours(ctx, chunkOrigin(c.id), CHUNK_TILES, canvas.width, { cell: 2, step: CONTOUR_METRES, color: 'rgba(150, 200, 180, .2)', strong: 'rgba(170, 215, 190, .42)' });
     const ground = new Sprite(Texture.from(canvas));
     ground.texture.source.scaleMode = 'nearest';
     this.layer(0).addChild(ground);

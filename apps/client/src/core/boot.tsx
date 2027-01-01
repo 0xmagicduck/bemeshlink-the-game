@@ -1,4 +1,5 @@
-import { LOTS, type Lot } from '@bml/shared';
+import { content } from '@bml/content';
+import { LOTS, type Lot, chunkIdAt, dayFraction, daylight } from '@bml/shared';
 import { render } from 'preact';
 import type { Action, ClientContext, ClientEntity, ClientFeature } from './api.ts';
 import { addTexts, lang, nameOf, t, text } from './i18n.ts';
@@ -96,6 +97,12 @@ export async function boot(): Promise<void> {
       const [first] = actionsOf(e);
       if (first) return first.run();
     }
+  });
+
+  scene.onFrame((_ms, { centre }) => {
+    const [light, now] = [daylight(world.now(), centre.x), dayFraction(world.now(), centre.x)];
+    const biome = content.biomes.byId(world.chunks.get(chunkIdAt(centre.x, centre.y))?.biome ?? -1)?.key ?? '';
+    sound.describe({ time: light === 1 ? 'day' : light === 0 ? 'night' : now < 0.5 ? 'dawn' : 'dusk', biome });
   });
 
   render(<App ui={ui} input={input} playing={world.playing} connection={net.connection} />, document.querySelector('#ui')!);
