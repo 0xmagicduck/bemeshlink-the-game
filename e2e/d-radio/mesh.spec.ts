@@ -207,7 +207,8 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await ada.page.getByRole('textbox', { name: /^Message/ }).fill('Au secours sur le maillage');
   await ada.page.getByRole('button', { name: 'Émettre' }).click();
   await expect(bob.page.locator('.radio-sets .radio-unread')).toHaveText('1', { timeout: 30_000 });
-  await expect(bob.page.getByRole('tab', { name: 'Écoute', exact: true })).toBeVisible();
+  // However far down the conversation is read.
+  await expect(bob.page.locator('.radio-sets .radio-unread')).toBeInViewport({ ratio: 1 });
   await picture(bob, info, '390-unread-other-set');
   await pick(bob, 'Compagnon de maillage (1)');
   await expect(bob.page.locator('.radio-sets .radio-unread')).toHaveCount(0);
