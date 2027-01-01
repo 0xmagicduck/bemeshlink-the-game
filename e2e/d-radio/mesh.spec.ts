@@ -22,6 +22,7 @@ async function people(browser: Browser, ...sizes: Size[]): Promise<Player[]> {
   return Promise.all(sizes.map(async (o) => {
     const p = new Player(await (await browser.newContext({ ...o, locale: 'fr-BE' })).newPage());
     await p.enter();
+    await p.command('give', item('vhf-receiver'), 1);
     return p;
   }));
 }
@@ -59,6 +60,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await dry(ada);
 
   // The first voices: a receiver, a dial, a station of the game.
+  for (const p of [ada, bob]) await p.command('give', item('vhf-receiver'), 1);
   await ada.teleport(west);
   await radio(ada);
   await expect(ada.page.getByText('Ce récepteur écoute seulement')).toBeVisible();
@@ -209,7 +211,7 @@ test('the first voice of a walker pushes nothing, and a jammer is found by its n
   await cat.teleport({ x, y });
   await dan.teleport({ x: x - 2 * ZONE_TILES, y: y + 120 });
   for (const key of ['vhf-handheld', 'vhf-jammer', 'hf-suitcase']) await dan.command('give', item(key), 1);
-  for (const key of ['vhf-receiver', 'direction-loop']) await cat.command('give', item(key), 1);
+  await cat.command('give', item('direction-loop'), 1);
   await dan.page.waitForTimeout(3000);
   await open(dan);
   await pick(dan, 'Portatif VHF');
