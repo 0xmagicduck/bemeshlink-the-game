@@ -2,6 +2,7 @@
 import { type Vec, WORLD_TILES, ZONE_TILES, distance, zoneOrigin } from '../../coords.ts';
 import type { Replicas } from '../../registry.ts';
 import { REGION_ZONES } from '../../world.ts';
+import { DAY_MS } from '../time.ts';
 
 /** Side of a region, in tiles. */
 export const REGION_TILES = REGION_ZONES * ZONE_TILES;
@@ -16,3 +17,5 @@ export function covers(e: Spell, at: Vec, now: number): boolean {
   const corner = { x: Math.floor(at.x / ZONE_TILES) * ZONE_TILES, y: Math.floor(at.y / ZONE_TILES) * ZONE_TILES };
   return distance(corner, zoneOrigin(e.zone)) <= e.radius;
 }
+/** Nights between two moments, where that is: midnight falls at its own hour at each longitude. */
+export const nights = (from: number, to: number, x: number): number => Math.floor(to / DAY_MS + x / WORLD_TILES) - Math.floor(from / DAY_MS + x / WORLD_TILES);

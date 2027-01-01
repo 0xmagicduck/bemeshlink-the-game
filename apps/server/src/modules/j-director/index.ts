@@ -5,7 +5,7 @@ import { covers } from '@bml/shared/rules/j-director/index';
 import type { Entity, Player, ServerModule, Zone } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { rollLoot } from '../a-world/index.ts';
-import { CITIES, neighbours, directorService, nearby, nearest } from './service.ts';
+import { CITIES, NEIGHBOURS, neighbours, directorService, nearby, nearest } from './service.ts';
 
 declare module '@bml/shared/registry' {
   interface Effects {
@@ -242,7 +242,7 @@ export const module: ServerModule = {
       const ways = stationOf(id)?.linked ?? [];
       const heard = ways.length > 0;
       ctx.send(p.id, 'city.list', {
-        cities: [here, ...neighbours(here)].map((c) => {
+        cities: [here, ...neighbours(here).filter((c, i) => i < NEIGHBOURS || ways.includes(c.id))].map((c) => {
           const s = stationOf(c.id);
           const known = c === here || heard;
           const done = NEEDS.map(([, total], i) => Math.min(s?.done[i] ?? 0, total));

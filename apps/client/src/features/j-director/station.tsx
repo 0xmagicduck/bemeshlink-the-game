@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
-import { DAY_MS, type ServerMessages, type Vec, ZONE_TILES, deltaX, zoneOrigin } from '@bml/shared';
+import { type ServerMessages, type Vec, ZONE_TILES, deltaX, zoneOrigin } from '@bml/shared';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
+import { nights } from '@bml/shared/rules/j-director/index';
 import type { Signal } from '@preact/signals';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
@@ -59,16 +60,19 @@ function Around({ ctx, cities }: { ctx: ClientContext; cities: City[] }) {
     taken.push([x - 7, y - 7, x + 7, y + 7]);
     return [{ c, x, y, state }];
   });
-  // Each name takes the first free side of its mark; one that has none is left to the mark alone.
+  // Each name takes the first free side of its mark, without its state where there is no room for both: the mark tells it too.
   const names = marks.flatMap((m) => {
-    const second = m.state === 'here' || m.state === 'unknown' ? '' : ctx.t(`city.map.${m.state}`);
-    const w = Math.max(m.c.name.length * (m.state === 'here' ? 10 : 8), second.length * 7) + 4;
-    const h = (m.state === 'here' ? 24 : 18) + (second ? 15 : 0);
-    const sides = [[m.x + 10, m.y - h / 2], [m.x - 10 - w, m.y - h / 2], [m.x - w / 2, m.y - 9 - h], [m.x - w / 2, m.y + 9]] as const;
-    const at = sides.find(([x, y]) => x > 2 && x + w < width - 2 && y > 2 && y + h < HEIGHT - 2 && !taken.some(([l, t, r, b]) => x < r && x + w > l && y < b && y + h > t));
-    if (!at) return [];
-    taken.push([at[0], at[1], at[0] + w, at[1] + h]);
-    return [{ ...m, second, left: at[0], top: at[1], w, end: at === sides[1], mid: at === sides[2] || at === sides[3] }];
+    const state = m.state === 'here' || m.state === 'unknown' ? '' : ctx.t(`city.map.${m.state}`);
+    for (const second of state ? [state, ''] : ['']) {
+      const w = Math.max(m.c.name.length * (m.state === 'here' ? 10 : 8), second.length * 7) + 4;
+      const h = (m.state === 'here' ? 24 : 18) + (second ? 15 : 0);
+      const sides = [[m.x + 10, m.y - h / 2], [m.x - 10 - w, m.y - h / 2], [m.x - w / 2, m.y - 9 - h], [m.x - w / 2, m.y + 9]] as const;
+      const at = sides.find(([x, y]) => x > 2 && x + w < width - 2 && y > 2 && y + h < HEIGHT - 2 && !taken.some(([l, t, r, b]) => x < r && x + w > l && y < b && y + h > t));
+      if (!at) continue;
+      taken.push([at[0], at[1], at[0] + w, at[1] + h]);
+      return [{ ...m, second, left: at[0], top: at[1], w, end: at === sides[1], mid: at === sides[2] || at === sides[3] }];
+    }
+    return [];
   });
   return (
     <div class="station-map" style={{ height: `${HEIGHT}px` }} role="img" aria-label={`${ctx.t('city.map', { city: here.name })}. ${marks.slice(1).map((m) => `${m.c.name}, ${ctx.t(`city.map.${m.state}`)}`).join('. ')}`}>
@@ -126,8 +130,7 @@ function Needs({ ctx, here }: { ctx: ClientContext; here: City }) {
 
 function News({ ctx, board }: Props) {
   const { entries, more } = board.value;
-  const today = Math.floor(ctx.state.now() / DAY_MS);
-  const days = Map.groupBy(entries, (e) => today - Math.floor(e.at / DAY_MS));
+  const days = Map.groupBy(entries, (e) => nights(e.at, ctx.state.now(), middle(board.value.cities[0]!.cell).x));
   if (!entries.length) return <Empty title={ctx.t('city.news.none')} text={ctx.t('city.news.none.text')} />;
   return (
     <>

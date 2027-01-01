@@ -38,8 +38,8 @@ const MISSES = 3;
 /** Its voice, like the other stations of the band; its packets, rare: everybody shares that channel. */
 const VOICE_MS = 90_000;
 const PACKET_MS = DAY_MS / 4;
-/** Nearest towns of a station: see `neighbours`. */
-const NEIGHBOURS = 7;
+/** Nearest towns of a station, those of its board: see `neighbours`. */
+export const NEIGHBOURS = 7;
 /**
  * The voice comes from the top of the mast and carries far. The mesh set is an old one with a wire at the window: it needs
  * somebody's relay within a few kilometres, or two stations would answer each other without anyone in between.
@@ -75,7 +75,7 @@ const NAMED = new Map(CITIES.map((c) => [c.region, nearest(middle(c.region)).nam
 export const closest = (to: { id: number; pos: Vec }): (typeof CITIES)[number][] => CITIES.filter((c) => c.id !== to.id).toSorted((a, b) => metresBetween(a.pos, to.pos) - metresBetween(b.pos, to.pos));
 
 const first = new Map(CITIES.map((c) => [c.id, new Set(closest(c).slice(0, NEIGHBOURS).map((o) => o.id))]));
-/** Towns on the board of a station, and those it looks for a way to. Mutual: a town alone by the sea is not among the nearest of its nearest, and one would call the other lost. */
+/** Towns a station looks for a way to. Mutual: a town alone by the sea is not among the nearest of its nearest, and one would call the other lost. */
 export const neighbours = (c: { id: number; pos: Vec }): (typeof CITIES)[number][] => closest(c).filter((o) => first.get(c.id)!.has(o.id) || first.get(o.id)!.has(c.id));
 
 export function directorService(ctx: ServerContext): void {

@@ -1,7 +1,7 @@
-import { rng, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { DAY_MS, WORLD_TILES, dayFraction, rng, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { expect, test } from 'vitest';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
-import { covers } from '@bml/shared/rules/j-director/index';
+import { covers, nights } from '@bml/shared/rules/j-director/index';
 import { CROWDED, simulate } from '../../../../../tools/j-director/simulate.ts';
 import { CITIES, closest, nearby, neighbours } from './service.ts';
 import { FLOOR, FORCES, type Region, STEP_MS, around, regionAt, settle, shown, step } from './world.ts';
@@ -69,4 +69,12 @@ test('an event is felt in its region, between its two dates', () => {
   expect(covers(e, at, 1000 + STEP_MS)).toBe(false);
   expect(covers(e, { x: at.x + 7000, y: at.y }, 1000)).toBe(false);
   expect(covers({ startsAt: 0, endsAt: 10, radius: 0 }, at, 5)).toBe(true);
+});
+test('yesterday ends at the midnight of the place, not at its noon', () => {
+  for (const x of [0, 0.25, 0.51, 0.9].map((v) => v * WORLD_TILES)) {
+    const midnight = (20 - x / WORLD_TILES) * DAY_MS;
+    expect(dayFraction(midnight + 1, x)).toBeCloseTo(0);
+    expect(nights(midnight + 1, midnight + 0.9 * DAY_MS, x)).toBe(0);
+    expect(nights(midnight - 1, midnight + 1, x)).toBe(1);
+  }
 });
