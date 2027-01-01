@@ -5,8 +5,9 @@ Mis à jour dans chaque PR juste avant son merge. Pour reprendre : lire `AGENTS.
 | Phase | Lot | État | PR |
 |---|---|---|---|
 | 0 | Fondations | fait | commit initial |
-| 1 | Tranche verticale et contrats | fait | `lot/slice` |
-| 1 | Contrats partagés pour les lots en parallèle | fait | `fix/contracts` |
+| 1 | Tranche verticale et contrats | fait | #30 |
+| 1 | Contrats partagés pour les lots en parallèle | fait | #31 |
+| 1 | Durcissement : état des joueurs, sauvegarde, sécurité | fait | #33, #32 |
 | 2 | A. carte et génération du monde | à faire | |
 | 2 | B. serveur, zones, persistance | à faire | |
 | 2 | C. client, rendu, PWA | à faire | |
