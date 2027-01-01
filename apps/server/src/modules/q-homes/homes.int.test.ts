@@ -28,8 +28,11 @@ let plots = 0;
 async function settler(name?: string): Promise<{ c: TestClient; x: number; y: number }> {
   const [x, y] = [middle.x - 200 + (plots % 8) * 50, middle.y - 150 + Math.floor(plots / 8) * 50];
   plots++;
+  // He comes first: his zone has to be there to be mown.
+  const c = await guest({ x: x - 2, y: y - 2 }, name);
   for (let dy = -4; dy < 20; dy++) for (let dx = -4; dx < 24; dx++) world().setTile({ x: x + dx, y: y + dy, level: 0, ground: ground('meadow'), object: 0 });
-  return { c: await guest({ x: x - 2, y: y - 2 }, name), x, y };
+  await go(c, x - 2, y - 2);
+  return { c, x, y };
 }
 async function guest(where: Vec, name?: string): Promise<TestClient> {
   const c = await TestClient.guest(game.ports[0]!, where, name);
@@ -256,13 +259,22 @@ test('nobody touches the home of another; a right given in person opens, and is 
   expect(await toast(other)).toBe('home.no.right');
   c.send('home.rights', { claim: claim.id, who: { t: 'player', id: other.id }, rights: 15 });
   await c.next('home.rights', (d) => d.list[0]?.rights === 15);
+  other.send('home.edit', { on: true });
   other.send('home.move', { entity: sofa.id, x: x + 2, y: y + 1, rot: 0 });
   await c.until('moved by the guest', () => Math.floor(sofa.pos.x) === x + 2);
+  give(other, 'madder-dye');
+  other.send('home.paint', { entity: sofa.id, paint: { tint: 1, pattern: 0 } });
+  await c.until('painted by the guest', () => sofa.comps.paint?.tint === 1);
   await settle(1200);
   const saved = await game.cores[0]!.db.query('SELECT who_id, rights FROM home_rights WHERE claim_id = $1', [claim.id]);
   expect(saved.rows).toEqual([{ who_id: String(other.id), rights: 15 }].map((r) => ({ ...r, who_id: expect.anything() })));
   c.send('home.rights', { claim: claim.id, who: { t: 'player', id: other.id }, rights: 0 });
   await c.next('home.rights', (d) => !d.list.length);
+  // What he did in the house is not his to undo any more.
+  while (other.log.some((m) => m.name === 'toast')) await other.next('toast');
+  other.send('home.undo', {});
+  expect(await toast(other)).toBe('home.no.right');
+  expect(sofa.comps.paint?.tint).toBe(1);
   await go(other, x + 1, y + 6);
   while (other.log.some((m) => m.name === 'toast')) await other.next('toast');
   expect(await tryDoor(other)).toBe('refused');

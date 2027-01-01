@@ -8,6 +8,10 @@ declare const bml: {
   scene: { toPage(at: Vec): Vec; view: { scale: number } };
 };
 export const structure = (key: string): number => content.structures.need(key).id;
+const costOf = (key: string): readonly { item: string; qty: number }[] => {
+  const piece = content.items.list.find((i) => i.places === key);
+  return piece ? [{ item: piece.key, qty: 1 }] : content.structures.need(key).cost;
+};
 /** In the bag, for sure: the order goes through another process. */
 export async function give(p: Player, key: string, qty = 1): Promise<void> {
   const id = content.items.need(key).id;
@@ -31,8 +35,7 @@ export class Builder {
   }
   /** Gives what it costs, puts it down, and waits to see it. */
   async put(key: string, x: number, y: number, rot = 0): Promise<number> {
-    const piece = content.items.list.find((i) => i.places === key);
-    for (const { item, qty } of piece ? [{ item: piece.key, qty: 1 }] : content.structures.need(key).cost) await give(this.p, item, qty);
+    for (const { item, qty } of costOf(key)) await give(this.p, item, qty);
     await this.p.send('build.place', { structure: structure(key), x, y, rot });
     for (let i = 0; i < 60; i++) {
       const id = await this.there(key, x, y);
@@ -42,9 +45,9 @@ export class Builder {
     throw new Error(`${key} is not at ${x}, ${y}: ${await this.p.page.locator('.toasts').innerText()}`);
   }
   /** Several at once: one waits for the last to be there, not for each. */
-  private async row(list: readonly (readonly [string, number, number])[]): Promise<void> {
+  async row(list: readonly (readonly [string, number, number])[]): Promise<void> {
     const cost = new Map<string, number>();
-    for (const [key] of list) for (const { item, qty } of content.structures.need(key).cost) cost.set(item, (cost.get(item) ?? 0) + qty);
+    for (const [key] of list) for (const { item, qty } of costOf(key)) cost.set(item, (cost.get(item) ?? 0) + qty);
     for (const [item, qty] of cost) await give(this.p, item, qty);
     for (const [key, x, y] of list) await this.p.send('build.place', { structure: structure(key), x, y, rot: 0 });
     for (const [key, x, y] of list) await expect.poll(() => this.there(key, x, y), { message: `${key} at ${x}, ${y}` }).toBeTruthy();
