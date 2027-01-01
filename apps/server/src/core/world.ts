@@ -1,8 +1,8 @@
 import { content, tileSolid } from '@bml/content';
 import {
   COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type StructureDef, type TileChange, type Vec, type ZoneTerrain,
-  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, Writer, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, roomAround, tileKey, tileOf, wrapX,
-  entityFull, writeComponents, zoneIdAt,
+  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, WORLD_TILES, Writer, ZONE_TILES, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, tileKey, tileOf, wrapX,
+  entityFull, writeComponents, zoneIdAt, zoneOrigin,
 } from '@bml/shared';
 import type { Container, Entity, Player, Zone } from './api.ts';
 
@@ -56,6 +56,8 @@ export class PlayerEnt extends Ent implements Player {
   /** Gateway process, undefined while nobody is connected. */
   gateway: string | undefined;
   detachedAt = 0;
+  /** What he sat on when he was last saved, until it is there too. */
+  saddle: { carrier: number; seat: number; /** Tiles between the two, at most */ reach: number } | undefined;
   lingerUntil = 0;
   moves: { seq: number; dx: number; dy: number; run: boolean }[] = [];
   moveBudget = 0;
@@ -74,12 +76,20 @@ export class PlayerEnt extends Ent implements Player {
   }
 }
 
-export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; wantedAt: number; /** What PostgreSQL showed when its entities were last read: see `inSnapshot` */ read: string };
-type ForeignZone = { proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange> };
+export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; generated: Generated; wantedAt: number; /** What PostgreSQL showed when its entities were last read: see `inSnapshot` */ read: string };
+type ForeignZone = { id: number; proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; generated: Generated };
+/** What the generator had put where something changed since. */
+type Generated = Map<number, { ground: number; object: number }>;
+/** A rectangle of tiles of one level, its last ones included. */
+type Area = { level: number; left: number; top: number; right: number; bottom: number };
 
 const scratch = new Writer();
 /** Tiles one may look from before the oldest is forgotten. */
 const MAX_VIEWS = 2048;
+/** Further than any client is told about: beyond, an answer is not kept. */
+const VIEW_TILES = 64;
+/** Changes sorted out one by one. Beyond, when a base loads or a tower falls, all that is known around them is forgotten. */
+const MAX_CHANGED = 32;
 
 /** Everything this process knows of the world: what it owns, and ghosts of what its neighbours own near the border. */
 export class World {
@@ -93,15 +103,25 @@ export class World {
   /** Several share a tile: a rug under a table, a curtain on a window. */
   #structures = new Map<number, Ent[]>();
   #roofs = new Map<number, Ent[]>();
-  /** Closed room of each tile already asked about: 0 = none. Emptied whenever a tile or a structure changes. */
+  /** Closed room of each tile already asked about: 0 = none. What a change may have altered is forgotten before the next question. */
   #rooms = new Map<number, number>();
   /** Tiles around a closed room that let light through: windows, open doors. */
   #openings = new Map<number, Vec[]>();
   /** Same life: a ray asks for the same tiles at every tick. */
   #opaque = new Map<number, boolean>();
-  /** Same life: what one sees of other rooms, by tile of the observer, then by tile of the target. */
-  #views = new Map<number, Map<number, boolean>>();
+  /**
+   * Same life: what one sees of other rooms, by tile of the observer, then by tile of the target. Nearly all of it is the
+   * answer of a ray, and stays true when rooms change; `walls` lists the targets for which the rooms count too.
+   */
+  #views = new Map<number, { asOf: number; rooms: number; seen: Map<number, boolean>; walls: Set<number> }>();
   #roomVersion = 0;
+  /** Tiles changed since those answers were given, with what may differ: the walls of a room, or only what one sees through. */
+  #changed = new Map<number, { at: Pos; walls: boolean }>();
+  /** The last changes, the first being number `#passed`: what was seen from a tile is sorted out when somebody looks from there again. */
+  #past: Pos[][] = [];
+  #passed = 0;
+  /** Where everything may have changed: a zone that loads, a chunk that a neighbour tells us about. */
+  #areas: Area[] = [];
   #nextRoom = 1;
   /** Tile changes since the last tick, by chunk. */
   tileEvents = new Map<number, TileChange[]>();
@@ -119,8 +139,9 @@ export class World {
   /** Forgets everything without saving: the truth is in PostgreSQL. */
   clear(): void {
     const all = [this.entities, this.players, this.zones, this.foreign, this.foreignChunks, this.#chunks, this.#structures, this.#roofs, this.tileEvents, this.#touched, this.dirtyEntities, this.dirtyContainers, this.removedEntities, this.removedContainers, this.dirtyTiles];
-    for (const c of all) c.clear();
-    this.#changeRooms();
+    for (const c of [...all, this.#rooms, this.#openings, this.#opaque, this.#views, this.#changed]) c.clear();
+    this.#areas = [];
+    this.#roomVersion++;
   }
 
   // ---- Entities ----------------------------------------------------------------------------------------------
@@ -181,9 +202,9 @@ export class World {
     const def = content.structures.byId(e.def);
     const size = def?.size ?? { w: 1, h: 1 };
     const index = def?.roof ? this.#roofs : this.#structures;
-    if (def?.roof || def?.encloses || def?.opaque) this.#changeRooms();
     for (const t of footprint(e.pos.x, e.pos.y, size, e.comps.build?.rot ?? 0)) {
       const key = tileKey(t.x, t.y, e.pos.level);
+      if (def?.roof || def?.encloses || def?.opaque) this.#change({ x: t.x, y: t.y, level: e.pos.level }, !!(def.roof || def.encloses));
       const others = (index.get(key) ?? []).filter((s) => s !== e);
       if (on) others.push(e);
       if (others.length) index.set(key, others);
@@ -208,9 +229,9 @@ export class World {
     writeComponents(scratch, comps);
     const turned = e.kind === 'structure' && comps.build !== undefined && comps.build.rot !== e.comps.build?.rot;
     if (turned) this.#cover(e, false);
-    const moved = comps.open !== undefined && comps.open !== !!e.comps.open && e.kind === 'structure' && content.structures.byId(e.def)?.opaque;
+    const def = comps.open !== undefined && comps.open !== !!e.comps.open && e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
     Object.assign(e.comps, comps);
-    if (moved) this.#changeRooms();
+    if (def?.opaque) for (const t of footprint(e.pos.x, e.pos.y, def.size, e.comps.build?.rot ?? 0)) this.#change({ x: t.x, y: t.y, level: e.pos.level }, false);
     if (turned) this.#cover(e, true);
     for (const name of Object.keys(comps) as ComponentName[]) e.dirty |= COMPONENT_BIT[name];
     this.#touched.add(e);
@@ -257,17 +278,96 @@ export class World {
   // ---- Rooms -------------------------------------------------------------------------------------------------
   /** A neighbour has told us about this chunk, or we stop following it. */
   knowChunk(chunk: number, known: boolean): void {
+    if (known === this.foreignChunks.has(chunk)) return;
     if (known) this.foreignChunks.add(chunk);
     else this.foreignChunks.delete(chunk);
-    this.#changeRooms();
+    this.#changeArea(chunkOrigin(chunk), CHUNK_TILES);
   }
-  // shortcut: any wall, roof or tile forgets every room; by area when players build all the time.
-  #changeRooms(): void {
-    this.#rooms.clear();
-    this.#openings.clear();
-    this.#opaque.clear();
-    this.#views.clear();
-    this.#roomVersion++;
+  #change(at: Pos, walls: boolean): void {
+    const key = tileKey(at.x, at.y, at.level);
+    this.#changed.set(key, { at, walls: walls || !!this.#changed.get(key)?.walls });
+  }
+  /** What is less than a zone apart makes one area: each of them costs a look at all that is known. */
+  #changeArea({ x, y, level }: Pos, tiles: number): void {
+    const fresh: Area = { level, left: x, top: y, right: x + tiles - 1, bottom: y + tiles - 1 };
+    for (const a of this.#areas) {
+      const both: Area = { level, left: Math.min(a.left, fresh.left), top: Math.min(a.top, fresh.top), right: Math.max(a.right, fresh.right), bottom: Math.max(a.bottom, fresh.bottom) };
+      if (a.level === level && Math.max(both.right - both.left, both.bottom - both.top) < ZONE_TILES) return void Object.assign(a, both);
+    }
+    this.#areas.push(fresh);
+  }
+  /**
+   * Forgets what the changes may have altered, and only that: neither a door that moves in a glass house nor a zone that
+   * loads far away must cost the view of everyone on everything. Called before each answer.
+   */
+  #refresh(): void {
+    if (!this.#changed.size && !this.#areas.length) return;
+    if (this.#changed.size > MAX_CHANGED) {
+      for (const { at } of this.#changed.values()) this.#changeArea(at, 1);
+      this.#changed.clear();
+    }
+    const areas = this.#areas;
+    const changes = [...this.#changed].map(([key, { at, walls }]) => ({ key, at, walls }));
+    this.#areas = [];
+    this.#changed.clear();
+    const around = (key: number, tiles: number): boolean => areas.some((a) => within(a, tileOf(key), tiles));
+    if (areas.length) {
+      for (const key of this.#opaque.keys()) if (around(key, 0)) this.#opaque.delete(key);
+      for (const eye of this.#views.keys()) if (around(eye, VIEW_TILES + 1)) this.#views.delete(eye);
+    }
+    for (const { key } of changes) this.#opaque.delete(key);
+    const walls = changes.filter((c) => c.walls);
+    const beside = ({ x, y, level }: Pos): number[] => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].flatMap((dx) => this.#rooms.get(tileKey(wrapX(x + dx), clampY(y + dy), level)) || []));
+    const redone = new Set(walls.flatMap((c) => beside(c.at)));
+    if (areas.length) for (const [key, room] of this.#rooms) if (room && !redone.has(room) && around(key, 1)) redone.add(room);
+    for (const { at, key } of changes) {
+      for (const room of new Set(beside(at))) {
+        if (redone.has(room) || this.#rooms.get(key) === room) continue;
+        const others = this.#openings.get(room)!.filter((t) => t.x !== at.x || t.y !== at.y);
+        this.#openings.set(room, this.opaque(at.x, at.y, at.level) ? others : [...others, { x: at.x, y: at.y }]);
+      }
+    }
+    if (walls.length || areas.length) {
+      for (const [key, room] of this.#rooms) {
+        // Where there was no room, one may have just been closed: it holds the tile that changed, hence is not far.
+        if (room ? redone.has(room) : around(key, ROOM_TILES) || walls.some(({ at }) => near(at, tileOf(key), ROOM_TILES))) this.#rooms.delete(key);
+      }
+      for (const room of redone) this.#openings.delete(room);
+      this.#roomVersion++;
+    }
+    if (!changes.length) return;
+    this.#past.push(changes.map((c) => c.at));
+    if (this.#past.length > MAX_CHANGED) {
+      this.#past.shift();
+      this.#passed++;
+    }
+  }
+  /** What one has already seen from a tile, and that nothing has changed since. */
+  #viewsFrom(eye: number, from: Pos): { seen: Map<number, boolean>; walls: Set<number> } {
+    const now = this.#passed + this.#past.length;
+    const known = this.#views.get(eye);
+    if (!known || known.asOf < this.#passed) {
+      if (!known && this.#views.size >= MAX_VIEWS) this.#views.delete(this.#views.keys().next().value!);
+      const fresh = { asOf: now, rooms: this.#roomVersion, seen: new Map<number, boolean>(), walls: new Set<number>() };
+      this.#views.set(eye, fresh);
+      return fresh;
+    }
+    if (known.rooms !== this.#roomVersion) {
+      for (const target of known.walls) known.seen.delete(target);
+      known.walls.clear();
+      known.rooms = this.#roomVersion;
+    }
+    if (known.asOf === now) return known;
+    const tiles = this.#past.slice(known.asOf - this.#passed).flat().filter((t) => near(t, from, VIEW_TILES + 1));
+    known.asOf = now;
+    if (tiles.length) {
+      for (const target of known.seen.keys()) {
+        const to = tileOf(target);
+        // One tile more on each side: a ray also looks at the corners it brushes.
+        if (tiles.some((t) => crosses(from, { x: to.x + 0.5, y: to.y + 0.5 }, t, 1.5))) known.seen.delete(target);
+      }
+    }
+    return known;
   }
   #covered(x: number, y: number, level: number): boolean {
     if (level < 0) return true;
@@ -282,6 +382,7 @@ export class World {
   }
   /** Number of the closed room around a place, 0 outside. Valid until something is built or dug. */
   roomOf(at: Pos): number {
+    this.#refresh();
     const [x, y] = [Math.floor(at.x), Math.floor(at.y)];
     if (!this.#covered(x, y, at.level)) return 0;
     const key = tileKey(x, y, at.level);
@@ -315,10 +416,11 @@ export class World {
   }
   /** Whether a tile touches a room, corners included. */
   #borders(at: Pos, room: number): boolean {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.roomOf({ x: wrapX(at.x + dx), y: clampY(at.y + dy), level: at.level }) === room) return true;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.roomOf({ x: wrap(at.x + dx), y: clampY(at.y + dy), level: at.level }) === room) return true;
     return false;
   }
   #roomOfEntity(e: Ent): number {
+    this.#refresh();
     if (e.roomAt !== this.#roomVersion) {
       e.room = this.roomOf(e.pos);
       e.roomAt = this.#roomVersion;
@@ -343,19 +445,19 @@ export class World {
   #sees(a: number, b: number, from: Pos, to: Pos): boolean {
     const [fx, fy, tx, ty] = [Math.floor(from.x), Math.floor(from.y), Math.floor(to.x), Math.floor(to.y)];
     const [eye, target] = [tileKey(fx, fy, from.level), tileKey(tx, ty, to.level)];
-    let views = this.#views.get(eye);
-    if (!views) {
-      if (this.#views.size >= MAX_VIEWS) this.#views.delete(this.#views.keys().next().value!);
-      this.#views.set(eye, (views = new Map()));
-    }
-    let seen = views.get(target);
+    const [p, q] = [{ x: fx + 0.5, y: fy + 0.5, level: from.level }, { x: tx + 0.5, y: ty + 0.5, level: to.level }];
+    const views = this.#viewsFrom(eye, p);
+    let seen = views.seen.get(target);
     if (seen === undefined) {
-      const [p, q] = [{ x: fx + 0.5, y: fy + 0.5, level: from.level }, { x: tx + 0.5, y: ty + 0.5, level: to.level }];
       // A wall is in no room: what hangs on it is seen from all those it closes, and without any opening.
       const hung = this.#encloses(tx, ty, to.level);
       const onWall = hung || this.#encloses(fx, fy, from.level);
       seen = (hung && !!a && this.#borders(q, a)) || ((onWall || (this.#opens(a, p, q) && this.#opens(b, p, q))) && this.sight(p, q));
-      views.set(target, seen);
+      if (near(from, to, VIEW_TILES)) {
+        views.seen.set(target, seen);
+        // From any other tile, a ray that goes through a wall goes through an opening: the rooms only spare it.
+        if (onWall || this.opaque(fx, fy, from.level) || this.opaque(tx, ty, to.level)) views.walls.add(target);
+      }
     }
     return seen;
   }
@@ -420,6 +522,7 @@ export class World {
     return this.#stands(x, y, level, (def, e) => def.solid && !e.comps.open);
   };
   opaque(x: number, y: number, level: number): boolean {
+    this.#refresh();
     const key = tileKey(x, y, level);
     let known = this.#opaque.get(key);
     if (known === undefined) this.#opaque.set(key, (known = this.#isOpaque(x, y, level)));
@@ -433,12 +536,12 @@ export class World {
   /** Nothing opaque in between, and no passing where two walls touch by a corner. With `blocked`, whether a body gets there straight: a window or a fence stops it. */
   sight(from: Pos, to: Pos, stops: 'opaque' | 'blocked' = 'opaque'): boolean {
     if (from.level !== to.level) return false;
-    const dx = deltaX(from.x, to.x);
+    const dx = offset(from.x, to.x);
     const dy = to.y - from.y;
     const steps = Math.ceil(Math.hypot(dx, dy) * 4);
     let [lastX, lastY] = [Math.floor(from.x), Math.floor(from.y)];
     for (let i = 1; i <= steps; i++) {
-      const x = Math.floor(wrapX(from.x + (dx * i) / steps));
+      const x = Math.floor(wrap(from.x + (dx * i) / steps));
       const y = Math.floor(from.y + (dy * i) / steps);
       if (x === lastX && y === lastY) continue;
       if (x !== lastX && y !== lastY && this[stops](lastX, y, from.level) && this[stops](x, lastY, from.level)) return false;
@@ -454,9 +557,21 @@ export class World {
     const holder = this.zones.get(zone) ?? this.foreign.get(zone);
     if (!holder) return false;
     const terrain = holder.levels.get(change.level);
-    if (terrain) applyChange(terrain, change);
-    this.#changeRooms();
     const key = tileKey(change.x, change.y, change.level);
+    if (terrain) {
+      const { ground, objects } = terrain;
+      const i = indexInZone(change.x, change.y);
+      const look = (): boolean[] => {
+        const [g, o] = [content.grounds.byId(ground[i]!), content.objects.byId(objects[i]!)];
+        return [!!g?.cover, !!(g?.opaque || o?.encloses), !!(g?.opaque || o?.opaque)];
+      };
+      const before = look();
+      if (!holder.generated.has(key)) holder.generated.set(key, { ground: ground[i]!, object: objects[i]! });
+      applyChange(terrain, change);
+      const after = look();
+      // A flower picked or a stone cut hides nothing and shows nothing.
+      if (after.some((v, n) => v !== before[n])) this.#change({ x: change.x, y: change.y, level: change.level }, after[0] !== before[0] || after[1] !== before[1]);
+    }
     holder.changes.set(key, { ...holder.changes.get(key), ...change });
     const chunk = chunkIdAt(change.x, change.y, change.level);
     const events = this.tileEvents.get(chunk);
@@ -472,6 +587,27 @@ export class World {
     this.dirtyTiles.set(key, zone.changes.get(key)!);
     return true;
   }
+  /** As the generator made it, and nothing is saved about it any more. False where this process does not simulate that level. */
+  restoreTile(x: number, y: number, level: number): boolean {
+    const zone = this.zones.get(zoneIdAt(x, y));
+    if (!zone?.levels.has(level)) return false;
+    if (this.#undo(zone, { x, y, level })) this.dirtyTiles.set(tileKey(x, y, level), { x, y, level });
+    return true;
+  }
+  #undo(zone: OwnedZone | ForeignZone, at: Pos): boolean {
+    const key = tileKey(at.x, at.y, at.level);
+    const first = zone.generated.get(key);
+    if (!first) return false;
+    this.applyTile({ ...at, ...first });
+    zone.generated.delete(key);
+    return zone.changes.delete(key);
+  }
+  /** A neighbour tells us the changes of a chunk from the start: one that we knew may have been restored since. */
+  forgetChanges(chunk: number): void {
+    const o = chunkOrigin(chunk);
+    const zone = this.foreign.get(zoneIdAt(o.x, o.y));
+    for (const { x, y, level } of zone?.changes.values() ?? []) if (chunkIdAt(x, y, level) === chunk) this.#undo(zone!, { x, y, level });
+  }
   /** Changes of one chunk, to bring a viewer of the terrain up to date. */
   changesIn(chunk: number): TileChange[] {
     const origin = chunkOrigin(chunk);
@@ -480,9 +616,14 @@ export class World {
   }
   /** A level has just been generated: applies what players changed there. */
   addLevel(zone: OwnedZone | ForeignZone, level: number, terrain: ZoneTerrain): void {
-    for (const change of zone.changes.values()) if (change.level === level) applyChange(terrain, change);
+    for (const [key, change] of zone.changes) {
+      if (change.level !== level) continue;
+      const i = indexInZone(change.x, change.y);
+      zone.generated.set(key, { ground: terrain.ground[i]!, object: terrain.objects[i]! });
+      applyChange(terrain, change);
+    }
     zone.levels.set(level, terrain);
-    this.#changeRooms();
+    this.#changeArea({ ...zoneOrigin(zone.id), level }, ZONE_TILES);
   }
 
   // ---- Encoding ------------------------------------------------------------------------------------------------
@@ -520,12 +661,21 @@ export class World {
   }
 }
 
-/** Whether the line between two places touches a tile. */
-function crosses(from: Pos, to: Pos, tile: Vec): boolean {
-  const [dx, dy] = [deltaX(from.x, to.x), to.y - from.y];
-  const [x, y] = [deltaX(from.x, tile.x + 0.5), tile.y + 0.5 - from.y];
-  if (Math.abs(x - dx / 2) > Math.abs(dx) / 2 + 0.5 || Math.abs(y - dy / 2) > Math.abs(dy) / 2 + 0.5) return false;
-  return Math.abs(dx * y - dy * x) <= (Math.abs(dx) + Math.abs(dy)) / 2 + 1e-6;
+/** `wrapX` and `deltaX` without their divisions, in the loops that run for every pair of tiles in view. */
+const wrap = (x: number): number => (x >= 0 && x < WORLD_TILES ? x : wrapX(x));
+const offset = (a: number, b: number): number => (Math.abs(b - a) < WORLD_TILES / 2 ? b - a : deltaX(a, b));
+
+/** Same level, and within so many tiles along each axis. */
+const near = (a: Pos, b: Pos, tiles: number): boolean => a.level === b.level && Math.abs(a.y - b.y) <= tiles && Math.abs(offset(a.x, b.x)) <= tiles;
+
+const within = (a: Area, at: Pos, tiles: number): boolean => a.level === at.level && at.y >= a.top - tiles && at.y <= a.bottom + tiles && Math.abs(offset((a.left + a.right) / 2, at.x)) <= (a.right - a.left) / 2 + tiles;
+
+/** Whether the line between two places touches a tile, or a square of `half` tiles around its centre. */
+function crosses(from: Vec, to: Vec, tile: Vec, half = 0.5): boolean {
+  const [dx, dy] = [offset(from.x, to.x), to.y - from.y];
+  const [x, y] = [offset(from.x, tile.x + 0.5), tile.y + 0.5 - from.y];
+  if (Math.abs(x - dx / 2) > Math.abs(dx) / 2 + half || Math.abs(y - dy / 2) > Math.abs(dy) / 2 + half) return false;
+  return Math.abs(dx * y - dy * x) <= (Math.abs(dx) + Math.abs(dy)) * half + 1e-6;
 }
 
 export function applyChange(terrain: ZoneTerrain, { x, y, ground, object }: TileChange): void {

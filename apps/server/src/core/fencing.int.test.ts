@@ -6,7 +6,7 @@ import { migrate } from './db.ts';
 import { writeSnapshot } from './interest.ts';
 import { Fenced } from './persist.ts';
 import { type Game, TestClient, startGame } from './testing.ts';
-import { PlayerEnt, World } from './world.ts';
+import { Ent, PlayerEnt, World } from './world.ts';
 
 let game: Game;
 const at: Vec = lonLatToTile({ lon: 5.57, lat: 50.63 });
@@ -124,4 +124,21 @@ test('the snapshot written by hand is the one the protocol declares', () => {
   expect(writeSnapshot(world, 4, view)).toBeUndefined();
   world.set(p, { dir: 7 });
   expect(read(writeSnapshot(world, 5, view))).toMatchObject({ enter: [], change: [{ id: 5, comps: { dir: 7 } }], leave: [] });
+});
+
+test('a crowd of things larger than the lists of the protocol arrives over several ticks', () => {
+  const world = new World();
+  const all = Array.from({ length: 9000 }, (_, i) => new Ent(i + 1, 'item', 1, { x: 1, y: 1, level: 0 }, {}));
+  for (const e of all) world.add(e);
+  const view = { known: new Set<number>(), chunks: [all[0]!.chunk], reset: false, ghosts: true };
+  const tick = (n: number) => snapshot.read(new Reader(writeSnapshot(world, n, view)!));
+  const seen = [1, 2, 3].map((n) => tick(n).enter.length);
+  expect([seen, view.known.size]).toEqual([[4096, 4096, 808], 9000]);
+  world.endTick();
+  for (const e of all) world.set(e, { stage: 1 });
+  expect([tick(4).change.length, view.known.size]).toEqual([4096, 4096]);
+  world.endTick();
+  expect(tick(5).enter[0]?.comps.stage).toBe(1);
+  for (const e of all) world.remove(e);
+  expect([6, 7].map((n) => tick(n).leave.length).reduce((a, b) => a + b)).toBe(4096 * 2);
 });

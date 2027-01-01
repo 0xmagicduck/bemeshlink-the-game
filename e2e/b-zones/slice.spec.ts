@@ -1,19 +1,18 @@
 import { expect, test } from '@playwright/test';
-import { proceduralTerrain } from '../../apps/server/src/modules/a-world/procedural.ts';
 import { clearRow } from '../../apps/server/src/core/testing.ts';
 import { content, tileSolid } from '../../packages/content/src/index.ts';
-import { type Vec, WORLD_TILES, ZONE_TILES, indexInZone, lonLatToTile, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
+import { type Vec, WORLD_TILES, ZONE_TILES, indexInZone, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
+import { BRUSSELS, groundAt } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 
 /** A clear row across the border between process 0 (even column) and process 1. */
 async function findBorder(): Promise<Vec> {
-  const at = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
-  const cell = zoneOf(zoneIdAt(at.x, at.y));
+  const cell = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
   const x = (cell.x - (cell.x % 2) + 1) * ZONE_TILES;
   const y = (cell.y + 0.5) * ZONE_TILES;
-  const [west, east] = [await proceduralTerrain(zoneIdAt(x - 1, y), 1, 0), await proceduralTerrain(zoneIdAt(x, y), 1, 0)];
+  const [west, east] = [await groundAt(x - 1, y), await groundAt(x, y)];
   const row = clearRow((tx, ty) => {
     const t = tx < x ? west : east;
     return tileSolid(t.ground[indexInZone(tx, ty)]!, t.objects[indexInZone(tx, ty)]!);

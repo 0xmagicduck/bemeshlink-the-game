@@ -11,6 +11,8 @@ x-server: &server
     VALKEY_URL: redis://valkey:6379
     BML_METRICS_TOKEN: ${BML_METRICS_TOKEN:-}
     BML_SEED: ${BML_SEED:-1}
+    BML_MAP_FILE: ${BML_MAP_FILE:-}
+  volumes: ["./data:/app/data:ro"]
   depends_on:
     postgres: { condition: service_healthy }
     valkey: { condition: service_healthy }

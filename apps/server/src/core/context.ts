@@ -107,6 +107,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     tiles: {
       get: (x, y, level) => world.tile(x, y, level),
       set: (change) => world.setTile(change),
+      restore: (x, y, level) => world.restoreTile(x, y, level),
       blocked: world.blocked,
       sight: (from, to) => world.sight(from, to),
     },
@@ -289,10 +290,20 @@ function registerCore(core: Core): void {
       const stack = { item: Number(args[1]), qty: Number(args[2]) };
       if (!inventory.api.take(p, [stack])) throw new Error('not in the bag');
       core.mailbox.send({ player: Number(args[0]) }, 'items', { stacks: [stack], reason: { key: 'test.mail', params: [] } });
+    } else if (name === 'trade') {
+      const other = world.players.get(Number(args[0]));
+      const stack = { item: Number(args[1]), qty: Number(args[2]) };
+      if (!other || other.frozen || p.frozen || !inventory.api.take(p, [stack])) throw new Error('no trade');
+      const left = inventory.api.give(other, stack);
+      if (left) inventory.api.give(p, { ...stack, qty: left });
+    } else if (name === 'die') {
+      // What lot G will do: everything he carries stays there, in one piece with his empty bag.
+      const slots = p.containers.filter((c) => c.kind === 'bag' || c.kind === 'hotbar').flatMap((c) => c.slots.flatMap((s, i) => (s ? [inventory.api.takeSlot(c, i, s.qty)!] : [])));
+      if (slots.length) core.spawn({ kind: 'corpse', def: 0, pos: p.pos, containers: [{ kind: 'corpse', slots }] }, 'core');
     } else await core.players.teleport(p, { x: Number(args[0]), y: Number(args[1]), level: Number(args[2] ?? 0) });
   });
-  /** `give <item> [<qty>]`, `mail <player> <item> <qty>`, `tp <x> <y> [<level>]` */
-  for (const name of ['give', 'mail', 'tp']) {
+  /** `give <item> [<qty>]`, `mail <player> <item> <qty>`, `trade <player> <item> <qty>` with somebody of the same process, `die`, `tp <x> <y> [<level>]` */
+  for (const name of ['give', 'mail', 'trade', 'die', 'tp']) {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {

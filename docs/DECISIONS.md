@@ -22,7 +22,6 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Un objet change de processus uniquement par courrier durable** (`mail`), écrit et effacé dans les transactions des deux côtés : ni perte ni copie. La trésorerie d'un clan utilisera le même chemin.
 - **Les créatures ne traversent pas une frontière entre processus** : elles font demi-tour. Leur passage coûterait autant que celui d'un joueur pour un gain invisible.
 - **Un véhicule monté fait partie du joueur** : il traverse la frontière avec lui.
-- **Une zone ne change pas de processus tant qu'elle est occupée**, sauf à la mort de celui-ci.
 - **Sans géolocalisation, on choisit une ville dans une liste courte** : aucune recherche d'adresse n'est envoyée à un service externe.
 - **Voix : 20 tuiles**, environ 60 mètres.
 - **La radio provisoire fait un seul saut, sans énergie** : elle prouve le trajet du message par le service mondial. Les autres méthodes du service échouent clairement jusqu'au lot D.
@@ -58,7 +57,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Plusieurs structures par tuile** : un tapis, un rideau ou un rail ne remplace plus le mur. `structureAt` rend d'abord celle qui bloque.
 - **On ne voit dans une pièce que par ses ouvertures** : elles sont calculées une fois, ce qui évite presque tous les lancers de rayon vers le contenu d'une base.
 - **Ce qui est accroché à un mur ou à une fenêtre est vu de toute la pièce**, même de biais : un rideau qu'on ferme ne disparaît pas sous la main. Dehors, on le voit aussi, comme le mur.
-- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base. Si un autre processus meurt à cet instant précis, les cavaliers reviennent à pied.
+- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base.
 - **Un service qui s'arrête ne répond plus dès sa dernière copie** : l'appel attend le processus suivant, plutôt que de réussir sans être enregistré.
 
 ## Réseau, vie privée et abus
@@ -92,6 +91,20 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Une monture suit l'avance de son cavalier, une charrette est tirée à 1,3 tuile** : pour le serveur elle est au même endroit que l'attelage, l'écart n'existe qu'à l'écran.
 - **Les dessins du lot sont provisoires** : le lot F fournit l'atlas par `ctx.sprites.provide`, aux mêmes clés.
 
+## Lot B : zones, frontières, intégrité
+- **Une zone occupée rejoint son processus quand la liste des processus est stable depuis 15 secondes**, une à la fois. Sinon, après un redémarrage tour à tour, un seul processus porterait tout le monde jusqu'au départ des joueurs. Ils voient une courte pause, leur connexion reste ouverte. La zone attend si PostgreSQL ne répond pas, ou si un joueur qui vient de couper sa connexion y est encore exposé. Cela remplace la règle « une zone occupée ne bouge pas ».
+- **Un processus qui a perdu Valkey enregistre, puis recommence**, au lieu de tout oublier. PostgreSQL refuse de toute façon l'écriture si un autre a repris la zone. Il attend ensuite une seconde, pour que les autres enregistrent aussi avant qu'on prenne leurs zones.
+- **Chaque enregistrement laisse un jeton dans sa propre transaction** (table `flushes`). Après une coupure, sa présence dit s'il est passé : réécrire à l'aveugle enverrait une seconde fois un courrier déjà reçu et effacé, donc copierait des objets. Le numéro de transaction ne suffit pas : après un arrêt brutal, PostgreSQL le donne à une autre. L'enregistrement suivant efface le jeton ; il en reste un par processus mort.
+- **Un appel à un processus que personne n'écoute échoue tout de suite** : Valkey dit combien de destinataires ont reçu le message. Avant, chaque appel à un processus tué attendait 3 à 10 secondes.
+- **On retrouve sa selle après la mort d'un processus** si la monture est encore là : à moins de 64 tuiles quand l'état date de moins d'une minute, à portée de main sinon.
+- **Ce qu'on voit d'une pièce n'est recalculé qu'autour de ce qui change.** Une porte qui bouge à chaque tick dans une base de verre coûtait 68 ms devant 100 joueurs, et 13 ms maintenant ; un mur, 19 ms. Une zone ou un morceau de carte qui se charge ailleurs n'y change rien. Le premier regard sur la base coûte environ 60 ms, une fois, si les 100 joueurs arrivent au même instant.
+- **`ctx.tiles.restore` rend une tuile au générateur** et efface sa ligne dans PostgreSQL : un arbre repoussé ne laisse pas de trace. Il faut que l'étage soit chargé.
+- **Les mesures sont des totaux** : ni identifiant, ni nom, ni lieu, même avec le jeton.
+- **La charge se mesure avec la foule au même endroit** : 100 joueurs qui se voient tous, le pire cas, plutôt que 100 joueurs dispersés dans la zone.
+- **Une graine du chaos ne rejoue pas un scénario** : elle redonne les mêmes coupures et les mêmes dés à chaque joueur, mais le réseau et l'ordonnanceur décident de ce sur quoi ils tombent. Un échec se lit donc dans le journal imprimé avec lui. La lenteur vue une fois avec la graine 33 n'est pas revenue en sept passages de l'ancien code (38 à 50 s), ni avec le nouveau (36 s) : elle reste sans explication prouvée. Les appels vers un processus tué, qui attendaient 3 à 10 secondes, sont la cause la plus plausible.
+- **Un processus qui n'a pas pu enregistrer ses dernières secondes sort avec le code 1** : un redémarrage tour à tour doit s'arrêter là.
+- **L'attente de la boucle d'événements se mesure entre deux ticks, sans le tick** : il a déjà sa mesure, et cacherait ce qui bloque en dehors de lui.
+
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
 - **B612 et Alegreya** : une police dessinée pour les cockpits pour les instruments, une police de labeur avec une vraie italique pour les noms de lieux, comme sur une carte imprimée.
@@ -103,3 +116,24 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **L'histoire est commune à tous et avance avec le réseau** (lot O, `docs/STORY.md`) : relier des villes ouvre les chapitres. Les quêtes viennent d'une voix, d'un lieu ou d'une personne, sans marqueur ni quête quotidienne.
 - **Ordre de la phase 3, mis à jour** : G, H, I, J, puis N, L et O, puis K.
 - **Logo** : deux sommets en courbes de niveau, reliés par une liaison radio, forment un B (`docs/BRAND.md`). L'icône d'origine `assets/icon.svg` est conservée, mais le jeu utilise `assets/brand/`.
+
+## Lot A : carte et monde
+- **Une zone se lit dans quatre tuiles de zoom 15, pas dans sa tuile de zoom 14** : au zoom 14, Protomaps a déjà fondu les maisons en pâtés.
+- **L'extrait du dépôt pèse 19 Mo** : 163 zones détaillées autour des villes de départ et de quelques lieux (côte, village d'Ardenne, haute montagne), le pays autour d'elles aux zooms 8 et 9 pour l'atlas, et le monde entier en grossier (zoom 5). On n'y garde que les champs lus par le générateur ; les maisons y perdent les décrochements de moins de deux mètres. Hors de ces zones, la mer et la terre restent vraies ; routes et villages sont inventés.
+- **La Belgique se découpe selon un contour simplifié, pas un rectangle** : 885 Mo au lieu de 1,26 Go.
+- **La carte se choisit avant d'ouvrir le monde** : en changer déplacerait les murs sous les bases. Le monde retient l'empreinte de sa carte et de sa graine ; si elle change, le serveur l'écrit en erreur à chaque démarrage, sans refuser de partir : un fichier perdu ne doit pas fermer le jeu.
+- **Entre une zone détaillée et une zone inventée, la couverture se fond sur 72 tuiles**, en miroir depuis le côté détaillé, coins compris, et les routes s'effilochent : pas de ligne droite au milieu d'un champ. Le côté détaillé ne change jamais.
+- **Ce qui est caché est tiré une fois par zone et enregistré** (`world_hidden`) : grottes, abris, filons, repaires, caisses. La graine est publique, le reste ne doit pas s'en déduire. Si deux processus tirent la même zone, la première ligne écrite fait foi.
+- **Une caisse est une structure, remplie à la première visite de la zone**, jamais de nouveau : sinon il suffirait de s'éloigner pour la regarnir. Le retour du butin appartient aux saisons et aux événements.
+- **Tout bâtiment a une sortie vers le reste de la zone** : après le dessin, une passe ouvre les espaces fermés. Un nouveau joueur dont le point tombe dans l'eau ou dans un mur est mené au sol sec et libre le plus proche, même à des dizaines de kilomètres s'il est en mer ; en plein océan, il commence à Bruxelles. Le droit à ce secours reste noté sur le personnage jusqu'à ce qu'il ait touché terre : quitter le jeu ne le perd pas.
+- **Un îlot isolé par l'eau dans une zone est inondé** s'il est trop petit pour y vivre, sauf s'il touche un bord : son voisin peut le relier.
+- **Le relief reste une fonction de `shared`** : la carte n'a pas d'altitude. Pentes et sommets décident des éboulis, de la neige et des pins ; dans les Alpes, c'est la couverture réelle (roche, glacier) qui parle.
+- **Un sentier disparaît sur une place pavée** : la Grand-Place reste une place.
+- **L'atlas est un objet** (`printed-atlas`), trouvé dans les caisses : sans lui, pas de carte. Il montre le pays d'avant, centré sur la cellule du joueur, sans point « vous êtes ici », sans joueur ni base.
+- **La carte générale est dessinée par le serveur** dans les couleurs du jeu, du zoom 0 au zoom 14, dans le même fil que le terrain et après lui. Elle est publique et gardée en cache : elle ne dépend d'aucun joueur.
+- **Le crédit OpenStreetMap est toujours à l'écran**, en haut à gauche, et dans l'atlas : le sol lui-même vient de ces données.
+- **Les tests du cœur gardent un monde simple et fixe** (une clairière, une maison, une rampe) : ils ne dépendent ni de la carte ni du générateur.
+- **La terre la plus proche se cherche sur la carte du monde**, pas en générant des zones : un invité en plein océan ne fait plus travailler le serveur pour tout le monde.
+- **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
+- **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
+- **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.

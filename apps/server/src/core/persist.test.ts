@@ -5,7 +5,7 @@ import { World } from './world.ts';
 
 /** PostgreSQL reduced to what a flush asks of it. */
 function fake(run: (sql: string) => Promise<void> | void): Pool {
-  const tx = { query: async (sql: string) => (await run(sql), { rows: [], rowCount: 0 }), release: () => undefined };
+  const tx = { query: async (sql: string, [tokens] = [] as unknown as [string[]]) => (await run(sql), { rows: sql.startsWith('INSERT INTO flushes') ? tokens.map((token) => ({ token, id: 1, fresh: true })) : [], rowCount: 0 }), release: () => undefined };
   return { connect: async () => tx } as unknown as Pool;
 }
 const make = (run: (sql: string) => Promise<void> | void): { p: Persistence; written: string[]; dropped: string[]; save(value: string): void } => {

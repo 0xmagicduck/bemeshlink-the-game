@@ -14,6 +14,8 @@
   "scripts": {
     "infra:up": "node --env-file-if-exists=.env tools/infra.ts up -d --wait",
     "infra:down": "node --env-file-if-exists=.env tools/infra.ts down",
+    "map:extract": "node tools/a-world/extract.ts",
+    "map:belgium": "node tools/a-world/download.ts",
     "dev": "node --env-file-if-exists=.env tools/dev.ts",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit",

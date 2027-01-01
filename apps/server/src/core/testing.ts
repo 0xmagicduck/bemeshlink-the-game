@@ -4,12 +4,18 @@ import { freshDatabase, valkeyUrl } from '../../../../tools/ports.ts';
 import { readConfig } from './config.ts';
 import { loadModules } from './context.ts';
 import { Core } from './core.ts';
+import { proceduralTerrain } from '../modules/a-world/procedural.ts';
 
 /** Tools for integration tests and bots: several processes of the game inside one, and a client without a screen. */
 export type Game = { cores: Core[]; ports: number[]; start(index: number): Promise<Core>; stop(): Promise<void> };
 
-/** A game on an empty database. Even zone columns belong to process 0, odd ones to process 1. */
-export async function startGame(name: string, processes = 2, env: Record<string, string> = {}): Promise<Game> {
+/** Every zone alike: a clearing with a house and a ramp in the middle, a gallery under it. Tests of the core do not depend on the map. */
+const plainWorld = async (core: Core): Promise<void> => {
+  await loadModules(core);
+  core.terrainSource = (zone, level) => proceduralTerrain(zone, core.config.seed, level);
+};
+/** A game on an empty database. Even zone columns belong to process 0, odd ones to process 1. `loadModules` as `setup` gives the real world. */
+export async function startGame(name: string, processes = 2, env: Record<string, string> = {}, setup: (core: Core) => Promise<void> = plainWorld): Promise<Game> {
   const database = await freshDatabase(`test_${name}`);
   const prefix = `test:${name}:${crypto.randomUUID().slice(0, 8)}`;
   const game: Game = {
@@ -17,7 +23,7 @@ export async function startGame(name: string, processes = 2, env: Record<string,
     ports: [],
     async start(index) {
       const core = new Core(readConfig({ DATABASE_URL: database, VALKEY_URL: valkeyUrl, BML_PREFIX: prefix, BML_TEST_MODE: '1', BML_ZONE_ASSIGNMENT: 'parity', BML_PROCESS_INDEX: String(index), BML_FLUSH_MS: '500', BML_LEASE_MS: '3000', BML_LINGER_MS: '500', ...env }));
-      game.ports[index] = await core.start(loadModules);
+      game.ports[index] = await core.start(setup);
       game.cores[index] = core;
       return core;
     },

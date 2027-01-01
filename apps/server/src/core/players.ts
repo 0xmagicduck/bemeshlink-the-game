@@ -21,6 +21,8 @@ const ADOPT_RETRY_MS = 300;
 const ADOPT_MEMORY_MS = 60_000;
 /** Entities are shown one chunk around: wider than any screen, and the limit of what a client may know. */
 export const SIGHT_CHUNKS = 1;
+/** Between a carrier and a rider who comes back after it. */
+const CATCH_UP_TILES = 64;
 const START_BAG = 24;
 const HOTBAR = 8;
 
@@ -108,8 +110,8 @@ export class Players {
       if (!world.zones.has(zone)) throw new Error('not simulated here');
       if (this.#attachById(id, gateway)) return;
     }
-    const { rows } = await db.query<{ name: string; account_id: number; x: number; y: number; level: number; epoch: number; comps: PartialComponents; data: Record<string, object> }>(
-      'UPDATE players SET epoch = epoch + 1, owner = $2 WHERE id = $1 RETURNING name, account_id, x, y, level, epoch, comps, data',
+    const { rows } = await db.query<{ name: string; account_id: number; x: number; y: number; level: number; epoch: number; comps: PartialComponents; data: Record<string, object>; recent: boolean }>(
+      "UPDATE players SET epoch = epoch + 1, owner = $2 WHERE id = $1 RETURNING name, account_id, x, y, level, epoch, comps, data, updated_at > now() - interval '1 minute' AS recent",
       [id, config.id],
     );
     const row = rows[0];
@@ -126,6 +128,8 @@ export class Players {
     const saved = { x: row.x, y: row.y, level: row.level };
     // Nobody is born inside the closed house of somebody else.
     const p = new PlayerEnt(id, 'player', 0, this.#freeSpot(saved, firstTime ? (at) => !world.roomOf(at) : undefined), row.comps);
+    // The driver may be back before his passenger. After a long absence, the horse must still be at hand.
+    if (p.comps.ride) p.saddle = { ...p.comps.ride, reach: row.recent ? CATCH_UP_TILES : REACH };
     delete p.comps.ride;
     p.name = row.name;
     p.account = row.account_id;
@@ -142,6 +146,7 @@ export class Players {
       inventory.resize(p, 'gear', GEAR_SLOTS.length);
     }
     p.lingerUntil = clock.now();
+    this.#core.riding.remount(p);
     this.#core.emit('player.entered', { player: id, firstTime });
     this.#attach(p, gateway);
     void mailbox.poll();
@@ -204,7 +209,7 @@ export class Players {
     p.frozen = true;
     this.#core.emit('player.left', { player: p.id });
     const saved = this.#core.persistence.commit([{ entity: p, owner: null }], () => this.#core.world.forget(p));
-    this.#track([p], saved);
+    this.track([p], saved);
     try {
       await saved;
     } finally {
@@ -212,11 +217,18 @@ export class Players {
     }
   }
   /** Whoever asks for these players meanwhile waits for the end, good or bad. */
-  #track(group: Ent[], work: Promise<unknown>): void {
+  track(group: Ent[], work: Promise<unknown>): void {
     const settled = work.catch(() => undefined).finally(() => {
       for (const e of group) if (this.#moving.get(e.id) === settled) this.#moving.delete(e.id);
     });
     for (const e of group) this.#moving.set(e.id, settled);
+  }
+  /** Saved and forgotten here: they enter again wherever their zone is now. */
+  sendBack(list: PlayerEnt[]): void {
+    for (const p of list) {
+      this.#announceGone(p.id);
+      if (p.gateway) this.#core.bus.send(p.gateway, 'session.reenter', p.id);
+    }
   }
   async #evictLocal(id: number): Promise<void> {
     await this.#moving.get(id);
@@ -284,7 +296,7 @@ export class Players {
     for (const m of group) if (m instanceof PlayerEnt) this.#core.emit('player.departed', { player: m.id });
     for (const m of group) world.place(m, to);
     const handoff = this.#handoff(group, target);
-    this.#track(group, handoff);
+    this.track(group, handoff);
     this.#core.detached('handoff', handoff);
     return true;
   }
@@ -296,11 +308,17 @@ export class Players {
     }
     // Taken with the copy that goes to PostgreSQL: the target receives exactly what is saved, in one transaction.
     let states: Travel[] = [];
-    const tx = await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
+    const saved = persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
       states = group.map((e) => ({
         id: e.id, kind: e.kind, def: e.def, comps: structuredClone(e.comps), data: structuredClone(e.data), containers: structuredClone(e.containers), speeds: [...e.speeds], waiting: [],
         ...(e instanceof PlayerEnt && { player: { name: e.name, account: e.account, epoch: e.epoch + 1, gateway: e.gateway, moves: [], moveBudget: e.moveBudget, seq: e.seq, detachedAt: e.detachedAt, lingerUntil: e.lingerUntil } }),
       }));
+    });
+    const tx = await saved.catch((e: unknown) => {
+      // Somebody has taken over, and the memory was dropped: nobody else knows of those on their way.
+      for (const m of group) this.#waiting.delete(m.id);
+      this.sendBack(group.filter((m) => m instanceof PlayerEnt));
+      throw e;
     });
     const gateways: [number, string][] = [];
     group.forEach((e, i) => {
@@ -338,6 +356,8 @@ export class Players {
         world.dropGhost(id, target);
         if (player) this.#announceGone(id);
       }
+      // Its zone has gone to somebody who may have read it before this was written.
+      if (states.some((s) => !s.player)) bus.broadcast('zone.orphans', null);
       for (const [id, gateway] of gateways) bus.send(gateway, 'session.reenter', id);
       return;
     }
@@ -538,12 +558,11 @@ export class Players {
     this.#core.send(p.id, 'weather', w);
   }
 
-  /** The gateways must load their players again from PostgreSQL. */
+  /** The gateways must load them again from PostgreSQL. Those on their way out are the business of their `#handoff`. */
   dropAll(): { player: number; gateway: string }[] {
-    const out = [...this.#core.world.players.values()].flatMap((p) => (p.gateway ? [{ player: p.id, gateway: p.gateway }] : []));
-    for (const p of this.#core.world.players.values()) this.#announceGone(p.id);
-    this.#waiting.clear();
-    return out;
+    const staying = [...this.#core.world.players.values()].filter((p) => !p.frozen);
+    for (const p of staying) this.#announceGone(p.id);
+    return staying.flatMap((p) => (p.gateway ? [{ player: p.id, gateway: p.gateway }] : []));
   }
   /** Processes that died: their gateways hold no socket any more, their players are in PostgreSQL. */
   forgetDead(peers: readonly string[]): void {

@@ -1,0 +1,59 @@
+.osm {
+  color: var(--text);
+  font-size: 13px;
+  text-shadow: var(--relief);
+  pointer-events: auto;
+}
+.atlas {
+  position: relative;
+  height: min(52vh, 460px);
+  overflow: hidden;
+  background: var(--deep);
+  cursor: grab;
+  touch-action: none;
+}
+.atlas:active {
+  cursor: grabbing;
+}
+.atlas img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  user-select: none;
+}
+.atlas-name {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: var(--text);
+  font: 15px var(--names);
+  white-space: nowrap;
+  text-shadow: var(--relief);
+  pointer-events: none;
+  user-select: none;
+}
+.atlas-city {
+  font-size: 19px;
+}
+.atlas-country {
+  font-size: 21px;
+  letter-spacing: 0.12em;
+}
+.atlas-water {
+  color: var(--muted);
+  font-size: 17px;
+  font-style: italic;
+}
+.atlas-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.atlas-tools .btn {
+  min-width: 48px;
+}
+.atlas-note {
+  margin-top: 12px;
+  color: var(--muted);
+}
