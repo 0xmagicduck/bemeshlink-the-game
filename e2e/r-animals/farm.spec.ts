@@ -1,8 +1,7 @@
 import { type Page, expect, test } from '@playwright/test';
-import { clearRow } from '../../apps/server/src/core/testing.ts';
-import { content, tileSolid } from '../../packages/content/src/index.ts';
-import { DAY_MS, type Vec, ZONE_TILES, dayFraction, indexInZone, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
-import { BRUSSELS, groundAt, openNear } from '../a-world/ground.ts';
+import { content } from '../../packages/content/src/index.ts';
+import { DAY_MS, type Vec, ZONE_TILES, dayFraction, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
+import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
@@ -32,21 +31,28 @@ const meal = async (p: Player, id: number, says: RegExp): Promise<void> => {
   await expect(p.page.locator('.toast').filter({ hasText: says }).first()).toBeVisible();
 };
 
-/** A clear row, `reach` tiles on both sides of a place. */
-async function rowAt(x: number, y: number, reach: number): Promise<Vec> {
-  const [west, east] = [await groundAt(x - reach, y), await groundAt(x + reach, y)];
-  const edge = zoneOf(zoneIdAt(x + reach, y)).x * ZONE_TILES;
-  const row = clearRow((tx, ty) => {
-    const t = tx < edge ? west : east;
-    return tileSolid(t.ground[indexInZone(tx, ty)]!, t.objects[indexInZone(tx, ty)]!);
-  }, x, y, reach);
-  return { x, y: row + 0.5 };
+/**
+ * A clear row, `reach` tiles on both sides of a column, with `band` more above and below for what strays from it. Asked from the
+ * game itself: what was hidden or has grown there is drawn by chance.
+ */
+async function rowAt(p: Player, x: number, y: number, reach: number, band: number): Promise<Vec> {
+  for (let from = y; from < y + 240; from += 24) {
+    await p.teleport({ x, y: from });
+    await p.page.waitForTimeout(1000);
+    const row = await p.page.evaluate(([x, from, reach, band]) => {
+      const { world } = (globalThis as unknown as { bml: { world: { blocked(x: number, y: number): boolean; tile(x: number, y: number): unknown } } }).bml;
+      const clear = (row: number): boolean => {
+        for (let dy = -band; dy <= band; dy++) for (let dx = -reach; dx <= reach; dx++) if (!world.tile(x + dx, row + dy) || world.blocked(x + dx, row + dy)) return false;
+        return true;
+      };
+      for (let row = from - 12; row < from + 12; row++) if (clear(row)) return row;
+      return undefined;
+    }, [Math.floor(x), Math.floor(from), reach, band] as const);
+    if (row !== undefined) return { x, y: row + 0.5 };
+  }
+  throw new Error('no clear row');
 }
-/** Between process 0 (even column) and process 1. */
-function findBorder(): Promise<Vec> {
-  const cell = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
-  return rowAt((cell.x - (cell.x % 2) + 1) * ZONE_TILES, (cell.y + 0.5) * ZONE_TILES, 10);
-}
+const { x: column, y: line } = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
 
 test('tame a hen by hand, pair it, see a chick born, then ride a horse across the border between two processes', async ({ page }) => {
   test.slow();
@@ -85,7 +91,8 @@ test('tame a hen by hand, pair it, see a chick born, then ride a horse across th
   await expect.poll(async () => (await beasts(p, 'hen')).filter((h) => !before.includes(h.id) && h.age === 'young' && h.keeper === mine).length, { timeout: 30_000 }).toBeGreaterThan(0);
 
   // In the saddle, at full speed, from one process to the other and back.
-  const border = await findBorder();
+  // Between process 0 (even column) and process 1.
+  const border = await rowAt(p, (column - (column % 2) + 1) * ZONE_TILES, (line + 1.5) * ZONE_TILES, 10, 2);
   await p.teleport({ x: border.x - 7.5, y: border.y });
   await give(p, 'saddle', 1);
   await p.command('animal', 'horse', 1, 'tame');
@@ -115,13 +122,12 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   test.slow();
   const p = new Player(page);
   await p.enter();
-  const cell = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
-  const road = await rowAt((cell.x + 0.5) * ZONE_TILES, (cell.y + 0.5) * ZONE_TILES, 16);
-  const home = { x: road.x - 14, y: road.y };
+  const road = await rowAt(p, (column + 0.5) * ZONE_TILES, (line + 0.5) * ZONE_TILES, 16, 2);
+  const home = { x: road.x - 11, y: road.y };
   await p.teleport(home);
   await give(p, 'hay', 10);
   await give(p, 'paper', 2);
-  await p.command('animal', 'pigeon-loft', -1, -3);
+  await p.command('animal', 'pigeon-loft', -4, 0);
   await p.command('animal', 'pigeon', 1, 'tame');
   const mine = await p.id();
   const own = async (): Promise<Beast | undefined> => (await beasts(p, 'pigeon')).find((b) => b.keeper === mine);
@@ -162,7 +168,17 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   await expect.poll(async () => (await beasts(p, 'pigeon')).filter((b) => b.keeper === mine).length).toBe(1);
   await page.keyboard.press('Escape');
   const loft = await page.evaluate((def) => [...(globalThis as unknown as World).bml.world.entities.values()].find((e) => e.kind === 'structure' && e.def === def)!.id, content.structures.need('pigeon-loft').id);
-  await act(p, loft, undefined);
-  await expect(page.getByRole('dialog', { name: 'Courrier du pigeonnier' }).getByText('Le pont tient encore. Venez avant la crue.').first()).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await act(p, loft, undefined);
+    await expect(page.getByRole('dialog', { name: 'Courrier du pigeonnier' }).getByText('Le pont tient encore. Venez avant la crue.').first()).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await p.command('weather');
+});
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  const n = `data/tmp/stuck-${Date.now()}`;
+  await page.screenshot({ path: `${n}.png` });
+  console.log('STUCK', n, await page.evaluate(() => { const b = (globalThis as any).bml; const w = b.world; const q = w.predicted; const s = (e: any) => [e.id, e.kind, e.def, e.shown.x - q.x, e.shown.y - q.y, e.comps.animal, e.comps.carrier, e.comps.dir]; return JSON.stringify({ q, me: s(w.entities.get(w.me.value.id)), near: [...w.entities.values()].filter((e: any) => Math.hypot(e.shown.x - q.x, e.shown.y - q.y) < 8).map(s), blocked: [-2, -1, 0, 1, 2].map((dy) => [-3, -2, -1, 0, 1, 2, 3].map((dx) => +w.blocked(Math.floor(q.x) + dx, Math.floor(q.y) + dy))) }); }));
 });

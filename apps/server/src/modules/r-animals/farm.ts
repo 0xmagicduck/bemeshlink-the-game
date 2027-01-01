@@ -99,9 +99,9 @@ export function createFarm(ctx: ServerContext) {
   /** Its name, or its species. */
   const nameOf = (e: Entity): TextParams[string] => e.comps.animal?.name ?? { t: 'animal', v: e.def };
   /** At hand of this player, and simulated here; he is told otherwise. */
-  const atHand = (p: Player, id: number): Entity | undefined => {
+  const atHand = (p: Player, id: number, reach = REACH): Entity | undefined => {
     const e = ctx.entities.get(id);
-    const why = !e ? 'error.gone' : !reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e) ? 'error.tooFar' : e.ghost || e.frozen ? 'error.acrossBorder' : undefined;
+    const why = !e ? 'error.gone' : !reaches(p.pos, e.pos, reach) || !ctx.canPerceive(p, e) ? 'error.tooFar' : e.ghost || e.frozen ? 'error.acrossBorder' : undefined;
     if (why) tell(p.id, why, undefined, 'warning');
     return why ? undefined : e;
   };

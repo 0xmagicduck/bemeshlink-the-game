@@ -53,8 +53,9 @@ export const module: ServerModule = {
         return e ? [String(e.id)] : [];
       }
       const def = content.animals.need(key);
+      const spread = Number(one) > 1 ? 3 : 0;
       return Array.from({ length: Number(one) }, () => {
-        const at: Pos = { x: wrapX(p.pos.x + ctx.rng.next() * 3 - 1.5), y: p.pos.y + ctx.rng.next() * 3 - 1.5, level: p.pos.level };
+        const at: Pos = { x: wrapX(p.pos.x + (ctx.rng.next() - 0.5) * 3), y: p.pos.y + (ctx.rng.next() - 0.5) * spread, level: p.pos.level };
         const spot = ctx.tiles.blocked(Math.floor(at.x), Math.floor(at.y), at.level) ? p.pos : at;
         const s = { ...farm.fresh(spot, wildTraits(def.coats, ctx.rng), ctx.clock.now() - (other === 'young' ? 0 : def.grownDays * 1.2) * DAY_MS), trust: other === 'wild' ? 0 : Number(trust), fedAt: 0 };
         const e = farm.spawn(def, spot, s);

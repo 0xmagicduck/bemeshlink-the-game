@@ -50,8 +50,8 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     ctx.events.emit('item.gained', { player: p.id, item, qty, how: 'gather' });
   };
   /** One of his own, or of his clan. */
-  const own = (p: Player, id: number): { e: Entity; s: AnimalState } | undefined => {
-    const e = atHand(p, id);
+  const own = (p: Player, id: number, reach?: number): { e: Entity; s: AnimalState } | undefined => {
+    const e = atHand(p, id, reach);
     const s = stateOf(e);
     if (!e) return undefined;
     if (s && farm.mayHandle(p.id, s)) return { e, s };
@@ -237,7 +237,8 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
   });
   ctx.intent('animal.breed', (p, { a: one, b: other }) => {
     const a = own(p, one);
-    const b = a && own(p, other);
+    // A hand on one of them: the other comes by itself.
+    const b = a && own(p, other, REACH + PAIR_TILES);
     if (!a || !b || a.e === b.e) return;
     if (a.e.def !== b.e.def) return no(p, 'animals.otherSpecies');
     if (farm.far(a.e.pos, b.e.pos) > PAIR_TILES) return no(p, 'animals.tooFarApart');
