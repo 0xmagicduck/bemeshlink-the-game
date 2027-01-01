@@ -24,7 +24,7 @@ type Posts = { camps?: Record<string, number> };
 export const module: ServerModule = {
   setup(ctx) {
     let hands: Attacks;
-    /** Test mode is for the other lots too: nothing wild comes near their players until it is asked for. */
+    /** Test mode is for the other lots too: no creature, and no counter in the middle of their square, until it is asked for. */
     let wild = !ctx.config.testMode || ctx.config.env.BML_WILD === '1';
     const beasts = creatures(ctx, () => hands);
     const fight = fighting(ctx, beasts.creature);
@@ -71,9 +71,10 @@ export const module: ServerModule = {
       ctx.touch(post.zone);
     });
     const inhabit = (zone: Zone, level: number): void => {
+      if (!wild) return;
       const here = zone.pois.filter((p) => p.level === level);
       shops.settle(zone, here);
-      if (wild) man(zone, here);
+      man(zone, here);
     };
     ctx.zones.onLoad((zone) => inhabit(zone, 0));
     ctx.zones.onLevel((zone, level) => void (level !== 0 && inhabit(zone, level)));
@@ -106,7 +107,7 @@ export const module: ServerModule = {
     // ---- Test mode ---------------------------------------------------------------------------------------------------
     /**
      * `combat.test spawn <mob or boss> [count] [dx] [dy]`, `merchant <key> [dx] [dy]`, `hp <n>`, `free` (no protection), `revive`,
-     * `hurt <kind> <amount>`, `clear` (no creature around), `crowd <count> <radius>`, `say` (as if he transmitted), `wild` (lets the creatures come)
+     * `hurt <kind> <amount>`, `clear` (no creature around), `crowd <count> <radius>`, `say` (as if he transmitted), `wild` (lets the creatures and the merchants come)
      */
     ctx.command('combat.test', { test: true }, (session, [what = '', ...args]) => void (session.player !== undefined && ctx.effect(session.player, 'h-combat.test', { what, args })));
     ctx.onEffect('h-combat.test', (e, { what, args }) => {
@@ -137,9 +138,9 @@ export const module: ServerModule = {
         }
         fight.tell(p);
       } else if (what === 'hurt') ctx.effect(p.id, 'damage', { kind: a as 'fall', amount: Number(b) });
-      else if (what === 'wild') {
+      else if (what === 'wild' && !wild) {
         wild = true;
-        for (const zone of ctx.zones.list()) man(zone, zone.pois.filter((x) => x.level === 0));
+        for (const zone of ctx.zones.list()) inhabit(zone, 0);
       } else if (what === 'say') beasts.air.push({ at: p.pos, until: ctx.clock.now() + SIGNAL_MS, player: p.id });
       else if (what === 'clear') for (const m of ctx.entities.near(p.pos, 80, 'mob')) if (beasts.brains.delete(m.id)) ctx.entities.remove(m);
     });

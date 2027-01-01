@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { FLAG, type Pos, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, distance, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { FLAG, type Poi, type Pos, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, distance, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
 import { dirOf } from '@bml/shared/rules/h-combat/index';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { createContext } from '../../core/context.ts';
@@ -663,4 +663,25 @@ test('the one who dies is told by what, and strikes no more', async () => {
   await wait(300);
   // The blow that killed him may still be on its way.
   expect(all(c, 'combat.hit').filter((h) => h.target !== c.id)).toEqual([]);
+});
+
+test('a city has its counters and the country its beasts, none born in sight; in test mode only once asked', async () => {
+  const brussels = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
+  const c = await TestClient.guest(game.ports[0]!, brussels);
+  clients.push(c);
+  const here = () => game.cores.find((k) => k.world.players.has(c.id))!;
+  const counters = () => [...here().world.entities.values()].filter((e) => e.kind === 'npc' && !e.ghost && e.pos.level === 0);
+  const beasts = () => here().world.near(here().world.players.get(c.id)!.pos, 60, 'mob');
+  await wait(1500);
+  expect([counters().length, beasts().length]).toEqual([0, 0]);
+  // The plain world of these tests has no town.
+  (here().world.zones.get(zoneIdAt(brussels.x, brussels.y))!.pois as Poi[]).push({ kind: 'city', ...brussels, level: 0, radius: 100 });
+  await c.command('combat.test', 'wild');
+  const first = await c.until('a beast', () => beasts()[0], 30_000);
+  expect(distance(first.pos, here().world.players.get(c.id)!.pos)).toBeGreaterThan(20);
+  const trades = counters().map((e) => e.def);
+  expect(trades.length).toBeGreaterThan(1);
+  // Asked twice, nobody stands there twice.
+  await c.command('combat.test', 'wild');
+  expect(counters()).toHaveLength(trades.length);
 });
