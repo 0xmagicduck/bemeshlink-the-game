@@ -35,6 +35,7 @@ export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: {
     const next = Math.min(Math.max(Math.round(to / step) * step, range[0]), range[1]);
     if (next === (held.peek() ?? freq)) return;
     held.value = next;
+    ctx.sound.cue('radio.tune');
     clearTimeout(send.current);
     send.current = setTimeout(() => {
       send.current = undefined;
