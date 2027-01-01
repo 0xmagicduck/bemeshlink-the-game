@@ -38,7 +38,7 @@ export type Renderer = { create(entity: ClientEntity): Container; update?(view: 
 type Roof = { view: Sprite; lifted: boolean };
 type Drawn = { key: string; ground: Mesh; target: RenderTexture; objects: Sprite[]; /** By tile: a roof, and the shadow of its edge */ roofs: Map<string, Roof[]>; lights: (Vec & { tiles: number })[]; windows: Vec[] };
 /** What the main button acts on, or what the mouse is over. */
-export type Mark = { at: Vec; tiles: number };
+export type Mark = { at: Vec; tiles: number; /** The same unless told */ high?: number };
 
 /** Everything is placed relative to an origin near the camera: world coordinates do not fit in the float32 of a GPU. */
 export class Scene {
@@ -635,11 +635,12 @@ export class Scene {
     for (const [mark, color] of [[this.hovered, 0xe0eee6], [this.mark, 0xf2b65c]] as const) {
       if (!mark) continue;
       const { x, y } = this.toScreen(mark.at);
-      const r = Math.round((mark.tiles * this.view.scale) / 2 + zoom * (mark === this.mark && this.#pressed ? -3 : 2));
+      const half = (tiles: number): number => Math.round((tiles * this.view.scale) / 2 + zoom * (mark === this.mark && this.#pressed ? -3 : 2));
+      const [rx, ry] = [half(mark.tiles), half(mark.high ?? mark.tiles)];
       const [long, thick] = [Math.round(6 * zoom), Math.round(2 * zoom)];
       for (const sx of [-1, 1]) {
         for (const sy of [-1, 1]) {
-          const [cx, cy] = [Math.round(x + sx * r), Math.round(y + sy * r)];
+          const [cx, cy] = [Math.round(x + sx * rx), Math.round(y + sy * ry)];
           this.#marks.rect(sx < 0 ? cx : cx - long, sy < 0 ? cy : cy - thick, long, thick).rect(sx < 0 ? cx : cx - thick, sy < 0 ? cy : cy - long, thick, long);
         }
       }
