@@ -37,6 +37,8 @@ export const levelAt = (xp: number): number => Math.min(Math.floor(Math.sqrt(Mat
 /** Level asked by the recipes of each tier, and experience each of them gives: about ten pieces of work lead to the next tier. */
 export const RECIPE_LEVEL = [0, 3, 6, 10, 14] as const;
 export const RECIPE_XP = [10, 25, 60, 140, 300] as const;
+/** Seconds of work, times this by tier: the tables give those of a first try by hand, and fine work is slow. It sets the hours to each radio. */
+export const RECIPE_PACE = [1, 1.6, 1.6, 1.8, 2] as const;
 export const GATHER_XP = 2;
 
 // Value
