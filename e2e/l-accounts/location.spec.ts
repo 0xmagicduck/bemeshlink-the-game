@@ -32,6 +32,7 @@ test('a shared location never leaves the browser: only a random point of its cel
   expect([pos.x % 1, pos.y % 1]).toEqual([0, 0]);
   expect(blurPosition({ lon: HOME.longitude, lat: HOME.latitude }, () => 0)).not.toEqual(pos);
   expect(requests.filter((r) => /50[.,]8467|4[.,]3523/.test(r))).toEqual([]);
+  await context.close();
 });
 
 test('a refusal leads to a manual choice', async ({ browser }) => {
@@ -43,6 +44,7 @@ test('a refusal leads to a manual choice', async ({ browser }) => {
   await expect(page.getByRole('alert')).toContainText('Choisissez une ville');
   await page.getByRole('button', { name: 'Apparaître ici' }).tap();
   await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+  await context.close();
 });
 
 test('a suspended guest who presses Play keeps the key of his character', async ({ page }) => {
