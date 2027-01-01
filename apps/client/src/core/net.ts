@@ -48,13 +48,15 @@ export class Net {
     addEventListener('offline', () => this.#lost());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      // Timers slept with the page: what matters is the answer to come, and it is asked for now.
-      this.#heard = performance.now() - SILENCE_MS / 2;
-      this.#asked = 0;
+      this.#woke();
       this.retry();
     });
+    let looked = performance.now();
     setInterval(() => {
       const now = performance.now();
+      // The page itself was held, by a drawing or a slow phone: what the server said meanwhile waits behind this very timer.
+      if (now - looked > SILENCE_MS / 2) this.#woke();
+      looked = now;
       const state = this.connection.peek();
       if (document.visibilityState !== 'visible' || (state !== 'online' && state !== 'connecting')) return;
       if (now - this.#heard > SILENCE_MS) return this.#lost();
@@ -63,6 +65,11 @@ export class Net {
         this.send('ping', { t: Math.floor(now) });
       }
     }, 1000);
+  }
+  /** Timers slept with the page: what matters is the answer to come, and it is asked for now. */
+  #woke(): void {
+    this.#heard = performance.now() - SILENCE_MS / 2;
+    this.#asked = 0;
   }
   /** At once, without waiting for the next attempt. */
   retry(): void {

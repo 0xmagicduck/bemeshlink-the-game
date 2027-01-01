@@ -166,8 +166,8 @@ test('the kit is used with the keyboard alone, and with the mouse', async ({ pag
 test('with the keyboard alone: a panel gives the focus back, even without motion, and every action is within reach', async ({ page }) => {
   const p = new Player(page);
   await p.enter();
-  // No door nearby: it would be offered before what lies on the ground.
-  await p.teleport(await openNear(BRUSSELS));
+  // No door nearby: it would be offered before what lies on the ground. Nor what the other tests left on the ground of the centre.
+  await p.teleport(await openNear({ x: BRUSSELS.x + 60, y: BRUSSELS.y }));
   const bag = page.getByRole('button', { name: 'Sac' });
   for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await page.emulateMedia({ reducedMotion });
