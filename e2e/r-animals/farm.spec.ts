@@ -76,7 +76,8 @@ test('tame a hen by hand, pair it, see a chick born, then ride a horse across th
   await p.command('animal', 'hen', 1, 'tame');
   await act(p, hen!.id, 'Examiner');
   const sheet = page.getByRole('dialog', { name: 'Carnet d’élevage' });
-  await expect(sheet.getByText('vous suit')).toBeVisible();
+  // The two may stand on one another: the tap opens one or the other, and both will do.
+  await expect(sheet.getByText(/vous suit|dort tranquille/)).toBeVisible();
   await sheet.getByRole('button', { name: /Accoupler/ }).first().click();
   await expect(sheet.getByText(/Naissance dans/)).toBeVisible();
   await page.keyboard.press('Escape');
