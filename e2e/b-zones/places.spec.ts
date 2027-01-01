@@ -24,11 +24,11 @@ test('a door opens on a house, and a ramp leads under the ground', async ({ brow
   const mouth = await find(p, 'cave', -1, BRUSSELS);
   await p.teleport({ x: mouth.x + 1.5, y: mouth.y + 0.5 });
   await main('Descendre').tap();
-  await expect.poll(async () => (await p.position()).level).toBe(-1);
+  await p.reaches(-1);
   await p.page.waitForTimeout(1500);
   await shot('gallery');
   await main('Monter').tap();
-  await expect.poll(async () => (await p.position()).level).toBe(0);
+  await p.reaches(0);
   // Still on the air otherwise: the next spec would be heard by this player.
   await context.close();
 });

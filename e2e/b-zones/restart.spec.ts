@@ -43,16 +43,20 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
   await Promise.all(players.map((p, n) => p.teleport({ x: at.x + n * 2, y: at.y })));
   const ids = [await players[0].id(), await players[1].id()] as const;
   const bags = await Promise.all(players.map((p) => p.inventory()));
+  let out = false;
   const together = async (): Promise<void> => {
+    out = !out;
     for (const [n, p] of players.entries()) {
       await expect.poll(() => p.sees(ids[1 - n]!), { timeout: 20_000 }).toBe(true);
       // The server answers: a step is confirmed, not only predicted.
-      const { x } = await p.position();
-      await p.walkTo(x + (n ? 1.5 : -1.5));
+      // There and back: always further the same way, he leaves the open ground and stands against a tree.
+      await p.walkTo(at.x + n * 2 + (out ? 1.5 : 0) * (n ? 1 : -1));
       await expect.poll(async () => Math.abs(((await players[1 - n]!.where(ids[n]!))?.x ?? Infinity) - (await p.position()).x), { timeout: 10_000 }).toBeLessThan(0.3);
     }
   };
   await together();
+  // From here on. Drawing the world for the first time may hold a page for as long as its silence is allowed to last.
+  const before = [...sockets];
 
   for (const n of [0, 1]) {
     const gone = new Promise((done) => servers[n]!.once('exit', done));
@@ -61,9 +65,9 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
     await players[1 - n]!.page.screenshot({ path: info.outputPath(`process-${n}-away-other.png`) });
     await players[n]!.page.screenshot({ path: info.outputPath(`process-${n}-away.png`) });
     servers[n] = await start(n);
-    await expect.poll(() => sockets[n], { timeout: 20_000 }).toBeGreaterThan(1);
+    await expect.poll(() => sockets[n], { timeout: 20_000 }).toBeGreaterThan(before[n]!);
     // Only those connected to the process that stops have to come back.
-    if (n === 0) expect(sockets[1]).toBe(1);
+    if (n === 0) expect(sockets[1]).toBe(before[1]);
     await together();
   }
   await players[0].page.screenshot({ path: info.outputPath('after.png') });
