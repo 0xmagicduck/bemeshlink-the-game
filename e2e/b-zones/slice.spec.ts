@@ -25,7 +25,8 @@ test('two browsers meet, cross the border between two processes, talk, use the r
   const border = await findBorder();
   const [a, b] = await Promise.all(
     [0, 1].map(async () => {
-      const context = await browser.newContext();
+      // Two worlds drawn by the processor: small ones, or a CI runner does nothing else.
+      const context = await browser.newContext({ viewport: { width: 480, height: 480 } });
       return new Player(await context.newPage());
     }),
   ) as [Player, Player];

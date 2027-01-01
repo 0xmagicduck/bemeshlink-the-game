@@ -31,10 +31,15 @@ export function Dial({ ctx, freq, range, peaks, onTune, onOpen }: { ctx: ClientC
     if (next === (held.peek() ?? freq)) return;
     held.value = next;
     clearTimeout(send.current);
-    send.current = setTimeout(() => onTune(next), 250);
+    send.current = setTimeout(() => {
+      send.current = undefined;
+      onTune(next);
+    }, 250);
   };
-  // The answer of the server, whatever it is, replaces what the thumb asked.
-  useEffect(() => void (held.value = undefined), [freq]);
+  // The answer of the server replaces what the thumb asked, unless the thumb has turned further since.
+  useEffect(() => {
+    if (send.current === undefined) held.value = undefined;
+  }, [freq]);
   useEffect(() => {
     const draw = (): void => paint(canvas.current!, held.peek() ?? freq, alive(peaks.peek()), lang);
     draw();
@@ -68,7 +73,8 @@ export function Dial({ ctx, freq, range, peaks, onTune, onOpen }: { ctx: ClientC
           const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
           if (!by) return;
           e.preventDefault();
-          tune(shown + by * STEP);
+          // Keys may come faster than renders.
+          tune((held.peek() ?? freq) + by * STEP);
         }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);

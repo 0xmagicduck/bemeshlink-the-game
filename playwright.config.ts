@@ -13,8 +13,15 @@ export default defineConfig({
   outputDir: 'test-results',
   timeout: 90_000,
   workers: 1,
+  reporter: 'list',
   forbidOnly: !!process.env.CI,
-  use: { baseURL, trace: 'retain-on-failure', locale: 'fr-BE', viewport: { width: 1280, height: 800 } },
+  use: {
+    baseURL,
+    // Filming every frame costs more than the game itself where the graphics card is software.
+    trace: { mode: 'retain-on-failure', screenshots: false },
+    locale: 'fr-BE',
+    viewport: { width: 800, height: 600 },
+  },
   ...(!external && {
     webServer: { command: 'node node_modules/vite/bin/vite.js build apps/client --logLevel warn && exec node tools/dev.ts --test', url: `${baseURL}`, timeout: 60_000, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 5000 } },
   }),

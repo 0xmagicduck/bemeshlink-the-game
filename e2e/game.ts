@@ -24,8 +24,7 @@ export class Player {
     await this.ready();
   }
   async ready(): Promise<void> {
-    await this.page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
-    await this.page.waitForFunction(() => bml.world.me.value && bml.world.chunks.size >= 9);
+    await this.page.waitForFunction(() => 'bml' in globalThis && bml.world.me.value && bml.world.chunks.size >= 9);
   }
   id = (): Promise<number> => this.page.evaluate(() => bml.world.me.value!.id);
   position = (): Promise<Pos> => this.page.evaluate(() => ({ ...bml.world.predicted }));
