@@ -414,11 +414,9 @@ test('a process says with its exit code whether all was saved', async () => {
     if (word === 'listening') {
       open.clients.push((c = await TestClient.guest((JSON.parse(line) as { port: number }).port, liege)));
       const from = c.pos;
-      // Somewhere in a town: one side at least is free.
-      for (const [dx, dy] of [[127, 0], [0, 127], [-127, 0], [0, -127]] as const) for (let n = 0; n < 5 && c.pos.x === from.x && c.pos.y === from.y; n++) {
-        c.step(dx, dy);
-        await c.alive();
-      }
+      // Somewhere in a town, sometimes in the gap of a ruin between three walls and a shut door: half a pace fits in any tile.
+      c.step(64, 0, false);
+      await c.alive();
       expect([c.pos.x, c.pos.y]).not.toEqual([from.x, from.y]);
     }
     // Twice the same: `node --watch` passes on the Ctrl+C that the terminal has already sent to everybody.
