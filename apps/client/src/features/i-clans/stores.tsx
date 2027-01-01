@@ -13,6 +13,7 @@ const heaps = (stacks: readonly ItemStack[]): ItemStack[] => {
 };
 export const goodsText = (c: Clans, goods: readonly { item: number; qty: number }[]): string => goods.map((g) => `${g.qty}\u00a0×\u00a0${c.ctx.name(content.items.byId(g.item))}`).join(', ');
 
+const MOVING_MS = 15_000;
 type Cell = { id: string; stack: ItemStack };
 /** Things one points at, one at a time. */
 function Cells({ c, label, cells, chosen, onPick }: { c: Clans; label: string; cells: Cell[]; chosen: string | undefined; onPick(id: string): void }) {
@@ -37,6 +38,11 @@ export function Stores({ c }: { c: Clans }) {
   const chosen = useSignal<string | undefined>(undefined);
   const qty = useSignal(1);
   const tax = useSignal(clan.tax);
+  /** Left his hands, and not in the chest yet: goods are saved on the way. Given up after a while, if they came back to him. */
+  const moving = useSignal<{ goods: ItemStack[]; before: number; until: number } | undefined>(undefined);
+  const before = clan.treasury.reduce((n, s) => n + s.qty, 0);
+  void c.beat.value;
+  const onTheWay = moving.value?.before === before && performance.now() < moving.value.until ? moving.value.goods : [];
   const boss = c.may('economy');
   const economy = (
     <Crease>
@@ -99,7 +105,7 @@ export function Stores({ c }: { c: Clans }) {
         )}
         <div class="clan-choice">
           {from ? (
-            <Button tone="primary" onClick={() => (send('clan.deposit', { container: from[0]!, slot: from[1]!, qty: n }), done())}>{t('clan.store.deposit')}</Button>
+            <Button tone="primary" onClick={() => (send('clan.deposit', { container: from[0]!, slot: from[1]!, qty: n }), (moving.value = { goods: heaps([...onTheWay, { ...it.stack, qty: n }]), before, until: performance.now() + MOVING_MS }), done())}>{t('clan.store.deposit')}</Button>
           ) : (
             <>
               {c.may('treasuryWithdraw') && <Button tone="primary" onClick={() => (send('clan.withdraw', { item, qty: n }), done())}>{t('clan.store.take')}</Button>}
@@ -115,7 +121,8 @@ export function Stores({ c }: { c: Clans }) {
       {owed}
       <section class="clan-part">
         <h3>{t('clan.store.here')}</h3>
-        {inside.length ? <Cells c={c} label={t('clan.store.here')} cells={inside} chosen={chosen.value} onPick={pick} /> : <p class="clan-quiet">{t('clan.store.empty')}</p>}
+        {inside.length ? <Cells c={c} label={t('clan.store.here')} cells={inside} chosen={chosen.value} onPick={pick} /> : !onTheWay.length && <p class="clan-quiet">{t('clan.store.empty')}</p>}
+        {onTheWay.length > 0 && <p class="clan-quiet" role="status">{t('clan.store.moving', { goods: goodsText(c, onTheWay) })}</p>}
         {Hand({ cells: inside })}
       </section>
       {c.may('treasuryDeposit') && (

@@ -242,6 +242,12 @@ test('an invitation travels by radio, and is answered with the keyboard alone', 
   await bob.page.keyboard.press('Enter');
   await expect(sheet(bob).getByText('2 sur 64')).toBeVisible();
 
+  // A page over another keeps the focus in the sheet: close, back.
+  await button(bob, 'Rôles').focus();
+  for (const key of ['Enter', 'Tab', 'Tab', 'Enter']) await bob.page.keyboard.press(key);
+  await expect(sheet(bob).getByText('2 sur 64')).toBeVisible();
+  await expect(sheet(bob)).toBeFocused();
+
   // The same in English, after a reload: everything is told again.
   await bob.page.evaluate(() => localStorage.setItem('bml.lang', 'en'));
   await bob.page.reload();

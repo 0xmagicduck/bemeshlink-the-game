@@ -211,7 +211,7 @@ export function Other({ c, id }: { c: Clans; id: number }) {
     }
   };
   return (
-    <Over c={c} title={b.name} sign={b.clan}>
+    <Over c={c} title={b.name === b.clan.tag ? t('clan.talk.unknown') : b.name} sign={b.clan}>
       {c.may('diplomacy') && !war && tie?.kind !== 'alliance' && (
         <>
           <p class="clan-quiet">{t('clan.talk.reach')}</p>

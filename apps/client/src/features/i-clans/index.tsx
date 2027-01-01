@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { reaches, zoneIdAt } from '@bml/shared';
 import { computed } from '@preact/signals';
+import { useLayoutEffect } from 'preact/hooks';
 import type { ClientFeature } from '../../core/api.ts';
 import { Tabs } from '../../core/kit.tsx';
 import { Ledger } from './ledger.tsx';
@@ -37,6 +38,8 @@ export const feature: ClientFeature = {
     const Panel = () => {
       const clan = c.clan.value;
       const page = c.page.value;
+      // What was pressed goes with its page: the focus stays in the sheet.
+      useLayoutEffect(() => queueMicrotask(() => document.activeElement === document.body && document.querySelector<HTMLElement>('.sheet:not([inert])')?.focus()), [page, clan?.id]);
       if (page && (clan || page.is === 'found')) return sheet(page);
       if (!clan) return <><Wars c={c} /><Alone c={c} /></>;
       return (
@@ -94,7 +97,8 @@ export const feature: ClientFeature = {
       if (!clan || !me || e.id === me.id) return [];
       if (e.kind === 'player') {
         const other = e.comps.clan;
-        if (!other && c.may('invite')) return [{ label: 'clan.act.invite', run: () => ctx.send('clan.invite', { who: { t: 'near', player: e.id } }) }];
+        // The first action answers to one key: it opens the sheet, and never invites a passer-by by itself.
+        if (!other && c.may('invite')) return [{ label: 'clan.act.invite', run: () => show('people', { is: 'invite' }) }];
         return other && other.id !== clan.id && (c.may('diplomacy') || c.may('war')) ? [{ label: 'clan.act.talk', run: () => show('neighbours', { is: 'clan', id: other.id }) }] : [];
       }
       if (e.kind !== 'structure' || !reaches(me.shown, e.shown, HAND)) return [];
@@ -102,7 +106,10 @@ export const feature: ClientFeature = {
       if (what === 'treasury') return [{ label: 'clan.act.treasury', run: () => show('stores') }];
       if (what !== 'claim' || !c.may('territory') || !clan.members.some((m) => m.id === e.comps.build?.owner)) return [];
       const on = !clan.territory.includes(zoneIdAt(e.shown.x, e.shown.y));
-      return [{ label: on ? 'clan.act.land' : 'clan.act.unland', run: () => ctx.send('clan.territory', { claim: e.id, on }) }];
+      const mark = async (): Promise<void> => {
+        if (on || (await ctx.ui.confirm({ title: t('clan.unland.ask'), text: t('clan.unland.text'), confirm: t('clan.unland.go'), danger: true }))) ctx.send('clan.territory', { claim: e.id, on });
+      };
+      return [{ label: on ? 'clan.act.land' : 'clan.act.unland', run: () => void mark() }];
     });
   },
 };

@@ -259,3 +259,4 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une trésorerie pleine répond pour son clan, pas pour qui l'a bâtie** : exclu, on ne la casse pas sans guerre, même chez soi. Vide, c'est un meuble comme un autre.
 - **Une même proposition ne s'écrit qu'une fois par demi-heure** dans les registres : la retirer et la refaire ne remplit pas celui de l'autre clan.
 - **Touche K pour le clan** : C sert déjà à fabriquer et à s'accroupir dans d'autres lots.
+- **Le bouton d'action n'invite personne tout seul** : devant un passant, il ouvre la feuille des invitations. Rendre une terre demande une confirmation.
