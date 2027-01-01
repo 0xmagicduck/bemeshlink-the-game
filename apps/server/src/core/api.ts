@@ -298,7 +298,8 @@ export type ServerContext = {
     kick(account: number, reason: 'kicked' | 'banned' | 'deleted' | 'logout'): void;
   };
   /** To one player, wherever he is connected; lost if he is not. */
-  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): void;
+  /** False if nobody knows here where he is connected, for a moment or for good: what must reach him has to be said again. */
+  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): boolean;
   /** To every player within `radius` tiles who can perceive the place; neighbours across a border included. */
   sendNear<K extends ServerMessageName>(pos: Pos, radius: number, name: K, data: ServerMessages[K]): void;
   /** To everyone connected. World events and public chronicle only. */

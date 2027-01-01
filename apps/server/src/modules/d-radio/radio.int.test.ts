@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type ServerMessageName, type ServerMessages, type Spoken, type Vec, zoneIdAt } from '@bml/shared';
+import { type ServerMessageName, type ServerMessages, type Spoken, type Vec, ZONE_TILES, zoneIdAt } from '@bml/shared';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -134,6 +134,21 @@ test('a relay under way survives the stop of the process that runs the network',
   await ada!.until('both know each other', () => game.cores.every((c) => c.bus.peers.length === 2));
   await settled();
 }, 90_000);
+
+test('whoever arrives before the radio knows where to write to him still gets his sets and his channels', async () => {
+  const holder = game.cores.find((core) => core.services.held().includes('radio'))!;
+  const at = [0, 1].map((n) => ({ x: west!.x - n * ZONE_TILES, y: west!.y })).find((p) => holder.zones.assigned(zoneIdAt(p.x, p.y)) !== holder.config.id)!;
+  // His presence is late on a busy machine: seen on a slow CI, where the dial never came.
+  const { directory } = holder.players;
+  const get = directory.get.bind(directory);
+  const late = vi.spyOn(directory, 'get').mockImplementation((id) => ([ada!.id, bob!.id].includes(id) ? get(id) : undefined));
+  const carl = await person(at, 'mesh-companion');
+  await wait(2500);
+  late.mockRestore();
+  await lora(carl);
+  await carl.until('his channels', () => last(carl, 'radio.channels'));
+  await carl.close();
+}, 60_000);
 
 test('what the limits and the blocks of lot L refuse never leaves', async () => {
   let blocked = 0;
@@ -312,7 +327,7 @@ test('a post never takes the place of the post of another room, and a member out
   const him = (await lora(bob!)).id;
   const calls = vi.spyOn(Air.prototype, 'send');
   const called = (): number => calls.mock.calls.filter(([p]) => p.kind === 'posts' && typeof p.to === 'object' && 'node' in p.to && p.to.node === him).length;
-  await bob!.command('tp', east!.x + 200 * 256, east!.y);
+  await bob!.command('tp', east!.x + 200 * ZONE_TILES, east!.y);
   await wait(3000);
   await send(ada!, { t: 'room', room: r }, 'R trois');
   for (let i = 0; i < 7; i++) {

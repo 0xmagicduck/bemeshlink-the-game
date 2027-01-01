@@ -363,9 +363,10 @@ export class Core {
       this.#frames.clear();
     });
   }
-  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): void {
+  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): boolean {
     const gateway = this.world.players.get(player)?.gateway ?? this.players.directory.get(player)?.gateway;
     if (gateway) this.#post(gateway, [player, serverProtocol.encode(name, data), false]);
+    return gateway !== undefined;
   }
   toast(player: number, level: ServerMessages['toast']['level'], key: string, params: TextParams = {}): void {
     this.send(player, 'toast', { level, text: textOf(key, params) });

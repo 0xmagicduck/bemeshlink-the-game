@@ -57,7 +57,7 @@ const AT_ONCE = 3;
 const WAIT_MS = 5 * 60_000;
 const CALLS = 3;
 
-type Person = { id: number; seen: number; nodes: Set<number>; shown: string; signals: Map<number, string>; listened: number; stale: boolean; storm: number };
+type Person = { id: number; seen: number; /** He was told what he has */ greeted: boolean; nodes: Set<number>; shown: string; signals: Map<number, string>; listened: number; stale: boolean; storm: number };
 type Contact = { node: number; callsign: string; role: NodeRole; band: RadioBand; route?: number[]; at: number; signal: Signal; cell?: number; who?: number };
 type Channel = { id: number; name: string; kind: 'private' | 'clan' | 'alliance'; key: string; members: Set<number> };
 type Post = { id: number; /** Order of arrival in this room */ seq: number; at: number; from: string; player?: number; text: string };
@@ -267,13 +267,14 @@ export function radioService(ctx: ServerContext): void {
   function attend({ player, sets, at }: { player: number; sets: Station[]; at: number[] }, silent = false): void {
     let p = people.get(player);
     const fresh = !p || p.seen === 0;
-    if (!p) people.set(player, (p = { id: player, seen: 0, nodes: new Set(), shown: '', signals: new Map(), listened: 0, stale: true, storm: -1 }));
+    if (!p) people.set(player, (p = { id: player, seen: 0, greeted: false, nodes: new Set(), shown: '', signals: new Map(), listened: 0, stale: true, storm: -1 }));
     for (const set of sets) declare(set);
     if (!silent && !at.length) {
       const had = p.nodes.size;
       leave(p);
       p.nodes.clear();
-      return had ? show(p) : undefined;
+      if (had) show(p);
+      return;
     }
     const nodes = new Set(at.filter((id) => air.nodes.has(id)));
     for (const id of p.nodes) if (!nodes.has(id)) ears.get(id)?.delete(player);
@@ -282,9 +283,15 @@ export function radioService(ctx: ServerContext): void {
     if (silent) return void (silentSince.set(player, performance.now()));
     silentSince.delete(player);
     p.seen = performance.now();
-    if (!fresh) return show(p);
-    p.shown = '';
-    show(p);
+    if (fresh) [p.greeted, p.shown] = [false, ''];
+    if (p.greeted) show(p);
+    else greet(p);
+  }
+  /** All he has to know when he arrives. On a busy machine, his presence may come after him: it is tried again each second. */
+  function greet(p: Person): void {
+    const player = p.id;
+    if (!show(p)) return;
+    p.greeted = true;
     for (const m of news.get(player) ?? []) if (now() - m.at < NEWS_MS) ctx.send(player, 'radio.progress', m);
     news.delete(player);
     tellChannels(player);
@@ -293,7 +300,7 @@ export function radioService(ctx: ServerContext): void {
     for (const [id, room] of rooms) {
       const member = room.members[player];
       const c = contacts.get(player)?.get(id);
-      if (member && nodes.has(member.node) && c) packet(air.nodes.get(member.node)!, { kind: 'history', player, to: { node: id }, bytes: OVERHEAD_BYTES + 8, body: {} }, c.route);
+      if (member && p.nodes.has(member.node) && c) packet(air.nodes.get(member.node)!, { kind: 'history', player, to: { node: id }, bytes: OVERHEAD_BYTES + 8, body: {} }, c.route);
     }
   }
   const silentSince = new Map<number, number>();
@@ -306,15 +313,15 @@ export function radioService(ctx: ServerContext): void {
       if (n && n.entity === p.id) declare({ ...n, on: false, jamming: false });
     }
   }
-  function show(p: Person): void {
+  /** False if it could not be told. */
+  function show(p: Person): boolean {
     const nodes: ServerMessages['radio.nodes']['nodes'] = [...p.nodes].flatMap((id) => air.nodes.get(id) ?? []).slice(0, 32).map((n) => ({
       id: n.id, role: n.radio.role, callsign: n.callsign, band: n.radio.band, freq: n.freq, on: n.on, relay: n.relay, txPower: n.radio.canTransmit ? (n.txPower ?? n.radio.txPower) : 0, azimuth: n.azimuth ?? 0,
       height: Math.min(Math.round(n.height), 255), battery: air.charge(n), duty: Math.min(Math.round(air.dutyOf(n) / 360), 10_000), listening: n.listening ?? true, jamming: n.jamming ?? false,
     }));
     const key = JSON.stringify(nodes);
-    if (key === p.shown) return;
-    p.shown = key;
-    ctx.send(p.id, 'radio.nodes', { nodes });
+    if (key !== p.shown && ctx.send(p.id, 'radio.nodes', { nodes })) p.shown = key;
+    return key === p.shown;
   }
 
   // ---- Who one knows -----------------------------------------------------------------------------------------------
@@ -339,9 +346,8 @@ export function radioService(ctx: ServerContext): void {
     if (p) p.stale = true;
   }
   function tellContacts(p: Person): void {
-    p.stale = false;
     const list = [...(contacts.get(p.id)?.values() ?? [])].toReversed();
-    ctx.send(p.id, 'radio.contacts', { list: list.map((c) => ({ id: c.node, callsign: c.callsign, role: c.role, lastHeard: c.at, signal: c.signal, unread: 0, ...(c.route && { hops: c.route.length + 1 }) })) });
+    p.stale = !ctx.send(p.id, 'radio.contacts', { list: list.map((c) => ({ id: c.node, callsign: c.callsign, role: c.role, lastHeard: c.at, signal: c.signal, unread: 0, ...(c.route && { hops: c.route.length + 1 }) })) });
   }
   /** `a` has just heard `b`. Once `b` has heard `a` too, they have met: a card for each. */
   function meet(a: number, na: Node, b: number, nb: Node, signal: Signal): void {
@@ -467,7 +473,7 @@ export function radioService(ctx: ServerContext): void {
       // The name of the room itself, without a place.
       ...(hop.why === 'refused' && at && { callsign: at.callsign }),
     };
-    if (people.has(p.player!)) return ctx.send(p.player!, 'radio.progress', m);
+    if (people.has(p.player!)) return void ctx.send(p.player!, 'radio.progress', m);
     news.set(p.player!, [...(news.get(p.player!) ?? []), m].slice(-64));
     trim(news, KEPT.senders);
   }
@@ -736,7 +742,7 @@ export function radioService(ctx: ServerContext): void {
         const finder = [...people.get(player)!.nodes].flatMap((id) => air.nodes.get(id) ?? []).find((n) => n.radio.beam && n.on && n.radio.band === h.band);
         if (!finder) return warn(player, 'radio.noLoop');
         // From where he heard it: one transmission gives one cone, and walking on does not give another.
-        return ctx.send(player, 'radio.bearing', { heard: data.heard, from: h.here, ...bearing(finder.radio.beam!, h.here, h.from) });
+        return void ctx.send(player, 'radio.bearing', { heard: data.heard, from: h.here, ...bearing(finder.radio.beam!, h.here, h.from) });
       }
       case 'radio.map': return map(player);
       case 'radio.cards': return cards(player, data.before);
@@ -806,13 +812,11 @@ export function radioService(ctx: ServerContext): void {
       const view: ServerMessages['radio.signal'] = { node: id, noise: Math.round(noise / 6) * 6, jammed: jam !== undefined, ...(best && { signal: best }) };
       const key = JSON.stringify(view);
       if (p.signals.get(id) === key) continue;
-      p.signals.set(id, key);
-      ctx.send(p.id, 'radio.signal', view);
+      if (ctx.send(p.id, 'radio.signal', view)) p.signals.set(id, key);
     }
     const shown = Math.round(sky.storm / 32) * 32;
     if (shown !== p.storm && [...p.nodes].some((id) => air.nodes.get(id)?.radio.band === 'hf')) {
-      p.storm = shown;
-      ctx.send(p.id, 'radio.weather', { storm: Math.min(shown, 255), until: Math.round(sky.until) });
+      if (ctx.send(p.id, 'radio.weather', { storm: Math.min(shown, 255), until: Math.round(sky.until) })) p.storm = shown;
     }
   }
   function beacon(p: Person, n: Node, b: Beacon, signal: Signal, tuned: boolean, t: number, level: number): void {
@@ -836,7 +840,9 @@ export function radioService(ctx: ServerContext): void {
     for (const p of people.values()) {
       if (performance.now() - Math.max(p.seen, silentSince.get(p.id) ?? 0) > GONE_MS) leave(p);
       else if (p.seen) {
-        show(p);
+        if (p.greeted) show(p);
+        else greet(p);
+        if (!p.greeted) continue;
         if (p.stale) tellContacts(p);
         if (t - p.listened >= LISTEN_MS || t < p.listened) listen(p);
       }
