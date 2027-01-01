@@ -87,9 +87,9 @@ Ports all derive from `BML_PORT_BASE` (default 7400): PostgreSQL +0, Valkey +1, 
 - Red `#e11d48` is reserved for radio: waves, links, messages. Errors and damage use other colours.
 - Migrations are append-only and named `YYYYMMDDHHMMSS_<lot>_<what>.sql`. Never edit one that is on `main`.
 
-## Visual direction
+## Design
 
-A topographic map at night: contour lines, deep blue-green inks, warm lights at bases, 32×32 pixel art, limited palette. Phone first (390 px wide, thumb reach), then keyboard on desktop. Avoid: green terminal on black, cream backgrounds, purple gradients, monospace labels, pill buttons, stacks of rounded cards.
+`docs/DESIGN.md` is binding for everything visible or playable: a staff map read at night, the interface is earned, the dial is the one bold element, generic interface kits are refused. Look at the captures in `docs/design/` before drawing a screen. Its quality gate blocks the merge.
 
 ## Definition of done
 
