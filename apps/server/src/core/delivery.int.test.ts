@@ -154,8 +154,8 @@ test('a service of another process answers the arrival of a player: he hears it,
     const ctx = createContext(core, 'j-director');
     ctx.bus.on('greet' as never, (player: number) => ctx.toast(player, 'info', 'test.said', { n: 1 }));
     ctx.events.on('player.connected', ({ player }) => {
-      // Something already on its way there, as during any tick.
-      for (const process of core.bus.peers) if (process !== core.config.id) ctx.bus.send({ process }, 'greet' as never, player as never);
+      // Not `core.bus.peers`: the first process hears of the second a second late.
+      for (const { config } of game!.cores) if (config.id !== core.config.id) ctx.bus.send({ process: config.id }, 'greet' as never, player as never);
     });
   });
   for (const port of game.ports) {
