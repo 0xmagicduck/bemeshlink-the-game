@@ -54,6 +54,8 @@ export const SERVER_MESSAGES = {
   'session.ended': struct({ reason: oneOf(['logout', 'replaced', 'kicked', 'banned', 'deleted', 'shutdown']) }),
   /** The export as UTF-8 JSON, in parts. This is a file handed to the player, not a message the client interprets. */
   'account.export': struct({ part: u16, last: bool, data: bytes(32_768) }),
+  /** Before the refusal `error.banned`: real time in ms, and what the moderator wrote. */
+  'session.suspended': struct({ name: c.name, guest: bool, until: c.time, why: str(200) }),
 
   welcome: struct({ player: c.id, name: c.name, pos: spot, now: c.time, /** Game ms per real ms, 1 outside test mode */ scale: f32 }),
   clock: struct({ now: c.time, scale: f32 }),
