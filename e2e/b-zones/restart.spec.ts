@@ -49,7 +49,7 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
       // The server answers: a step is confirmed, not only predicted.
       const { x } = await p.position();
       await p.walkTo(x + (n ? 1.5 : -1.5));
-      await expect.poll(async () => Math.abs((await players[1 - n]!.where(ids[n]!))!.x - (await p.position()).x), { timeout: 10_000 }).toBeLessThan(0.3);
+      await expect.poll(async () => Math.abs(((await players[1 - n]!.where(ids[n]!))?.x ?? Infinity) - (await p.position()).x), { timeout: 10_000 }).toBeLessThan(0.3);
     }
   };
   await together();

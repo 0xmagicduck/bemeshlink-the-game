@@ -31,8 +31,13 @@ export class Player {
   send = <K extends ClientMessageName>(name: K, data: ClientMessages[K]): Promise<void> => this.page.evaluate(([n, d]) => bml.send(n as string, d), [name, data] as const);
   command = (name: string, ...args: (string | number)[]): Promise<void> => this.send('admin.command', { name, args: args.map(String) });
   async teleport(to: Vec): Promise<void> {
+    const from = await this.position();
     await this.command('tp', to.x, to.y);
-    await this.page.waitForFunction(({ x, y }) => bml.world.me.value && Math.hypot(bml.world.predicted.x - x, bml.world.predicted.y - y) < 20 && bml.world.chunks.size >= 9, to);
+    // Already close by, one would act before having moved.
+    await this.page.waitForFunction(({ from, to }) => {
+      const away = (p: Vec): number => Math.hypot(bml.world.predicted.x - p.x, bml.world.predicted.y - p.y);
+      return bml.world.me.value && away(to) < 20 && (away(from) > 0 || away(to) < 1) && bml.world.chunks.size >= 9;
+    }, { from, to });
   }
   sees = (id: number): Promise<boolean> => this.page.evaluate((i) => bml.world.entities.has(i), id);
   where = (id: number): Promise<Vec | undefined> => this.page.evaluate((i) => bml.world.entities.get(i)?.shown, id);
