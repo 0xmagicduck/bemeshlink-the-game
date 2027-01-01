@@ -169,7 +169,8 @@ export class ClientWorld {
     this.#speed = speed;
     this.#pending = this.#pending.filter((m) => m.seq > seq);
     let p = pos;
-    let before = this.#pending.length ? pos : this.#before;
+    // Never the old place: `#error` already carries the whole gap.
+    let before = pos;
     for (const m of this.#pending) {
       before = p;
       p = stepMovement(p, m, speed, this.blocked);

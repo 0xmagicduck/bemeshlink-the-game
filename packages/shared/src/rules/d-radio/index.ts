@@ -61,7 +61,7 @@ export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: Li
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */
 const CLEAR_SNR = 15;
 const LOST_SNR = -5;
-/** What is left of a spoken text. `draw` gives numbers in 0..1. Runs on the server for a player: his listeners get the gaps, not the words. Runs in the client for a character, whose text it translates (`line`). */
+/** What is left of a spoken text. `draw` gives numbers in 0..1. Runs on the server for a player: his listeners get the gaps, not the words. Runs in the client for a character, whose text it translates (`line`), unless the line is `whole`. */
 export function hearVoice(text: string, snr: number, draw: () => number): Heard {
   const loss = Math.min(Math.max((CLEAR_SNR - snr) / (CLEAR_SNR - LOST_SNR), 0), 1);
   const out: Heard = [];

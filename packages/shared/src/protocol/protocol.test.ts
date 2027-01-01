@@ -55,7 +55,7 @@ test('components: a mask limits a delta, and a removed one is distinct from an u
 });
 
 test('a character is heard as a key to translate, and a person on the air is named by his callsign only', () => {
-  const line: p.Spoken = [{ t: 'line', text: { key: 'story.keeper.hello', params: [{ key: 'who', value: { t: 'character', v: 7 } }] } }];
+  const line: p.Spoken = [{ t: 'line', text: { key: 'story.keeper.hello', params: [{ key: 'who', value: { t: 'character', v: 7 } }] }, whole: true }];
   expect(roundTrip(p.spoken, line)).toEqual(line);
   const report = { who: { t: 'radio', callsign: 'K7-Ada' }, reason: 'insult', text: '', message: 12 } as const;
   expect(p.clientProtocol.decode(p.clientProtocol.encode('report.send', report)).data).toEqual(report);

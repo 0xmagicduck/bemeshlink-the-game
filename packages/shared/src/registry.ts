@@ -26,7 +26,7 @@ export interface ServerEvents {
    */
   'player.entered': { player: number; firstTime: boolean };
   'player.arrived': { player: number };
-  /** Before the copy that follows him: what is undone here (an open trade) is undone in the copy. Do not move him. */
+  /** Before he crosses and before the copy that follows him: what is undone here (an open trade) is undone in the copy, what is dropped falls on this side. Do not move him. */
   'player.departed': { player: number };
   /** A client has just (re)connected to this avatar and knows nothing: send it the private state of your lot. */
   'player.connected': { player: number };
@@ -62,7 +62,11 @@ export interface ServerEvents {
   'recipe.crafted': { player: number; recipe: string; times: number };
   /** Lot G, like the next two. */
   'structure.built': { entity: number; structure: string; by?: number };
-  'structure.removed': { entity: number; structure: string; by?: number; destroyed: boolean };
+  /**
+   * Whatever the cause: by hand, destroyed, decayed. The entity may already be gone. What a service kept there (treasury, escrow)
+   * falls at `at`: its lot tells the service by mail, and the service answers with the mail `spill`.
+   */
+  'structure.removed': { entity: number; structure: string; by?: number; destroyed: boolean; at: Pos };
   /** Access, power, mast, position in a claim: whoever mirrors a structure reads it again. */
   'structure.changed': { entity: number };
   'trade.done': { a: number; b: number };
@@ -128,13 +132,17 @@ export interface Effects {
 export type RadioPayload = { fragment: number } | { clanInvite: number } | { contract: number };
 
 /**
- * Radio node as lot D declares it, and nobody else: on `structure.built` and `structure.changed`, and for the sets players
- * carry. The service keeps everything else: contacts, routes, queue, duty cycle.
+ * Radio node. Lot D declares those of structures, on `structure.built` and `structure.changed`, the sets players carry and its own
+ * beacons. Lot O declares those of its characters and lot J those of its cities, from their service at each start: an id from
+ * `ctx.newId()`, kept in their tables, which they then give to `beacon.say` and `linked`. The radio service keeps everything
+ * else: contacts, routes, queue, duty cycle.
  */
 export type RadioNodeSpec = {
   id: number;
-  /** Structure or player that carries it. Absent: NPC beacon. */
+  /** Structure or player that carries it. Absent: NPC node. */
   entity?: number;
+  /** NPC node only: key of the beacon or of the character, `city:<id>` for a city. Told by `radio.received` and `radio.delivered`. */
+  beacon?: string;
   owner?: number;
   clan?: number;
   pos: Pos;
@@ -150,8 +158,8 @@ export type RadioNodeSpec = {
   txPower?: number;
   /** Aim of a directional antenna (`beam`), 256 per turn. */
   azimuth?: number;
-  /** Nodes of one installation drain one battery: the service keeps one charge for each `installation`. For a carried set, its own. */
-  power: { /** Id of any lasting member: its battery, its claim */ installation: number; chargeWh: number; capacityWh: number; load: PowerLoad; at: number };
+  /** Nodes of one installation drain one battery: the service keeps one charge for each `installation`. For a carried set or an NPC, its own. */
+  power: { /** Id of any lasting member: its battery, its claim. NPC: the id of the node */ installation: number; chargeWh: number; capacityWh: number; load: PowerLoad; at: number };
 };
 
 /** Requests to the global services (`ctx.service(name).call`). One method = one line: [payload, result]. */
@@ -165,12 +173,15 @@ export interface RadioMethods {
    * Lot G: new load or battery of an installation. Two copies of one charge, so each side tells the other what it took:
    * the answer is what transmissions drew since the last call. The service takes it off the charge it receives, and the
    * zone off its own. Called at each change, when the zone loads, and every minute at most while it is there. Between two
-   * calls the service advances its copy alone, as long as the zone sleeps: hence `supplyUntil` for what burns fuel.
+   * calls the service advances its copy alone, as long as the zone sleeps: hence `fuel` for what burns some.
    */
   'node.power': [RadioNodeSpec['power'], { spentWh: number }];
   /** A player or a structure by radio: who carries this callsign, among those `by` has received, or who sent this message. Never tell it to a client. */
   person: [{ by: number; callsign: string; message?: number }, number | undefined];
-  /** An NPC beacon or a character speaks on the air. Each listener reads it in his language, with the gaps of his reception. */
+  /**
+   * An NPC beacon or a character speaks on the air, from the node its lot declared. Each listener reads it in his language: with the
+   * gaps of his reception for a voice, `whole` for a packet.
+   */
   'beacon.say': [{ node: number; text: I18nText }, void];
   /** Sends something else than a text to a contact, like a message of `bytes` bytes. If it gets there, effect `radio.payload`. */
   'payload.send': [{ /** Absent: the set he carries */ node?: number; player: number; to: string; payload: RadioPayload; bytes: number }, void];
@@ -227,7 +238,7 @@ export type ServiceName = keyof ServiceMethods;
  * It is a copy: a few milliseconds late, never to be written by a reader.
  */
 export interface Replicas {
-  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Its treasury structure */ treasury?: number; /** Zone ids */ cells: number[]; /** Percent taken on the sales there */ tax: number };
+  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Its treasury structure: removed by hand only when `empty` */ treasury?: { entity: number; empty: boolean }; /** Zone ids */ cells: number[]; /** Percent taken on the sales there */ tax: number };
   /** Key: player id. */
   member: { clan: number; role: number; permissions: number; rank: number };
   war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string; tribute?: Goods[] };
@@ -255,6 +266,11 @@ export interface Mail {
    * or already had in hand: goods never travel by mail from one place to another.
    */
   items: { stacks: ItemStack[]; reason: I18nText };
+  /**
+   * To the zone of `at`, by a service whose structure is no more: what it kept falls on the ground there. So does what reaches the
+   * service too late, a deposit under way. Handled by the core.
+   */
+  spill: { at: Pos; stacks: ItemStack[] };
   /** To the `clans` service: into the treasury of a clan, from a player who stands at it. */
   treasury: { clan: number; stacks: ItemStack[]; player: number };
   /** To the zone of a loft, by lot R at the departure of the pigeon. It may be delivered before `dueAt`: the zone then keeps it in its data. */

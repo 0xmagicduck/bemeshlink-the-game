@@ -199,7 +199,11 @@ export const CLIENT_MESSAGES = {
   'notice.withdraw': struct({ notice: c.id }),
   'notice.list': none,
 
-  /** Within reach of the stall `entity`: the pay goes to escrow at once, and is reached nowhere else. `to`: offered to one player only. */
+  /**
+   * Within reach of the stall `entity`: the pay goes to escrow at once, and is reached nowhere else. Lot N refuses
+   * `structure.remove` while the stall keeps an escrow; if it falls anyway, the contract ends and the escrow falls there (`spill`).
+   * `to`: offered to one player only.
+   */
   'contract.offer': struct({ entity: c.id, terms: c.contractTerms, pay: array(c.goods, 4), deposit: array(c.goods, 4), hours: u16, to: optional(c.person) }),
   /** At the stall of the contract: the deposit is locked there. */
   'contract.sign': struct({ contract: c.id }),
@@ -250,7 +254,8 @@ export const CLIENT_MESSAGES = {
   'clan.leader': struct({ player: c.id }),
   /**
    * A clan has one treasury structure (`StructureDef.category` `treasury`). Deposit, withdrawal, payout and collection are
-   * refused out of its reach: goods are where they are, and two members far apart exchange nothing through it.
+   * refused out of its reach: goods are where they are, and two members far apart exchange nothing through it. Moving it moves
+   * nothing: lot I refuses `structure.remove` while it is not empty, and if it falls anyway its content falls there (`spill`).
    */
   'clan.deposit': struct({ ...slotRef, qty: u16 }),
   'clan.withdraw': struct({ item: c.def, qty: u16 }),

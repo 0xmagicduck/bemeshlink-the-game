@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Effects, FLAG, LOTS, type Lot, clampY, reaches, serverProtocol, wrapX } from '@bml/shared';
+import { type Effects, FLAG, LOTS, type Lot, type Mail, clampY, reaches, serverProtocol, wrapX } from '@bml/shared';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Entity, SHARED_INTENTS, type ServerContext, type ServerModule, type Zone } from './api.ts';
@@ -253,6 +253,7 @@ function registerCore(core: Core): void {
     }
     core.send(p.id, 'toast', { level: 'success', text: reason as never });
   }) as never);
+  hooks.mail.set('spill', ((_to: unknown, { at, stacks }: Mail['spill']) => inventory.drop(at, stacks)) as never);
 
   hooks.sessions.set('admin.command', async (session, { name, args }: { name: string; args: string[] }) => {
     const command = hooks.commands.get(name);

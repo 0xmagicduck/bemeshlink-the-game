@@ -1,5 +1,5 @@
 import { CHUNK_TILES } from '../coords.ts';
-import { type Infer, array, f32, i16, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
+import { type Infer, array, bool, f32, i16, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 /** Bump on any change of a message, a component or the order of a table: old clients are asked to reload. */
 export const PROTOCOL_VERSION = 2;
@@ -118,10 +118,11 @@ export type HopFailure = (typeof HOP_FAILURES)[number];
 
 /**
  * What is left of a voice: the words that went through, and how many are missing. The lost ones never leave the server.
- * `line`: a character speaks, in the language of who listens. The client makes the gaps itself, with `hearVoice` and the
- * signal of the message: the text is in its dictionary anyway.
+ * `line`: a character speaks, in the language of who listens. The server says `whole` for a packet, which arrives or does not.
+ * For a voice, the client makes the gaps itself, with `hearVoice` and the signal of the message: the text is in its dictionary
+ * anyway.
  */
-export const spoken = array(union({ said: { v: str(160) }, lost: { words: u8 }, line: { text: i18nText } }), 64);
+export const spoken = array(union({ said: { v: str(160) }, lost: { words: u8 }, line: { text: i18nText, whole: bool } }), 64);
 export type Spoken = Infer<typeof spoken>;
 /** The same once the lines of characters are translated. */
 export type Heard = Exclude<Spoken[number], { t: 'line' }>[];

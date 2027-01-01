@@ -21,5 +21,5 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 
 ## Contracts
 
-- Goods never teleport. A clan has one treasury structure; deposit, withdrawal, payout and `clan.collect` are refused out of its reach, and its content is only shown there. Put its entity in the `clan` replica. A tax waits in the `tax` container of the stall until a member carries it.
+- Goods never teleport. A clan has one treasury structure; deposit, withdrawal, payout and `clan.collect` are refused out of its reach, and its content is only shown there. Put its entity, and whether it is empty, in the `clan` replica. Your guard `structure.remove` refuses while it is not. On `structure.removed`, whatever the cause, tell your service by mail: the content, and any deposit that arrives later, falls there by the mail `spill`. A tax waits in the `tax` container of the stall until a member carries it.
 - `clan.invite` names a person: in voice range by entity, otherwise by callsign (`radio` service, `person` then `payload.send`). The invitation by radio may be lost.

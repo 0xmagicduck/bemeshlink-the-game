@@ -346,6 +346,7 @@ CREATE TABLE cities (
   id bigint PRIMARY KEY,
   name text NOT NULL,
   zone_id bigint NOT NULL,
+  node_id bigint NOT NULL UNIQUE,          -- its radio node, declared by lot J
   connected_at bigint,
   needs jsonb NOT NULL DEFAULT '[]'
 );

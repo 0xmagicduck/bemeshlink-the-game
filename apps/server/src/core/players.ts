@@ -230,13 +230,14 @@ export class Players {
     const group = riding.group(e);
     // Without a copy in PostgreSQL, a lost message would lose the entity.
     if (!target || group.some((m) => m.frozen || !(m.persistent || m instanceof PlayerEnt))) return false;
+    // Still on this side: what a module drops or gives back here must find the ground.
+    for (const m of group) if (m instanceof PlayerEnt) this.#core.emit('player.departed', { player: m.id });
     for (const m of group) world.place(m, to);
     this.#core.detached('handoff', this.#handoff(group, target));
     return true;
   }
   async #handoff(group: Ent[], target: string): Promise<void> {
     const { world, persistence, bus, log } = this.#core;
-    for (const e of group) if (e instanceof PlayerEnt) this.#core.emit('player.departed', { player: e.id });
     for (const e of group) {
       e.frozen = true;
       this.#waiting.set(e.id, []);

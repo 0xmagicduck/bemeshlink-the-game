@@ -125,7 +125,7 @@ test('a player pushed while he stands still learns where he is', async () => {
 test('a module keeps its memory of a player through a change of process', async () => {
   const c = await join(0, { x: border.x - 3, y: border.y }, -1);
   const seen: string[] = [];
-  const handed = { left: false, departed: false };
+  const handed = { left: false, departed: false, dropped: false };
   ctx.west.g.events.on('player.left', ({ player }) => void (player === c.id && (handed.left = true)));
   ctx.west.g.events.on('player.departed', ({ player }) => {
     if (player !== c.id) return;
@@ -134,14 +134,26 @@ test('a module keeps its memory of a player through a change of process', async 
     const p = ctx.west.g.players.get(player)!;
     ctx.west.g.data(p, () => ({ trade: 0 })).trade = 7;
     ctx.west.g.inventory.give(p, { item: stone, qty: 5 });
+    ctx.west.g.inventory.drop(p.pos, [{ item: wood, qty: 9 }]);
+    handed.dropped = true;
   });
   ctx.east.events.on('player.arrived', ({ player }) => void (player === c.id && seen.push(`arrived ${ctx.east.data(ctx.east.players.get(player)!, () => ({ trade: 0 })).trade}`)));
   ctx.east.events.on('player.entered', ({ player }) => void (player === c.id && seen.push('entered')));
-  await c.walk({ x: border.x + 3, y: border.y });
+  // Pushed well past the border: what is dropped at his feet still falls on this side.
+  const pushed = ctx.west.g.players.get(c.id)!;
+  expect(ctx.west.g.entities.move(pushed, { x: border.x + 2, y: pushed.pos.y })).toBe(true);
   await c.until('handed over', () => game.cores[1]!.world.players.has(c.id));
-  expect(handed).toEqual({ left: false, departed: true });
+  expect(handed).toEqual({ left: false, departed: true, dropped: true });
   expect(seen).toEqual(['arrived 7']);
   expect(ctx.east.inventory.count(ctx.east.players.get(c.id)!, stone)).toBe(5);
+});
+
+test('what a service kept falls where its structure stood', async () => {
+  const at = { x: Math.floor(border.x) - 119.5, y: border.y, level: -1 };
+  await join(0, at, -1);
+  ctx.east.mail({ zone: zoneIdAt(at.x, at.y) }, 'spill', { at, stacks: [{ item: stone, qty: 12 }] });
+  await ctx.east.flush();
+  await expect.poll(() => ctx.west.g.entities.near(at, 2, 'item').map((e) => e.comps.stack), { timeout: 10_000 }).toEqual([{ item: stone, qty: 12 }]);
 });
 
 test('a lot shapes a level under the changes of the players, in both processes, and reads places nobody has loaded', async () => {

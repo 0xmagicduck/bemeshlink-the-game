@@ -39,5 +39,5 @@ Criteria:
 
 ## Contracts
 
-- Goods never teleport: escrow is reached at the stall of the contract (`contract.offer`, `contract.sign`, `contract.collect`), takings at their stall. Taxes wait in the `tax` container of the stall. Your guard `item.move` keeps players from putting things there or taking what is not theirs.
+- Goods never teleport: escrow is reached at the stall of the contract (`contract.offer`, `contract.sign`, `contract.collect`), takings at their stall. Your guard `structure.remove` refuses while a stall keeps an escrow, which you publish in a replica of your own. On `structure.removed`, whatever the cause, tell your service by mail: the contract ends, and its escrow falls there by the mail `spill`. Taxes wait in the `tax` container of the stall. Your guard `item.move` keeps players from putting things there or taking what is not theirs.
 - You answer `price` for the merchants of lot H. `contract.offer.to` names a person: see `payload.send` of the radio service.

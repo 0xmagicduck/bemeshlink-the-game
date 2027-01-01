@@ -36,6 +36,6 @@ Criteria:
 
 ## Contracts
 
-- A character speaks on the air with `beacon.say`: a key and its parameters, read by each in his language. `radio.delivered` says with `beacon` that he was answered. A fragment travels by `payload.send` and arrives as the effect `radio.payload`.
+- A character speaks on the air with `beacon.say`: a key and its parameters, read by each in his language. You declare the radio node of each character (`node.set` of the radio service, `beacon` = its key), at its resolved `home`, with an id from `ctx.newId()` that you keep. `radio.delivered` says with `beacon` that he was answered. A fragment travels by `payload.send` and arrives as the effect `radio.payload`.
 - `ctx.terrain.read` answers for any place, loaded or not: resolve a `StoryPlace` with it. A character has a `home`, the same for everybody.
 - `inv.use` is shared (`ctx.use`): reading is yours.

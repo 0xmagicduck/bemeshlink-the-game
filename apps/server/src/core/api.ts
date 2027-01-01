@@ -77,6 +77,11 @@ export interface Guards {
   /** Ride, drive, or hitch this vehicle or animal. */
   'ride.mount': [player: Player, carrier: Entity];
   'structure.use': [player: Player, entity: Entity];
+  /**
+   * Asked by lot G for `build.remove`, after the rights. Lot I answers for a treasury and lot N for a stall: not while goods are
+   * kept there. Those are in a service, so the answer comes from a replica.
+   */
+  'structure.remove': [player: Player, entity: Entity];
   /** Someone wants to hurt an entity, at the process that owns the target. Asked by lot H alone, while it handles `damage`. */
   attack: [attacker: { id: number; player?: number }, target: Entity];
   talk: [player: Player, text: string];

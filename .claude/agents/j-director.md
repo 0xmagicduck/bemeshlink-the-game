@@ -19,4 +19,5 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 
 ## Contracts
 
+- You declare the radio node of each city (`node.set` of the radio service, `beacon` = `city:<id>`), with an id from `ctx.newId()` kept in `cities.node_id`.
 - The key of the `region` replica is `regionOf(zone)`. A city is linked when `linked` finds a path between its NPC node and another city: ask it from time to time.
