@@ -40,12 +40,16 @@ export function gather(s: Survival, skills: Skills, harvest: (p: Player, crop: E
     const veto = ctx.allowed('tile.change', p, at);
     if (veto) return refuse(veto);
     let seconds: number | undefined = HARVEST_SECONDS;
+    let held: number | undefined;
     if (def?.gather) {
       const { tool, tier = 1, skill } = def.gather;
       const used = tool && toolOf(ctx, p, tool);
+      held = used?.def.id;
       seconds = gatherSeconds(def.gather, used ? (used.def.tier ?? 1) : undefined, skills.level(p, skill));
       if (tool && seconds === undefined) return refuse(used ? 'gather.weakTool' : 'gather.needTool', { tool: { t: 'key', v: `tool.${tool}` }, tier });
     }
+    // Everybody sees what he works at, and with what: the tool may come from the bag.
+    if (held) ctx.entities.set(p, { held });
     const now = s.now();
     works.set(p.id, { ...at, object: def?.id ?? 0, ...(crop && { crop: crop.id }), from: p.pos, startedAt: now, endsAt: now + seconds! * 1000, blow: works.get(p.id)?.blow ?? 0 });
     ctx.send(p.id, 'gather.state', { active: true, x, y, startedAt: now, endsAt: now + seconds! * 1000 });
@@ -54,6 +58,7 @@ export function gather(s: Survival, skills: Skills, harvest: (p: Player, crop: E
   function stop(p: Player): void {
     const w = works.get(p.id);
     if (!w || !works.delete(p.id)) return;
+    ctx.entities.set(p, { held: ctx.inventory.held(p)?.stack.item ?? 0 });
     ctx.send(p.id, 'gather.state', { active: false, x: Math.floor(w.x), y: Math.floor(w.y), startedAt: 0, endsAt: 0 });
   }
   /** One piece of work is done. True to go on with the same thing. */

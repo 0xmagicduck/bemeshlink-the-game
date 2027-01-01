@@ -84,9 +84,11 @@ export function model(ctx: ClientContext) {
     return from?.grown ? t('where.grow') : undefined;
   }
 
+  /** Where one is now: `me.shown` is where one was when the last news came. */
+  const here = () => ctx.state.entities.get(ctx.state.me.peek()?.id ?? 0)?.shown;
   const near = (e: ClientEntity): number => {
-    const me = ctx.state.me.value;
-    return me ? Math.hypot(deltaX(me.shown.x, e.shown.x), e.shown.y - me.shown.y) : Infinity;
+    const me = here();
+    return me ? Math.hypot(deltaX(me.x, e.shown.x), e.shown.y - me.y) : Infinity;
   };
   const way = (from: Vec, to: Vec): string => t(`way.${Math.round(Math.atan2(to.y - from.y, deltaX(from.x, to.x)) / (Math.PI / 4)) & 7}`);
   /** A sheet about something closes with it. */
@@ -110,5 +112,5 @@ export function model(ctx: ClientContext) {
     const e = ctx.state.entities.get(id);
     if (!e || near(e) > 4.5) ctx.ui.close();
   });
-  return { vitals, buffs, skills, known, craft, work, claim, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, near, way, open };
+  return { vitals, buffs, skills, known, craft, work, claim, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, here, near, way, open };
 }

@@ -69,11 +69,10 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
   const { body, craft, rights, table } = deps;
   const radio = ctx.service('radio');
   const oops = (e: unknown): void => ctx.log('warn', 'bases not read', { error: (e as Error).message });
-  const title = (b: { label: string; name?: string }): string => b.label || (b.name ?? '');
 
   // ---- Where one wakes up ----------------------------------------------------------------------------------------------
   async function homes(p: Player): Promise<{ id: number; label: string; x: number; y: number; level: number }[]> {
-    const list = (await table.of(p.id)).filter((b) => b.owner === p.id).map((b) => ({ id: b.id, label: title(b), x: b.x, y: b.y, level: 0 }));
+    const list = (await table.of(p.id)).filter((b) => b.owner === p.id).map((b) => ({ id: b.id, label: b.label, x: b.x, y: b.y, level: 0 }));
     const { home } = s.mine(p);
     return home && !list.some((b) => b.id === home.id) ? [home, ...list] : list;
   }
@@ -194,7 +193,7 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
     const here = homeBase(p, list);
     const others = list.filter((b) => b !== here);
     const links = await Promise.all(others.map((b) => (here ? linked(here, b).catch(() => false) : false)));
-    ctx.send(p.id, 'travel.list', { bases: others.map((b, i) => ({ id: b.id, label: title(b), owner: b.name, linked: links[i]!, cost: [] })) });
+    ctx.send(p.id, 'travel.list', { bases: others.map((b, i) => ({ id: b.id, label: b.label, owner: b.name, linked: links[i]!, cost: [] })) });
   });
   const barred = (p: Player): string | undefined => ((p.comps.flags ?? 0) & FLAG.inCombat ? 'travel.combat' : p.comps.ride ? 'body.riding' : loaded(p) ? 'travel.loaded' : ctx.allowed('travel', p));
   /** Goods go by road: one leaves with his belt and his clothes. */

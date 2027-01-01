@@ -144,11 +144,11 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
     if (close > 1500) remember(undefined);
   });
   const LostBag = () => {
-    const [at, me] = [lost.value, ctx.state.me.value];
     void m.beat.value;
+    const [at, me] = [lost.value, m.here()];
     if (!at || !me || flag(FLAG.dead)) return null;
-    const far = distance(me.shown, at);
-    return far < 4 ? null : <p class="lost">{t('death.lost', { n: far < 20 ? Math.round(far) : Math.round(far / 10) * 10, way: m.way(me.shown, at) })}</p>;
+    const far = distance(me, at);
+    return far < 4 ? null : <p class="lost">{t('death.lost', { n: far < 20 ? Math.round(far) : Math.round(far / 10) * 10, way: m.way(me, at) })}</p>;
   };
   ctx.ui.hud('topLeft', { order: 20, component: LostBag });
 
@@ -172,9 +172,10 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
         <h1>{t('death.title')}</h1>
         <p class="death-cause">{ctx.text(d.cause)}</p>
         <p>{t('death.bag')}</p>
+        <p class="quiet">{wait > 0 ? t('death.soon', { n: wait }) : t('death.awake')}</p>
         <div class="death-ways">
           {d.bases.map((b) => <Button key={b.id} tone="primary" disabled={wait > 0} onClick={() => go(b.id)}>{b.label ? t('death.home', { name: b.label }) : t('death.homeUnnamed')}</Button>)}
-          <Button tone={d.bases.length ? 'plain' : 'primary'} disabled={wait > 0} onClick={() => go()}>{wait > 0 ? t('death.soon', { n: wait }) : t('death.here')}</Button>
+          <Button tone={d.bases.length ? 'plain' : 'primary'} disabled={wait > 0} onClick={() => go()}>{t('death.here')}</Button>
         </div>
       </div>
     );

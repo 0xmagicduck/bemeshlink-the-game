@@ -68,7 +68,7 @@ export function feel(ctx: ClientContext, m: Model): void {
   const fruits = new Set<{ text: Text; on: Vec; since: number }>();
   let held: Map<number, number> | undefined;
   let worked = { until: 0, on: { x: 0, y: 0 } as Vec };
-  const shown = (): Vec => ctx.state.me.peek()?.shown ?? { x: 0, y: 0 };
+  const shown = (): Vec => m.here() ?? { x: 0, y: 0 };
   m.work.subscribe((w) => void (worked = w ? { until: Infinity, on: { x: w.x + 0.5, y: w.y + 0.5 } } : { until: performance.now() + FRUIT_MS, on: worked.on }));
   m.craft.subscribe(() => void (worked.until === Infinity || (worked = { until: performance.now() + FRUIT_MS, on: shown() })));
   ctx.state.containers.subscribe((all) => {

@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import type { ItemDef, StructureDef } from '@bml/shared';
-import { WIRE_TILES, mendCost } from '@bml/shared/rules/g-survival/index';
+import { WEEK_MS, WIRE_TILES, mendCost } from '@bml/shared/rules/g-survival/index';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Action, ClientContext, ClientEntity } from '../../core/api.ts';
@@ -143,7 +143,7 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
         <section class="upkeep">
           <p class={left > 0 ? '' : 'short'}>{left > 0 ? t('claim.kept', { time: m.span(left) }) : t('claim.unkept')}</p>
           <Cost cost={upkeep} />
-          <Button tone="primary" disabled={!!why} onClick={() => ctx.send('build.repair', { entity: e.id })}>{why ?? t('claim.pay')}</Button>
+          <Button tone="primary" disabled={!!why} onClick={() => ctx.send('build.repair', { entity: e.id })}>{why ?? t('claim.pay', { time: m.span(WEEK_MS) })}</Button>
         </section>
         <Travel />
         {info.mine && (
@@ -251,12 +251,7 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
       ...(def?.claim ? [{ id: 'land', title: t('claim.title'), content: () => <Land e={e} def={def} /> }] : []),
       ...(e.comps.build?.owner !== undefined && e.kind !== 'corpse' ? [{ id: 'care', title: t('thing.state'), content: () => <Care e={e} def={def} /> }] : []),
     ];
-    return (
-      <>
-        <p class="thing-name">{nameOf(e)}</p>
-        {tabs.length > 1 ? <Tabs label={t('thing.parts')} tabs={tabs} value={m.partOf} /> : tabs[0]?.content()}
-      </>
-    );
+    return tabs.length > 1 ? <Tabs label={t('thing.parts')} tabs={tabs} value={m.partOf} /> : tabs[0]?.content();
   };
 
   // ---- What the hand offers --------------------------------------------------------------------------------------------
@@ -299,5 +294,14 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
     open(e, 'care');
     return true;
   });
-  ctx.ui.panel({ id: 'thing', title: 'thing.title', component: Thing });
+  let called = '';
+  ctx.ui.panel({
+    id: 'thing', component: Thing,
+    // A sheet is called after what it is about, and keeps the name while it folds back.
+    get title() {
+      void ctx.state.revision.value;
+      const e = ctx.state.entities.get(m.thing.value ?? 0);
+      return (called = e ? nameOf(e) : called);
+    },
+  });
 }
