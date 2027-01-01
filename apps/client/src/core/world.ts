@@ -135,6 +135,13 @@ export class ClientWorld {
     return !t || tileSolid(t.ground, t.object) || this.#solid.has(tileKey(wrapX(x), y, this.#predicted.level));
   };
 
+  opaque = (x: number, y: number): boolean => {
+    const t = this.tile(x, y);
+    if (!t || content.grounds.byId(t.ground)?.opaque || content.objects.byId(t.object)?.opaque) return true;
+    const e = this.entities.get(this.#solid.get(tileKey(wrapX(x), y, this.#predicted.level)) ?? 0);
+    return !!e && !!content.structures.byId(e.def)?.opaque;
+  };
+
   #snapshot(s: ServerMessages['snapshot']): void {
     const at = s.tick * TICK_MS;
     this.#follow(performance.now() - at);
@@ -272,9 +279,14 @@ export class ClientWorld {
         e.shown = between(a.pos, b.pos, Math.min(Math.max((late - from) / (b.at - from || 1), 0), 1));
       }
     }
-    // One is shown ahead of the server, the others behind: what carries one goes with one.
+    // The driver is shown ahead of the server, and what carries him goes with him. A passenger predicts nothing: he goes with what carries him.
     const mount = ride && this.entities.get(ride.carrier);
-    if (mount) for (const id of [mount.id, ...(mount.comps.carrier?.riders ?? [])]) if (this.entities.has(id)) this.entities.get(id)!.shown = this.centre;
+    if (mount) {
+      const at = ride.seat === DRIVER ? this.centre : mount.shown;
+      // So that he glides from there when he gets off.
+      this.#error = ride.seat === DRIVER ? this.#error : { x: deltaX(this.#predicted.x, at.x), y: at.y - this.#predicted.y };
+      for (const id of [this.#id, mount.id, ...(mount.comps.carrier?.riders ?? [])]) if (this.entities.has(id)) this.entities.get(id)!.shown = at;
+    }
     // For the server, a cart is where its carrier is. On the screen, it is pulled.
     for (const id of this.#pulled.keys()) if (this.entities.get(id)?.comps.carrier?.towedBy === undefined) this.#pulled.delete(id);
     for (const e of this.entities.values()) {

@@ -1,7 +1,7 @@
 import { content, tileSolid } from '@bml/content';
 import {
   COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type StructureDef, type TileChange, type Vec, type ZoneTerrain,
-  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, WORLD_TILES, Writer, ZONE_TILES, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, tileKey, tileOf, wrapX,
+  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, Writer, ZONE_TILES, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, lineClear, tileKey, tileOf, wrapX,
   entityFull, writeComponents, zoneIdAt, zoneOrigin,
 } from '@bml/shared';
 import type { Container, Entity, Player, Zone } from './api.ts';
@@ -416,7 +416,7 @@ export class World {
   }
   /** Whether a tile touches a room, corners included. */
   #borders(at: Pos, room: number): boolean {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.roomOf({ x: wrap(at.x + dx), y: clampY(at.y + dy), level: at.level }) === room) return true;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.roomOf({ x: wrapX(at.x + dx), y: clampY(at.y + dy), level: at.level }) === room) return true;
     return false;
   }
   #roomOfEntity(e: Ent): number {
@@ -535,22 +535,10 @@ export class World {
   }
   /** Nothing opaque in between, and no passing where two walls touch by a corner. With `blocked`, whether a body gets there straight: a window or a fence stops it. */
   sight(from: Pos, to: Pos, stops: 'opaque' | 'blocked' = 'opaque'): boolean {
-    if (from.level !== to.level) return false;
-    const dx = offset(from.x, to.x);
-    const dy = to.y - from.y;
-    const steps = Math.ceil(Math.hypot(dx, dy) * 4);
-    let [lastX, lastY] = [Math.floor(from.x), Math.floor(from.y)];
-    for (let i = 1; i <= steps; i++) {
-      const x = Math.floor(wrap(from.x + (dx * i) / steps));
-      const y = Math.floor(from.y + (dy * i) / steps);
-      if (x === lastX && y === lastY) continue;
-      if (x !== lastX && y !== lastY && this[stops](lastX, y, from.level) && this[stops](x, lastY, from.level)) return false;
-      [lastX, lastY] = [x, y];
-      // The end tiles do not count: one can look at a wall.
-      if ((x !== Math.floor(to.x) || y !== Math.floor(to.y)) && this[stops](x, y, from.level)) return false;
-    }
-    return true;
+    return lineClear(from, to, stops === 'opaque' ? this.#stopsSight : this.#stopsBody);
   }
+  #stopsSight = (x: number, y: number, level: number): boolean => this.opaque(x, y, level);
+  #stopsBody = (x: number, y: number, level: number): boolean => this.blocked(x, y, level);
   /** Applies a change to whichever copy we hold and tells the viewers. */
   applyTile(change: TileChange): boolean {
     const zone = zoneIdAt(change.x, change.y);
@@ -661,19 +649,15 @@ export class World {
   }
 }
 
-/** `wrapX` and `deltaX` without their divisions, in the loops that run for every pair of tiles in view. */
-const wrap = (x: number): number => (x >= 0 && x < WORLD_TILES ? x : wrapX(x));
-const offset = (a: number, b: number): number => (Math.abs(b - a) < WORLD_TILES / 2 ? b - a : deltaX(a, b));
-
 /** Same level, and within so many tiles along each axis. */
-const near = (a: Pos, b: Pos, tiles: number): boolean => a.level === b.level && Math.abs(a.y - b.y) <= tiles && Math.abs(offset(a.x, b.x)) <= tiles;
+const near = (a: Pos, b: Pos, tiles: number): boolean => a.level === b.level && Math.abs(a.y - b.y) <= tiles && Math.abs(deltaX(a.x, b.x)) <= tiles;
 
-const within = (a: Area, at: Pos, tiles: number): boolean => a.level === at.level && at.y >= a.top - tiles && at.y <= a.bottom + tiles && Math.abs(offset((a.left + a.right) / 2, at.x)) <= (a.right - a.left) / 2 + tiles;
+const within = (a: Area, at: Pos, tiles: number): boolean => a.level === at.level && at.y >= a.top - tiles && at.y <= a.bottom + tiles && Math.abs(deltaX((a.left + a.right) / 2, at.x)) <= (a.right - a.left) / 2 + tiles;
 
 /** Whether the line between two places touches a tile, or a square of `half` tiles around its centre. */
 function crosses(from: Vec, to: Vec, tile: Vec, half = 0.5): boolean {
-  const [dx, dy] = [offset(from.x, to.x), to.y - from.y];
-  const [x, y] = [offset(from.x, tile.x + 0.5), tile.y + 0.5 - from.y];
+  const [dx, dy] = [deltaX(from.x, to.x), to.y - from.y];
+  const [x, y] = [deltaX(from.x, tile.x + 0.5), tile.y + 0.5 - from.y];
   if (Math.abs(x - dx / 2) > Math.abs(dx) / 2 + half || Math.abs(y - dy / 2) > Math.abs(dy) / 2 + half) return false;
   return Math.abs(dx * y - dy * x) <= (Math.abs(dx) + Math.abs(dy)) * half + 1e-6;
 }

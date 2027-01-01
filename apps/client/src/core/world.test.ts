@@ -99,3 +99,31 @@ test('the mount stays under its rider, and the cart is pulled behind', () => {
   expect(world.centre.x).toBeGreaterThan(45);
   expect(world.centre.x - world.entities.get(3)!.shown.x).toBeCloseTo(1.3, 2);
 });
+
+test('a passenger and the map glide with the mount', () => {
+  let now = 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const { world, tell } = setUp();
+  const at = (tick: number) => ({ x: 40 + tick * 1.1, y: 40, level: 0 });
+  tell('welcome', { player: 1, pos: at(0), now: 0, scale: 1 });
+  const enter = [
+    { id: 1, kind: 'player', def: 0, comps: { pos: at(0), ride: { carrier: 2, seat: 1 } } },
+    { id: 2, kind: 'animal', def: 0, comps: { pos: at(0), carrier: { riders: [3, 1], energy: 100 } } },
+  ];
+  const steps: number[] = [];
+  for (let tick = 0, x = at(0).x; now < 3000; now += 10) {
+    if (now >= 1000 + tick * 100) {
+      const moved = tick ? [1, 2].map((id) => ({ id, comps: { pos: at(tick) } })) : [];
+      tell('snapshot', { tick, reset: false, enter: tick ? [] : enter, change: moved, leave: [], self: { seq: 0, pos: at(tick), speed: 11 } });
+      tick++;
+    }
+    world.frame(10, { dx: 127, dy: 0, run: false });
+    expect(world.entities.get(2)!.shown).toEqual(world.centre);
+    steps.push(world.centre.x - x);
+    x = world.centre.x;
+  }
+  clock.mockRestore();
+  const settled = steps.slice(50);
+  expect(Math.min(...settled)).toBeGreaterThan(0.1);
+  expect(Math.max(...settled)).toBeLessThan(0.12);
+});

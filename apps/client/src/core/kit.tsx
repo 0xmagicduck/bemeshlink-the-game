@@ -18,24 +18,28 @@ export const Icon = ({ path }: { path: string }) => (
 );
 const CROSS = 'M6 6l12 12M18 6L6 18';
 
+/** Shared by the sheets, for one often replaces another: how many are open, and what had the focus before the first. */
+let sheets = 0;
+let opener: Element | null = null;
+const giveBack = (): void => {
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  opener = null;
+};
+
 /** An unfolded map sheet: title, content, close button. Takes the focus when it opens; the shell closes it on Escape. */
 export function Panel({ title, closeLabel, onClose, leaving = false, children }: { title: string; closeLabel: string; onClose: () => void; /** It folds back: seen, but gone */ leaving?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null);
-  const before = useRef<Element | null>(null);
-  const giveBack = (): void => {
-    const to = before.current;
-    before.current = null;
-    if (to instanceof HTMLElement && to.isConnected) to.focus();
-  };
   // Before the page is painted: on a phone the sheet hides the button that opened it, which then loses the focus.
   useLayoutEffect(() => {
     if (leaving) return giveBack();
-    before.current = document.activeElement;
+    const from = document.activeElement;
+    // In the place of another sheet, whose focus went with it: what opened the first one still waits.
+    if (!sheets || (from !== document.body && !from?.closest('.sheet'))) opener = from;
+    sheets++;
     ref.current?.focus();
+    // Gone without folding: reduced motion, or the object that gave it is lost. Once the page is up to date, unless something else took the focus.
+    return () => queueMicrotask(() => void (--sheets || document.activeElement !== document.body || giveBack()));
   }, [leaving]);
-  // Gone without folding: reduced motion, or the object that gave it is lost. Once the page is up to date, unless something else took the focus.
-  // A layout effect too: the other kind waits for an image, and a sheet closed before it would never give back.
-  useLayoutEffect(() => () => queueMicrotask(() => document.activeElement === document.body && giveBack()), []);
   return (
     <section ref={ref} class={leaving ? 'sheet sheet-leaving' : 'sheet'} tabIndex={-1} role="dialog" aria-label={title} inert={leaving}>
       <header class="sheet-head">

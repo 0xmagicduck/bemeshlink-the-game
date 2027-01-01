@@ -1,8 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { ports } from '../../tools/ports.ts';
-import { content } from '../../packages/content/src/index.ts';
-import { ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
+import { BRUSSELS, doorNear, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
@@ -30,6 +29,7 @@ test('a phone walks with one thumb and acts with the other; the line drops and c
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const p = new Player(await context.newPage());
   await p.enter();
+  await p.teleport(await openNear(BRUSSELS));
   await p.page.getByRole('button', { name: 'Sac' }).tap();
   await p.page.getByRole('button', { name: 'Bois, 5' }).tap();
   await p.page.getByRole('button', { name: 'Jeter' }).tap();
@@ -173,6 +173,14 @@ test('with the keyboard alone: a panel gives the focus back, even without motion
     await expect(page.getByRole('dialog', { name: 'Sac' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(bag).toBeFocused();
+    // Another panel in its place: the focus still comes back to what opened the first.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Sac' })).toBeFocused();
+    await page.keyboard.press('t');
+    await expect(page.getByRole('dialog', { name: 'Sac' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(bag).toBeFocused();
   }
 
   await bag.press('Enter');
@@ -194,18 +202,9 @@ test('with the keyboard alone: a panel gives the focus back, even without motion
 test('the roof stays open over the player while a door is used', async ({ page }) => {
   const p = new Player(page);
   await p.enter();
-  const at = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
-  const cell = zoneOf(zoneIdAt(at.x, at.y));
-  const middle = { x: (cell.x + 0.5) * ZONE_TILES, y: (cell.y + 0.5) * ZONE_TILES };
-  // In the house of the provisional generator, then next to its door.
-  await p.teleport(middle);
-  // Open or closed: another test may have been there.
-  const found = await page.waitForFunction(({ m, ids }) => {
-    for (let y = -6; y < 6; y++) for (let x = -6; x < 6; x++) if (ids.includes(bml.world.tile(m.x + x, m.y + y)?.object ?? 0)) return { x: m.x + x, y: m.y + y };
-    return undefined;
-  }, { m: middle, ids: ['door-closed', 'door-open'].map((key) => content.objects.need(key).id) });
-  const door = (await found.jsonValue())!;
-  await p.teleport({ x: door.x + 0.5, y: door.y + (door.y > middle.y ? -0.5 : 1.5) });
+  // Indoors, just behind the door of a house.
+  const door = await doorNear(BRUSSELS);
+  await p.teleport({ x: door.x + 0.5, y: door.y - 0.5 });
   /** The most opaque roof over the character, during so many images. */
   const over = (images: number): Promise<number> =>
     page.evaluate(async (n) => {
