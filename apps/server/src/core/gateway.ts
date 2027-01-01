@@ -53,6 +53,7 @@ class Sock implements Session {
   write(bytes: Uint8Array): void {
     if (!this.open) return;
     if (this.#ws.bufferedAmount > MAX_BACKLOG_BYTES) return this.#ws.terminate();
+    this.#core.gateway.sent += bytes.length;
     this.#ws.send(bytes);
   }
   send<K extends ServerMessageName>(name: K, data: ServerMessages[K]): void {
@@ -86,6 +87,8 @@ export class Gateway {
   #core: Core;
   #wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_FRAME });
   sessions = new Map<number, Sock>();
+  /** Bytes written to the sockets since the start. */
+  sent = 0;
   #byPlayer = new Map<number, Sock>();
   #timer: NodeJS.Timeout | undefined;
 
@@ -167,6 +170,11 @@ export class Gateway {
     if (host) this.#core.bus.send(host, 'player.detach', s.player);
   }
 
+  /** Messages between processes were lost, snapshots perhaps: those whose avatar is elsewhere look at everything again. */
+  refresh(): void {
+    for (const [player, s] of this.#byPlayer) if (s.host && s.host !== this.#core.bus.id) this.#core.detached('enter again', this.enter(s, player));
+  }
+
   /** Every second: an open socket whose avatar is simulated nowhere, because its host died or its message was lost. */
   rescue(): void {
     for (const [player, s] of this.#byPlayer) {
@@ -223,7 +231,8 @@ export class Gateway {
       });
       return;
     }
-    if (s.player === undefined) return s.refuse('error.notInWorld');
+    // Someone who keeps walking while his session resumes did nothing wrong.
+    if (s.player === undefined) return m.name === 'move' ? undefined : s.refuse('error.notInWorld');
     if (s.host) this.#core.bus.send(s.host, 'player.intent', [s.player, m, 0]);
     else if (s.waiting.length < MAX_WAITING && m.name !== 'move') s.waiting.push(m);
   }

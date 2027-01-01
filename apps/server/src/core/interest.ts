@@ -1,6 +1,9 @@
 import { type Snapshot, Writer } from '@bml/shared';
 import { type Ent, World } from './world.ts';
 
+/** What the lists of the protocol hold. The rest comes at the next tick. */
+const MAX_LISTED = 4096;
+
 /**
  * What one viewer must learn this tick. A viewer is a player, or a neighbouring process that keeps ghosts: both use
  * the same bytes, the `snapshot` layout of the protocol (a test checks that the schema reads what is written here).
@@ -17,10 +20,14 @@ export function writeSnapshot(world: World, tick: number, view: { known: Set<num
   for (const chunk of view.chunks) {
     for (const e of world.in(chunk)) {
       if (!shown(e)) continue;
-      if (!known.has(e.id)) enter.push(e);
-      else {
+      if (!known.has(e.id)) {
+        if (enter.length < MAX_LISTED) enter.push(e);
+      } else {
         seen++;
-        if (e.dirty) change.push(e);
+        if (!e.dirty) continue;
+        if (change.length < MAX_LISTED) change.push(e);
+        // Told as a whole next time.
+        else known.delete(e.id);
       }
     }
   }
@@ -30,6 +37,7 @@ export function writeSnapshot(world: World, tick: number, view: { known: Set<num
     for (const chunk of view.chunks) for (const e of world.in(chunk)) if (shown(e)) still.add(e.id);
     for (const id of known) {
       if (still.has(id)) continue;
+      if (leave.length === MAX_LISTED) break;
       // On his way to that very process: a "leave" now would make him vanish until he is adopted.
       if (!view.ghosts && world.entities.get(id)?.frozen) continue;
       leave.push(id);

@@ -31,6 +31,8 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     leaseMs: number(env, 'BML_LEASE_MS', 10_000),
     /** How long an avatar waits for its player after a disconnection. */
     lingerMs: number(env, 'BML_LINGER_MS', 10_000),
+    /** How long the same processes must have been there before occupied zones go to where they belong. */
+    rebalanceMs: number(env, 'BML_REBALANCE_MS', 15_000),
     zoneIdleMs: number(env, 'BML_ZONE_IDLE_MS', 30_000),
   };
 }

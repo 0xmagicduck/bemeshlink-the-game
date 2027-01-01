@@ -5,6 +5,9 @@ import type { Core } from './core.ts';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
 
+/** PostgreSQL or Valkey that does not answer by then is as good as dead. */
+const HEALTH_MS = 2000;
+
 const pathOf = (req: IncomingMessage): string => req.url?.split('?')[0] ?? '';
 /** A real answer: the proxy takes a silent cut for the death of this process. */
 export const refuseUpgrade = (socket: Duplex, status: string): void => void socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -51,7 +54,7 @@ export class Http {
       // A path that needs cleaning (`/api/..\metrics`) is refused: the proxy may have read another one in it.
       if (url?.pathname !== path) return void res.writeHead(400).end();
       if (path === '/healthz') return await this.#health(res);
-      if (path === '/metrics') return this.#metrics(req, res);
+      if (path === '/metrics') return this.#metrics(req, res, url);
       const handler = this.routes.get(`${req.method === 'HEAD' ? 'GET' : req.method} ${path}`) ?? this.#prefix(req.method ?? '', path);
       if (!handler) return void res.writeHead(404).end();
       await handler(req, res, url);
@@ -70,18 +73,29 @@ export class Http {
     return undefined;
   }
   async #health(res: ServerResponse): Promise<void> {
-    const ok = await Promise.all([this.#core.db.query('SELECT 1'), this.#core.bus.valkey.ping()]).then(() => !this.#core.stopping, () => false);
+    // At once when it stops, so that the proxy sends nobody here any more.
+    const answers = this.#core.stopping ? Promise.resolve(false) : Promise.all([this.#core.db.query('SELECT 1'), this.#core.bus.valkey.ping()]).then(() => !this.#core.stopping, () => false);
+    const ok = await Promise.race([answers, new Promise<boolean>((done) => setTimeout(done, HEALTH_MS, false).unref())]);
     res.writeHead(ok ? 200 : 503, { 'content-type': 'text/plain' }).end(ok ? 'ok' : 'unavailable');
   }
-  /** Never public: from the machine itself, or with the token. */
-  #metrics(req: IncomingMessage, res: ServerResponse): void {
-    const { config, tickTimes, world, gateway, hooks, persistence } = this.#core;
+  /**
+   * Never public: from the machine itself, or with the token. Totals only, never an id, a name or a place.
+   * `?ticks=<n>` looks at the last n ticks instead of the last minute.
+   */
+  #metrics(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    const { config, tick, ticks, world, gateway, hooks, persistence, bus } = this.#core;
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') && !req.headers['x-forwarded-for'];
     if (config.metricsToken ? req.headers.authorization !== `Bearer ${config.metricsToken}` : !local) return void res.writeHead(403).end();
-    const sorted = tickTimes.toSorted((a, b) => a - b);
-    const at = (q: number): number => sorted[Math.floor((sorted.length - 1) * q)] ?? 0;
+    const last = Math.max(Number(url.searchParams.get('ticks')) || 600, 1);
+    const spread = (name: string, list: number[]): Record<string, number> => {
+      const sorted = list.slice(-last).toSorted((a, b) => a - b);
+      return Object.fromEntries(Object.entries({ p50: 0.5, p95: 0.95, p99: 0.99, max: 1 }).map(([q, at]) => [`${name}_${q}`, sorted[Math.floor((sorted.length - 1) * at)] ?? 0]));
+    };
+    const memory = process.memoryUsage();
+    const cpu = process.cpuUsage();
     const values: Record<string, number> = {
-      tick_ms_p50: at(0.5), tick_ms_p95: at(0.95), players: world.players.size, sessions: gateway.sessions.size, zones: world.zones.size, entities: world.entities.size, flush_ms: persistence.lastMs, rss_bytes: process.memoryUsage.rss(),
+      ...spread('tick_ms', ticks.ms), ...spread('loop_delay_ms', ticks.blocked), ticks_total: tick, cpu_seconds_total: (cpu.user + cpu.system) / 1e6, rss_bytes: memory.rss, heap_bytes: memory.heapUsed,
+      players: world.players.size, sessions: gateway.sessions.size, zones: world.zones.size, entities: world.entities.size, processes: bus.peers.length, sent_bytes_total: gateway.sent, flush_ms: persistence.lastMs, flush_pending: persistence.pending,
     };
     for (const [name, read] of hooks.gauges) values[name] = read();
     res.writeHead(200, { 'content-type': 'text/plain' }).end(Object.entries(values).map(([k, v]) => `bml_${k} ${v}\n`).join(''));
