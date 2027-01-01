@@ -204,3 +204,48 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   expect(caraName).toBeTruthy();
   expect(problems).toEqual([]);
 });
+
+test('an invitation travels by radio, and is answered with the keyboard alone', async ({ browser }, info) => {
+  const problems: string[] = [];
+  const [ada, bob] = (await Promise.all([phone, computer].map((s) => person(browser, s, problems)))) as [Player, Player];
+  const at = await openNear(BRUSSELS, 6);
+  await ada.command('weather', 'clear', 0);
+  for (const p of [ada, bob]) await p.command('give', item('mesh-companion'), 1);
+  await ada.teleport(at);
+  // Beyond voice, within the reach of a small set.
+  await bob.teleport(await openNear({ x: at.x + 60, y: at.y }, 2));
+  await ada.send('clan.create', { name: 'Veilleurs du Ru', tag: 'VDR', color: 0x86a656 });
+  await open(ada);
+  await button(ada, 'Inviter').click();
+  await expect(sheet(ada).getByText('Personne sans clan à portée de voix.')).toBeVisible();
+  await expect(sheet(ada).getByText('Aucun contact sur le mesh. Entendez d’abord quelqu’un.')).toBeVisible();
+
+  // His voice first: one invites somebody, not a name.
+  await button(bob, /^Radio/).click();
+  await bob.page.getByRole('button', { name: /^Public/ }).click();
+  await bob.page.getByRole('textbox', { name: /^Message/ }).fill('ici Bob, il y a du pain');
+  await button(bob, 'Émettre').click();
+  await expect(ada.page.getByLabel('Contact')).toBeVisible({ timeout: 30_000 });
+  await picture(ada, info, '30-inviter-radio');
+  await button(ada, 'Émettre l’invitation').click();
+  await expect(ada.page.getByText(/^L’invitation est partie vers/)).toBeVisible();
+  await bob.page.keyboard.press('Escape');
+  await expect(bob.page.getByText(/vous invite : Veilleurs du Ru/)).toBeVisible({ timeout: 60_000 });
+  await bob.page.keyboard.press('KeyC');
+  await expect(sheet(bob)).toBeVisible();
+  const join = button(bob, 'Rejoindre');
+  for (let i = 0; i < 4 && !(await join.evaluate((e) => e === document.activeElement)); i++) await bob.page.keyboard.press('Tab');
+  await bob.page.keyboard.press('Enter');
+  await expect(sheet(bob).getByText('2 sur 64')).toBeVisible();
+
+  // The same in English, after a reload: everything is told again.
+  await bob.page.evaluate(() => localStorage.setItem('bml.lang', 'en'));
+  await bob.page.reload();
+  await bob.ready();
+  await bob.page.keyboard.press('KeyC');
+  await expect(sheet(bob).getByText('2 of 64')).toBeVisible();
+  await bob.page.getByRole('tab', { name: 'Ledger' }).click();
+  await expect(sheet(bob).getByText('The ledger stayed at the chest')).toBeVisible();
+  await picture(bob, info, '31-english');
+  expect(problems).toEqual([]);
+});
