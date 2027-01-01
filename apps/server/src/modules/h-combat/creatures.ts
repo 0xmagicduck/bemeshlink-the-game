@@ -227,13 +227,13 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
 
   // ---- What each one does ---------------------------------------------------------------------------------------------
   /** Runs at the prey and strikes when it is there. */
-  function chase(b: Brain, p: Entity, t: number, pace = 1): void {
+  function chase(b: Brain, p: Entity, t: number, pace = 1, share = 1): void {
     b.pace = pace;
     b.lastPrey = p.pos;
     if (distance(b.e.pos, p.pos) <= reach(b, p) - 0.25 && clear(b.e.pos, p.pos)) {
       // Here is close enough: it does not climb on him.
       b.go = undefined;
-      return windup(b, p.pos, t);
+      return windup(b, p.pos, t, share);
     }
     mood(b, 'chasing');
     b.go = p.pos;
@@ -385,14 +385,17 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
         [b.mode, b.until] = ['out', t + 5000];
         // Once, very hard. Then it is only a small animal.
         b.cool = 0;
-        return distance(b.e.pos, p.pos) < reach(b, p) ? windup(b, p.pos, t, 2) : chase(b, p, t, 2);
+        chase(b, p, t, 2, 2);
+        b.shots = b.strike ? 0 : 1;
+        return;
       }
       if (!p || t > b.until) {
         [b.go, b.pace] = [b.home, 0.8];
         if (distance(b.e.pos, b.home) < 1) b.mode = '';
         return mood(b, 'calm');
       }
-      chase(b, p, t);
+      chase(b, p, t, 1, b.shots ? 2 : 1);
+      if (b.strike) b.shots = 0;
     },
     charge(b, seen, t) {
       if (b.mode === 'run') return;

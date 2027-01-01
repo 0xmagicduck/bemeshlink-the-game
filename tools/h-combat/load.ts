@@ -2,6 +2,7 @@ import { content } from '@bml/content';
 import { type Vec, ZONE_TILES, distance, lonLatToTile, rng, zoneIdAt, zoneOf } from '@bml/shared';
 import { dirOf } from '@bml/shared/rules/h-combat/index';
 import { spawn } from 'node:child_process';
+import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
@@ -15,7 +16,8 @@ import { freshDatabase, valkeyUrl } from '../ports.ts';
  *   node --env-file-if-exists=.env tools/h-combat/load.ts [--players 100] [--mobs 300] [--radius 60] [--seconds 60] [--profile]
  *
  * Every player walks, strikes the nearest creature once a second, and one in five has a bow. The dead (on both sides)
- * are replaced every three seconds. Exits with 1 when the tick p95 is not under 50 ms.
+ * are replaced every three seconds. On a busy machine read the processor time per tick and the load: ticks also wait for
+ * a free core. Exits with 1 when the tick p95 is not under 50 ms.
  */
 const { values } = parseArgs({
   options: { players: { type: 'string', default: '100' }, mobs: { type: 'string', default: '300' }, radius: { type: 'string', default: '60' }, seconds: { type: 'string', default: '60' }, profile: { type: 'boolean', default: false } },
@@ -122,7 +124,7 @@ const ms = (v: number | undefined): string => (v ?? NaN).toFixed(1);
 console.table({
   players: m.players, 'creatures (mean)': Math.round(counts.reduce((a, b) => a + b, 0) / counts.length), 'creatures (least)': Math.min(...counts), entities: m.entities,
   'tick p50 (ms)': ms(m.tick_ms_p50), 'tick p95 (ms)': ms(m.tick_ms_p95), 'tick p99 (ms)': ms(m.tick_ms_p99), 'tick max (ms)': ms(m.tick_ms_max),
-  'ticks per second': ms(ticks / SECONDS), 'cpu (%)': Math.round(((m.cpu_seconds_total! - before.cpu_seconds_total!) / SECONDS) * 100), 'blows sent per second': ms(blows / SECONDS), 'effects told per second': ms(seen / SECONDS), 'sockets lost': bots.filter((b) => b.closed).length,
+  'processor per tick, all included (ms)': ms(((m.cpu_seconds_total! - before.cpu_seconds_total!) * 1000) / ticks), 'load of the machine': ms(loadavg()[0]), 'ticks per second': ms(ticks / SECONDS), 'cpu (%)': Math.round(((m.cpu_seconds_total! - before.cpu_seconds_total!) / SECONDS) * 100), 'blows sent per second': ms(blows / SECONDS), 'effects told per second': ms(seen / SECONDS), 'sockets lost': bots.filter((b) => b.closed).length,
 });
 for (const [line, n] of complaints) console.log(`[server, ${n} times] ${line}`);
 const ok = m.tick_ms_p95! < OBJECTIVE_MS && bots.every((b) => !b.closed);

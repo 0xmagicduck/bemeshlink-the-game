@@ -407,7 +407,8 @@ test('each creature has its manners: one runs, one waits, one circles, one charg
   // It does not move while one passes at a distance; then it strikes once, twice as hard.
   const [adder] = await spawn(c, 'adder', 1, 6);
   const nest = adder!.pos;
-  await wait(1200);
+  await c.until('asleep', () => adder!.comps.mood === 'sleeping');
+  await wait(1000);
   expect([adder!.comps.mood, distance(nest, adder!.pos)]).toEqual(['sleeping', 0]);
   await c.walk({ x: nest.x - 1.2, y: nest.y });
   await c.until('bitten', () => all(c, 'combat.hit').some((h) => h.target === c.id));
