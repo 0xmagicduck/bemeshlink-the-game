@@ -17,7 +17,8 @@ test('the names of players who stand together do not overlap', async ({ browser 
   const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext({ viewport: { width: 480, height: 480 } })));
   const players = await Promise.all(contexts.map(async (c) => new Player(await c.newPage())));
   await Promise.all(players.map((p) => p.enter('Namur')));
-  const at = await players[0]!.position();
+  // Away from the walls: in a house nobody would see their names.
+  const at = await openNear(await players[0]!.position());
   await Promise.all(players.map((p, i) => p.teleport({ x: at.x + i * 0.6, y: at.y })));
   await expect.poll(async () => (await names(players[0]!.page)).length).toBe(2);
   const [a, b] = (await names(players[0]!.page)) as [Box, Box];
