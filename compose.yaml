@@ -1,6 +1,6 @@
 # The whole game on http://localhost:8080 with `docker compose up`.
 # The database password defaults to a local value: PostgreSQL is not published outside of the compose network.
-# In production, set POSTGRES_PASSWORD and, to read /metrics, BML_METRICS_TOKEN (see docs/DEPLOY.md).
+# In production, set POSTGRES_PASSWORD and BML_METRICS_TOKEN: see the README.
 x-server: &server
   image: bemeshlink-game-server
   build: { context: ., dockerfile: infra/Dockerfile, target: server }

@@ -3,6 +3,8 @@ import { type ClientMessages, blurPosition, clientProtocol, lonLatToTile, zoneId
 
 const HOME = { latitude: 50.846_712, longitude: 4.352_345 };
 
+test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
+
 test('a shared location never leaves the browser: only a random point of its cell does', async ({ browser }) => {
   const context = await browser.newContext({ geolocation: HOME, permissions: ['geolocation'] });
   const page = await context.newPage();

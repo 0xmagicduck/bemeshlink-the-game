@@ -5,6 +5,8 @@ import { content, tileSolid } from '../../packages/content/src/index.ts';
 import { type Vec, WORLD_TILES, ZONE_TILES, indexInZone, lonLatToTile, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
 import { Player } from '../game.ts';
 
+test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
+
 /** A clear row across the border between process 0 (even column) and process 1. */
 async function findBorder(): Promise<Vec> {
   const at = lonLatToTile({ lon: 4.3517, lat: 50.8466 });

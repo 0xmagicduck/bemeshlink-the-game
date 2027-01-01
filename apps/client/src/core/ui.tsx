@@ -23,6 +23,14 @@ export class Ui {
   screen = computed(() => this.screens.value.find((s) => s.when.value));
   #next = 1;
 
+  constructor() {
+    // On the window: the focus may have left the panel, with a button that was disabled for example.
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (this.menu.value) this.menu.value = undefined;
+      else this.opened.value = undefined;
+    });
+  }
   toast(level: string, text: string): void {
     const toast = { id: this.#next++, level, text };
     // The same words twice in a row are one piece of news.
@@ -82,7 +90,7 @@ function Menu({ ui }: { ui: Ui }) {
   if (!menu) return null;
   const close = (): void => void (ui.menu.value = undefined);
   return (
-    <div class="menu" ref={first} role="menu" aria-label={menu.entity.comps.name ?? t('ui.actions')} onKeyDown={(e) => e.key === 'Escape' && close()}>
+    <div class="menu" ref={first} role="menu" aria-label={menu.entity.comps.name ?? t('ui.actions')}>
       {menu.actions.map((a) => (
         <Button
           key={a.label}

@@ -11,7 +11,7 @@ export const Icon = ({ path }: { path: string }) => (
   </svg>
 );
 
-/** Title, content, close button. Takes the focus when it opens; Escape closes it. */
+/** Title, content, close button. Takes the focus when it opens; the shell closes it on Escape. */
 export function Panel({ title, closeLabel, onClose, children }: { title: string; closeLabel: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -20,18 +20,7 @@ export function Panel({ title, closeLabel, onClose, children }: { title: string;
     return () => before instanceof HTMLElement && before.isConnected && before.focus();
   }, []);
   return (
-    <section
-      ref={ref}
-      class="panel"
-      tabIndex={-1}
-      role="dialog"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        onClose();
-      }}
-    >
+    <section ref={ref} class="panel" tabIndex={-1} role="dialog" aria-label={title}>
       <header class="panel-head">
         <h2>{title}</h2>
         <button type="button" class="btn btn-quiet btn-icon" aria-label={closeLabel} onClick={onClose}>
