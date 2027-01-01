@@ -1,0 +1,50 @@
+import type { Page } from '@playwright/test';
+import type { ClientMessageName, ClientMessages, Vec } from '../packages/shared/src/index.ts';
+
+/** Helpers over `globalThis.bml`, which the client exposes only to a server in test mode. */
+type Handle = {
+  world: { me: { value?: { id: number } }; predicted: Vec; entities: Map<number, { kind: string; comps: { name?: string }; shown: Vec }>; containers: { value: Map<number, { slots: ({ item: number; qty: number } | undefined)[] }> }; blocked(x: number, y: number): boolean; chunks: Map<number, unknown> };
+  net: { drop(): void };
+  send(name: string, data: unknown): void;
+};
+declare const bml: Handle;
+
+export class Player {
+  readonly page: Page;
+  constructor(page: Page) {
+    this.page = page;
+  }
+  /** Guest, then a city by hand: the whole path of someone who refuses to share a location. */
+  async enter(city = 'Bruxelles'): Promise<void> {
+    await this.page.goto('/');
+    await this.page.getByRole('button', { name: 'Jouer' }).click();
+    await this.page.getByRole('button', { name: 'Choisir une ville' }).click();
+    await this.page.getByLabel('Ville').selectOption(city);
+    await this.page.getByRole('button', { name: 'Apparaître ici' }).click();
+    await this.ready();
+  }
+  async ready(): Promise<void> {
+    await this.page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+    await this.page.waitForFunction(() => bml.world.me.value && bml.world.chunks.size >= 9);
+  }
+  id = (): Promise<number> => this.page.evaluate(() => bml.world.me.value!.id);
+  position = (): Promise<Vec> => this.page.evaluate(() => ({ ...bml.world.predicted }));
+  send = <K extends ClientMessageName>(name: K, data: ClientMessages[K]): Promise<void> => this.page.evaluate(([n, d]) => bml.send(n as string, d), [name, data] as const);
+  command = (name: string, ...args: (string | number)[]): Promise<void> => this.send('admin.command', { name, args: args.map(String) });
+  async teleport(to: Vec): Promise<void> {
+    await this.command('tp', to.x, to.y);
+    await this.page.waitForFunction(({ x, y }) => bml.world.me.value && Math.hypot(bml.world.predicted.x - x, bml.world.predicted.y - y) < 20 && bml.world.chunks.size >= 9, to);
+  }
+  sees = (id: number): Promise<boolean> => this.page.evaluate((i) => bml.world.entities.has(i), id);
+  where = (id: number): Promise<Vec | undefined> => this.page.evaluate((i) => bml.world.entities.get(i)?.shown, id);
+  inventory = (): Promise<string> => this.page.evaluate(() => JSON.stringify([...bml.world.containers.value.values()].map((c) => c.slots)));
+  /** Holds a key until the avatar has passed a column. */
+  async walkTo(x: number): Promise<void> {
+    const key = (await this.position()).x < x ? 'd' : 'q';
+    const code = key === 'd' ? 'KeyD' : 'KeyA';
+    await this.page.keyboard.down(code);
+    await this.page.waitForFunction(({ x: goal, east }) => (east ? bml.world.predicted.x >= goal : bml.world.predicted.x <= goal), { x, east: key === 'd' }, { timeout: 20_000 });
+    await this.page.keyboard.up(code);
+  }
+  cut = (): Promise<void> => this.page.evaluate(() => bml.net.drop());
+}

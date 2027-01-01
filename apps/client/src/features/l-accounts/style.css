@@ -1,0 +1,24 @@
+.relief { position: absolute; inset: 0; width: 100%; height: 100%; }
+.title { position: relative; display: grid; align-items: end; min-height: 100%; padding: 1.5rem; }
+.title-text { position: relative; display: grid; gap: 1rem; justify-items: start; max-width: 32rem; padding-bottom: max(2rem, 12dvh); }
+.title h1 { font-size: clamp(2.75rem, 12vw, 5.5rem); font-style: italic; letter-spacing: -0.02em; }
+.lead { font-size: 1.125rem; text-shadow: 0 0 12px var(--ink-0), 0 0 4px var(--ink-0); }
+.note { color: var(--soft); text-shadow: 0 0 8px var(--ink-0); }
+.title .btn-primary { min-height: 3.25rem; padding-inline: 1.75rem; font-size: 1.125rem; }
+.language { justify-self: end; }
+.title > .language { position: absolute; top: 1rem; right: 1rem; }
+.arrival { display: grid; grid-template-rows: minmax(11rem, 34dvh) auto; min-height: 100%; }
+.arrival figure { position: relative; margin: 0; overflow: hidden; border-bottom: 1px solid var(--line); }
+.arrival figcaption { position: absolute; left: 1rem; right: 1rem; bottom: 0.5rem; font: italic 0.9375rem/1.35 var(--serif); color: var(--text); text-align: center; text-shadow: 0 0 6px var(--ink-0), 0 0 2px var(--ink-0); }
+.arrival-text { display: grid; gap: 0.875rem; align-content: start; padding: 0.5rem 1.25rem 2rem; max-width: 36rem; }
+.arrival h1 { font-size: 1.75rem; }
+.choices { display: grid; gap: 0.625rem; margin-top: 0.5rem; }
+.choices .btn { text-align: center; }
+.problem { padding-inline-start: 0.75rem; border-inline-start: 4px solid var(--alert); }
+@media (min-width: 56rem) {
+  .title { padding: 4rem; }
+  .arrival { grid-template: 1fr / 1fr 1fr; }
+  .arrival figure { border-bottom: 0; border-inline-end: 1px solid var(--line); }
+  .arrival-text { align-content: center; padding: 2rem 4rem; }
+  .arrival h1 { font-size: 2.25rem; }
+}

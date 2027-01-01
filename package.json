@@ -14,11 +14,12 @@
   "scripts": {
     "infra:up": "node --env-file-if-exists=.env tools/infra.ts up -d --wait",
     "infra:down": "node --env-file-if-exists=.env tools/infra.ts down",
+    "dev": "node --env-file-if-exists=.env tools/dev.ts",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:int": "vitest run --project int --passWithNoTests",
-    "test:e2e": "playwright test --pass-with-no-tests",
+    "test:e2e": "playwright test",
     "build": "vite build apps/client",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },

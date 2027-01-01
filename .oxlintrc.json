@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": { "correctness": "error", "suspicious": "error" },
-  "rules": { "no-console": "off", "no-shadow": "off", "unicorn/consistent-function-scoping": "off", "unicorn/require-module-specifiers": "off" },
+  "rules": { "no-console": "off", "no-shadow": "off", "unicorn/consistent-function-scoping": "off", "unicorn/require-module-specifiers": "off", "unicorn/no-array-fill-with-reference-type": "off" },
   "ignorePatterns": ["**/dist", "data"]
 }

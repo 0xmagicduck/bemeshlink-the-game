@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+import { type ClientMessages, blurPosition, clientProtocol, lonLatToTile, zoneIdAt } from '../../packages/shared/src/index.ts';
+
+const HOME = { latitude: 50.846_712, longitude: 4.352_345 };
+
+test('a shared location never leaves the browser: only a random point of its cell does', async ({ browser }) => {
+  const context = await browser.newContext({ geolocation: HOME, permissions: ['geolocation'] });
+  const page = await context.newPage();
+  const sent: ClientMessages['spawn.choose'][] = [];
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url() + (r.postData() ?? '')));
+  page.on('websocket', (ws) =>
+    ws.on('framesent', ({ payload }) => {
+      const m = clientProtocol.decode(payload as Buffer);
+      if (m.name === 'spawn.choose') sent.push(m.data);
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Jouer' }).click();
+  // The explanation comes first; the browser asks only after the button.
+  await expect(page.getByText('reste sur cet appareil')).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await page.getByRole('button', { name: 'Apparaître près de chez moi' }).click();
+  await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+  const real = lonLatToTile({ lon: HOME.longitude, lat: HOME.latitude });
+  expect(sent).toHaveLength(1);
+  const { pos } = sent[0]!;
+  expect(zoneIdAt(pos.x, pos.y)).toBe(zoneIdAt(real.x, real.y));
+  // A whole tile drawn at random: the fraction of the real position is gone.
+  expect([pos.x % 1, pos.y % 1]).toEqual([0, 0]);
+  expect(blurPosition({ lon: HOME.longitude, lat: HOME.latitude }, () => 0)).not.toEqual(pos);
+  expect(requests.filter((r) => /50[.,]8467|4[.,]3523/.test(r))).toEqual([]);
+});
+
+test('a refusal leads to a manual choice', async ({ browser }) => {
+  const context = await browser.newContext({ permissions: [], viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Jouer' }).tap();
+  await page.getByRole('button', { name: 'Apparaître près de chez moi' }).tap();
+  await expect(page.getByRole('alert')).toContainText('Choisissez une ville');
+  await page.getByRole('button', { name: 'Apparaître ici' }).tap();
+  await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+});

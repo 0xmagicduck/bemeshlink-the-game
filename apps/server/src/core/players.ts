@@ -79,8 +79,11 @@ export class Players {
     return enter;
   }
   async #load(id: number, gateway: string): Promise<void> {
-    const { db, world, config, clock, mailbox } = this.#core;
+    const { db, world, config, clock, mailbox, zones } = this.#core;
     if (this.#attachById(id, gateway)) return;
+    const { rows: places } = await db.query<{ x: number; y: number }>('SELECT x, y FROM players WHERE id = $1', [id]);
+    // The lease may be ours and the zone still loading.
+    if (places[0]) await zones.ensure(zoneIdAt(places[0].x, places[0].y));
     const { rows } = await db.query<{ name: string; account_id: number; x: number; y: number; epoch: number; comps: PartialComponents; data: Record<string, object> }>(
       'UPDATE players SET epoch = epoch + 1, owner = $2 WHERE id = $1 RETURNING name, account_id, x, y, epoch, comps, data',
       [id, config.id],
