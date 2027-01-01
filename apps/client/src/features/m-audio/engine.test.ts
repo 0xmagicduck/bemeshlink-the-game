@@ -35,7 +35,7 @@ class Box {
 }
 const names = ['GainNode', 'StereoPannerNode', 'BiquadFilterNode', 'ConvolverNode', 'DynamicsCompressorNode', 'WaveShaperNode'];
 for (const name of names) vi.stubGlobal(name, Box);
-vi.stubGlobal('AudioContext', class {});
+vi.stubGlobal('AudioContext', Box);
 afterAll(() => vi.unstubAllGlobals());
 
 let t = 0;

@@ -22,7 +22,7 @@ function asked(): Map<string, string> {
     for (const [, call] of text.matchAll(/\b(?:cue|sustain)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
     for (const [, name] of text.matchAll(/'effect', \{[^}]*?\bkey: '([\w.-]+)'/g)) found.set(name!, file);
     // Here the names come from tables.
-    if (/m-audio\/(listen|around)\.ts$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine)\.[\w-]+)'/g)) if (name! in CUES) found.set(name!, file);
+    if (/m-audio\/(listen|around)\.ts$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine)\.[\w-]+)'/g)) if (CUES[name!]) found.set(name!, file);
   }
   return found;
 }
@@ -108,6 +108,10 @@ describe('what is heard', () => {
         expect(x.length / RATE, 'seconds').toBeLessThan(9);
       }
     }
+  });
+  test('a sound that is cut short is folded to nothing first', () => {
+    const [x] = render({ layers: [{ tone: 'sine', hz: 440, hold: 0.2 }], level: -20 }, 1) as [Float32Array];
+    expect(x.subarray(-20).every((v) => Math.abs(v) < 0.02)).toBe(true);
   });
   test('no sound is a surprise: nothing passes -17 LUFS, and only what kills comes near', () => {
     for (const [key, { level }] of Object.entries(CUES)) expect(level, key).toBeLessThan(/explosion|collapse|shoot|thunder/.test(key) ? -17 : -23);

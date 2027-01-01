@@ -12,29 +12,32 @@ const shots = process.env.BML_SHOTS;
 
 type Counts = { voices: number; lasting: number; notes: number; playing: string[] };
 type Sound = { engine: { cue(key: string, params: object): void; out: AudioNode; counts(): Counts }; context: AudioContext };
-declare const globalThis: { bmlSound?: Sound; cues: string[]; peak(): number } & typeof window;
+declare const bmlSound: Sound;
+declare const bmlCues: string[];
+declare const bmlPeak: () => number;
 
 /** From now on, every cue that reaches the engine is written down, and what leaves for the ears is measured. */
 const spy = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const { engine, context } = globalThis.bmlSound!;
+    const { engine, context } = bmlSound;
     const cue = engine.cue.bind(engine);
-    globalThis.cues = [];
+    const heard: string[] = [];
     engine.cue = (key, params) => {
-      globalThis.cues.push(key);
+      heard.push(key);
       cue(key, params);
     };
     const meter = new AnalyserNode(context, { fftSize: 32_768 });
     engine.out.connect(meter);
     const x = new Float32Array(meter.fftSize);
-    globalThis.peak = () => {
+    const level = (): number => {
       meter.getFloatTimeDomainData(x);
       return x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
     };
+    Object.assign(globalThis, { bmlCues: heard, bmlPeak: level });
   });
-const cues = (page: Page): Promise<string[]> => page.evaluate(() => globalThis.cues);
-const peak = (page: Page): Promise<number> => page.evaluate(() => globalThis.peak());
-const counts = (page: Page): Promise<Counts> => page.evaluate(() => globalThis.bmlSound!.engine.counts());
+const cues = (page: Page): Promise<string[]> => page.evaluate(() => bmlCues);
+const peak = (page: Page): Promise<number> => page.evaluate(() => bmlPeak());
+const counts = (page: Page): Promise<Counts> => page.evaluate(() => bmlSound.engine.counts());
 const heard = (page: Page, key: string, timeout = 10_000): Promise<void> => expect.poll(() => cues(page), { timeout }).toContain(key);
 
 async function enter(browser: Browser, size = { width: 390, height: 844 }): Promise<{ p: Player; problems: string[] }> {
@@ -43,7 +46,7 @@ async function enter(browser: Browser, size = { width: 390, height: 844 }): Prom
   page.on('pageerror', (e) => problems.push(e.message));
   const p = new Player(page);
   await p.enter();
-  await page.waitForFunction(() => globalThis.bmlSound?.context.state === 'running');
+  await page.waitForFunction(() => 'bmlSound' in globalThis && bmlSound.context.state === 'running');
   await spy(page);
   return { p, problems };
 }
@@ -89,7 +92,7 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
-  const state = (): Promise<string> => p.page.evaluate(() => globalThis.bmlSound!.context.state);
+  const state = (): Promise<string> => p.page.evaluate(() => bmlSound.context.state);
   await hide(true);
   await expect.poll(state).toBe('suspended');
   await hide(false);
@@ -111,7 +114,7 @@ test('steps and a door are heard, by the one who acts and by the one beside him;
 
   const open = await openNear(BRUSSELS);
   await ada.teleport(open);
-  const growl = (): Promise<void> => ada.page.evaluate(({ x, y }) => globalThis.bmlSound!.engine.cue('mob.threat', { at: { x: x - 6, y }, variant: 'wolf' }), open);
+  const growl = (): Promise<void> => ada.page.evaluate(({ x, y }) => bmlSound.engine.cue('mob.threat', { at: { x: x - 6, y }, variant: 'wolf' }), open);
   await growl();
   await ada.page.waitForTimeout(400);
   await expect(ada.page.getByText('Loup menace')).toHaveCount(0);
