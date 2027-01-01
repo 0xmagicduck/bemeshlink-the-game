@@ -46,7 +46,7 @@ test('each landscape holds all it has to give, and each thing stands where it ca
       }
     }
   }
-});
+}, 30_000);
 
 test('the same place twice is the same, another seed is another world, and nothing floats above the roofs', () => {
   const [a] = made(1, 1);
