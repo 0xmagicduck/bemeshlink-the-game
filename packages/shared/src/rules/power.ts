@@ -10,12 +10,15 @@ const STEP_MS = 5 * 60_000;
 /** Beyond this, a day is representative: a base left for a month must not cost thousands of steps. */
 const MAX_STEPS = 24 * 12;
 
+/** Share of the sun that a world event hides there and then, 0 to 1. Lot J answers in every server process; nothing is hidden without it. */
+export const haze = { at: (_now: number, _x: number, _y: number): number => 0 };
+
 /** Average supply in watts at a time and place. */
 export function supplyAt(load: PowerLoad, now: number, x: number, y: number): number {
   const constant = (load.fuel ?? []).reduce((w, f) => (now < f.until ? w + f.w : w), load.supplyW);
   if (load.solarW === 0 && load.windW === 0) return constant;
   const sky = weatherAt(now, x, y);
-  const sun = daylight(now, x) * (sky.kind === 'clear' ? 1 : sky.kind === 'cloudy' || sky.kind === 'fog' ? 0.5 : 0.2);
+  const sun = daylight(now, x) * (sky.kind === 'clear' ? 1 : sky.kind === 'cloudy' || sky.kind === 'fog' ? 0.5 : 0.2) * (1 - haze.at(now, x, y));
   return constant + load.solarW * sun + load.windW * Math.min(sky.wind / 12, 1);
 }
 
