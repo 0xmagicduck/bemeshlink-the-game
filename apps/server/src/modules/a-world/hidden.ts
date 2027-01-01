@@ -1,5 +1,5 @@
 import { content, tileSolid } from '@bml/content';
-import { type Poi, type Rng, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, emptyTerrain, heightAt, roomAround, zoneOrigin } from '@bml/shared';
+import { CHUNK_TILES, type Poi, type Rng, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, emptyTerrain, heightAt, roomAround, zoneOrigin } from '@bml/shared';
 import type { Surface } from './generate.ts';
 
 /**
@@ -23,19 +23,21 @@ const WET = new Set(content.grounds.list.filter((g) => g.water).map((g) => g.id)
 const at = (x: number, y: number): number => y * ZONE_TILES + x;
 
 /**
- * Outcrops of each ore in a zone that would be all of one landscape. Each ore has its country, two to four minutes apart there;
- * galena is a little everywhere, because the first receiver needs it. A prospector reads the ground. Lot E counts on these
+ * Outcrops of each ore in a zone that would be all of one landscape. Each ore has its country, two to four minutes apart there.
+ * Galena is everywhere, because the first receiver needs it. Most starting cities have neither hill nor moor nor coast within a
+ * quarter of an hour: some tin in town, some quartz in plains and woods, twice as rare as in their country, lead to the first
+ * radio from any of them. A prospector reads the ground. Lot E counts on these
  * figures (`every` in `packages/content/src/e-content/sources.ts`): `tools/e-content/distances.test.ts` compares.
  */
 const OUTCROPS: Record<string, Record<string, number>> = {
-  plain: { 'ore-flint': 16, 'ore-clay': 16, 'ore-galena': 10 },
-  forest: { 'ore-coal': 18, 'ore-iron': 14, 'ore-galena': 10 },
+  plain: { 'ore-flint': 16, 'ore-clay': 16, 'ore-galena': 10, 'ore-quartz': 8 },
+  forest: { 'ore-coal': 18, 'ore-iron': 14, 'ore-galena': 10, 'ore-quartz': 8 },
   upland: { 'ore-copper': 18, 'ore-galena': 18, 'ore-tin': 14, 'ore-quartz': 14, 'ore-iron': 14, 'ore-silver': 8 },
   farmland: { 'ore-flint': 16, 'ore-clay': 16, 'ore-galena': 10 },
   heath: { 'ore-iron': 18, 'ore-tin': 14, 'ore-galena': 10 },
-  wetland: { 'ore-clay': 20, 'ore-iron': 14, 'ore-galena': 10 },
+  wetland: { 'ore-clay': 36, 'ore-iron': 26, 'ore-galena': 18 },
   coast: { 'ore-flint': 16, 'ore-quartz': 14, 'ore-clay': 12 },
-  town: { 'ore-galena': 18, 'ore-clay': 10 },
+  town: { 'ore-galena': 18, 'ore-clay': 10, 'ore-tin': 8 },
   industrial: { 'ore-coal': 18, 'ore-copper': 14, 'ore-galena': 10 },
   desert: { 'ore-copper': 18, 'ore-quartz': 18, 'ore-silver': 10, 'ore-galena': 10 },
   snowfield: { 'ore-iron': 18, 'ore-quartz': 18, 'ore-silver': 10, 'ore-galena': 10 },
@@ -77,23 +79,44 @@ export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
   };
 
   // Outcrops: a few blocks of the same ore, never touching, so that they shut nobody in. The place decides of the ore, then
-  // the blocks look for bare ground around it: a street or a wood does not send them all to the next meadow.
-  const outcrop = (cx: number, cy: number, key: string): void => {
-    for (let k = rng.int(2, 4), tries = 40; k > 0 && tries > 0; tries--) {
+  // the blocks look for bare ground around it: a street or a wood does not send them all to the next meadow. Returns how many
+  // found none.
+  const outcrop = (cx: number, cy: number, key: string, blocks: number): number => {
+    for (let tries = 40; blocks > 0 && tries > 0; tries--) {
       const [x, y] = [cx + rng.int(-5, 5), cy + rng.int(-5, 5)];
       if (!free(x, y, 1)) continue;
       put(x, y, key);
-      k--;
+      blocks--;
     }
+    return blocks;
   };
-  for (let n = 0; n < RICHEST; n++) {
-    const [cx, cy] = [rng.int(EDGE, ZONE_TILES - 1 - EDGE), rng.int(EDGE, ZONE_TILES - 1 - EDGE)];
-    const ores = OUTCROPS[biomeAt(cx, cy)];
-    if (ores && rng.chance(totalOf(ores) / RICHEST)) outcrop(cx, cy, rng.weighted(ores)!);
+  const anywhere = (): [number, number] => [rng.int(EDGE, ZONE_TILES - 1 - EDGE), rng.int(EDGE, ZONE_TILES - 1 - EDGE)];
+  const chunksOf = new Map<string, number[]>();
+  for (let chunk = 0; chunk < surface.biomes.length; chunk++) {
+    const key = biomeAt((chunk % ZONE_CHUNKS) * CHUNK_TILES, Math.floor(chunk / ZONE_CHUNKS) * CHUNK_TILES);
+    chunksOf.set(key, [...(chunksOf.get(key) ?? []), chunk]);
   }
-  // Wherever one wakes up, there is what makes the first receiver.
-  const spot = out.objects.some(([, , , key]) => key === 'ore-galena') ? undefined : find(1);
-  if (spot) outcrop(spot.x, spot.y, 'ore-galena');
+  for (let n = 0; n < RICHEST; n++) {
+    let [cx, cy] = anywhere();
+    // Ores go by the ground one can stand on: an islet does not hold those of the sea around it.
+    if (content.grounds.byId(surface.ground[at(cx, cy)]!)!.solid) continue;
+    const biome = biomeAt(cx, cy);
+    const ores = OUTCROPS[biome];
+    if (!ores || !rng.chance(totalOf(ores) / RICHEST)) continue;
+    const key = rng.weighted(ores)!;
+    // Under a paved or built up place there is as much ore as elsewhere: what finds no room comes out further in the same landscape.
+    for (let left = rng.int(2, 4), moves = 12; (left = outcrop(cx, cy, key, left)) > 0 && moves > 0; moves--) {
+      const chunk = rng.pick(chunksOf.get(biome)!);
+      const inside = (from: number): number => Math.min(Math.max(from * CHUNK_TILES + rng.int(0, CHUNK_TILES - 1), EDGE), ZONE_TILES - 1 - EDGE);
+      [cx, cy] = [inside(chunk % ZONE_CHUNKS), inside(Math.floor(chunk / ZONE_CHUNKS))];
+    }
+  }
+  // Wherever one wakes up, there is what makes the first receiver: on the last dry yards of an islet, if need be.
+  const spot = out.objects.some(([, , , key]) => key === 'ore-galena') ? undefined : find(1) ?? firstFree(rng.int(0, ZONE_TILES ** 2 - 1), (x, y) => free(x, y, 1));
+  if (spot) {
+    put(spot.x, spot.y, 'ore-galena');
+    outcrop(spot.x, spot.y, 'ore-galena', rng.int(1, 3));
+  }
 
   // Caves open in the sides of hills: the chance follows the slope.
   for (let n = 0; n < 2; n++) {
@@ -142,6 +165,16 @@ export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
     out.crates.push([0, x, y, 'crate-house']);
   }
   return out;
+}
+
+/** The first place that fits, reading the zone from a tile on. Far from the edges, where an outcrop would leave it. */
+function firstFree(from: number, fits: (x: number, y: number) => boolean): { x: number; y: number } | undefined {
+  for (let n = 0; n < ZONE_TILES ** 2; n++) {
+    const i = (from + n) % ZONE_TILES ** 2;
+    const [x, y] = [i % ZONE_TILES, Math.floor(i / ZONE_TILES)];
+    if (Math.min(x, y) >= EDGE && Math.max(x, y) < ZONE_TILES - EDGE && fits(x, y)) return { x, y };
+  }
+  return undefined;
 }
 
 /** The eight tiles around one, in order: every other one is beside it, the rest are its corners. */

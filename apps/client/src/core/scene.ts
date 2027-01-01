@@ -221,8 +221,8 @@ export class Scene {
     const zoom = Math.max(width >= WIDE_PX ? 1.5 : 1, Math.ceil((Math.max(width, height) / MAX_TILES / ART) * 2) / 2);
     const scale = ART * zoom;
     if (document.visibilityState === 'visible') this.#pace.frame(ms);
-    // Never under one dot per pixel of the page: a name must stay readable.
-    const resolution = this.#effort ? 1 : Math.min(devicePixelRatio, 2);
+    // Never under one dot per pixel of the page: a name must stay readable. Except for a processor, which would leave nothing for the rest: one dot per pixel of the drawing.
+    const resolution = this.#byProcessor ? 1 / zoom : this.#effort ? 1 : Math.min(devicePixelRatio, 2);
     if (this.app.renderer.resolution !== resolution) this.app.renderer.resize(width, height, resolution);
     this.view = { centre, scale, width, height };
     this.#recentre(centre);

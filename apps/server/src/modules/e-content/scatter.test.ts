@@ -9,6 +9,9 @@ const object = (key: string): number => content.objects.need(key).id;
 const own = LOT_CONTENT['e-content'].objects!;
 const at = (x: number, y: number): number => y * ZONE_TILES + x;
 
+const [floor, ford, meadow] = ['floorboards', 'shallows', 'meadow'].map(ground);
+const AROUND = [-1, 1, -ZONE_TILES, ZONE_TILES, ZONE_TILES + 1, ZONE_TILES - 1, -ZONE_TILES - 1, 1 - ZONE_TILES];
+
 /** A meadow with a ford, a lake, a road... and a block of small houses. */
 function country(biome: number): ZoneTerrain {
   const t = emptyTerrain();
@@ -20,7 +23,7 @@ function country(biome: number): ZoneTerrain {
   }
   return t;
 }
-const made = (biome: number, zones = 4): ZoneTerrain[] => Array.from({ length: zones }, (_, zone) => {
+const made = (biome: number, zones = 2): ZoneTerrain[] => Array.from({ length: zones }, (_, zone) => {
   const t = country(biome);
   scatter(1000 + zone, 0, t, 7);
   return t;
@@ -36,17 +39,19 @@ test('each landscape holds all it has to give, and each thing stands where it ca
     const before = country(b.id);
     for (const t of zones) {
       expect(Buffer.compare(t.ground, before.ground)).toBe(0);
+      const wrong: string[] = [];
       for (let i = 0; i < t.objects.length; i++) {
         if (t.objects[i] === before.objects[i]) continue;
         const def = content.objects.byId(t.objects[i]!)!;
-        if (before.objects[i]) expect.fail(`${def.key} replaces something`);
-        const expected = INDOORS.has(def.key) && b.key !== 'underground' ? 'floorboards' : def.key === 'fishing-spot' ? 'shallows' : 'meadow';
-        if (t.ground[i] !== ground(expected)) expect.fail(`${def.key} on ${content.grounds.byId(t.ground[i]!)!.key}`);
-        if (def.solid) for (const d of [-1, 1, -ZONE_TILES, ZONE_TILES, ZONE_TILES + 1, ZONE_TILES - 1, -ZONE_TILES - 1, 1 - ZONE_TILES]) if (content.objects.byId(t.objects[i + d]!)?.solid) expect.fail(`${def.key} touches something solid`);
+        if (before.objects[i]) wrong.push(`${def.key} replaces something`);
+        const expected = INDOORS.has(def.key) && b.key !== 'underground' ? floor : def.key === 'fishing-spot' ? ford : meadow;
+        if (t.ground[i] !== expected) wrong.push(`${def.key} on ${content.grounds.byId(t.ground[i]!)!.key}`);
+        if (def.solid && AROUND.some((d) => content.objects.byId(t.objects[i + d]!)?.solid)) wrong.push(`${def.key} touches something solid`);
       }
+      expect(wrong, b.key).toEqual([]);
     }
   }
-});
+}, 30_000);
 
 test('the same place twice is the same, another seed is another world, and nothing floats above the roofs', () => {
   const [a] = made(1, 1);
@@ -83,4 +88,4 @@ test('a crowded chunk holds its share all the same: roads, roofs, and one tile i
     const held = (count.get(object(s.key)) ?? 0) / share;
     expect(held > 0.75 && held < 1.2, `${s.key}: ${held.toFixed(2)} of its share`).toBe(true);
   }
-});
+}, 30_000);

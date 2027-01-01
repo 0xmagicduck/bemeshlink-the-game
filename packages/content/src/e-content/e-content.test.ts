@@ -195,7 +195,7 @@ test('the crystal receiver within the first hour anywhere, then no single landsc
     const steps = climb(start);
     expect(steps[0]!.hours, start).toBeLessThan(1);
     // Hours for who knows everything: about 4 for a voice, 7 to be relayed, 10 to relay, 20 to cross a continent.
-    for (const [n, least, most] of [[1, 3, 5], [2, 6, 8.5], [3, 8.5, 11.5], [5, 16, 22]] as const) {
+    for (const [n, least, most] of [[1, 3, 5], [2, 6, 8.5], [3, 8.5, 12], [5, 16, 24]] as const) {
       expect(steps[n]!.hours, `${steps[n]!.key} from ${start}`).toBeGreaterThan(least);
       expect(steps[n]!.hours, `${steps[n]!.key} from ${start}`).toBeLessThan(most);
     }

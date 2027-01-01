@@ -277,6 +277,7 @@ test('PostgreSQL killed before the end of a commit: what it forgot is written ag
   await core.persistence.flush();
   const total = await saved(core, stone);
   let killed = 0;
+  let back = false;
   const restore = onTransaction(core, (tx) => {
     const { query } = tx;
     tx.query = async (sql, ...rest) => {
@@ -285,20 +286,22 @@ test('PostgreSQL killed before the end of a commit: what it forgot is written ag
       await infra('up', '-d', '--wait', 'postgres');
       // Somebody else writes first, and gets the numbers of the transactions that were lost.
       for (let i = 0; i < 50; i++) await core.db.query('INSERT INTO zones (id, epoch) VALUES ($1, 0)', [-1 - i]);
+      back = true;
       throw new Error('connection cut');
     };
     return tx;
   });
   c.send('admin.command', { name: 'give', args: [String(stone), '9'] });
   await c.until('given', () => c.count(stone) === 9);
-  await c.until('killed', () => killed, 30_000);
+  // Docker alone may take half a minute to start it again.
+  await c.until('PostgreSQL is back', () => back, 90_000);
   await c.until('written', () => killed > 1 && !core.persistence.pending, 30_000);
   restore();
   expect(await saved(core, stone)).toBe(total + 9);
   // Only the last save leaves a trace.
   await core.persistence.flush();
   expect((await core.db.query('SELECT 1 FROM flushes')).rowCount).toBe(1);
-});
+}, 150_000);
 
 test('a process that lost its leases while a player was crossing brings him back', async () => {
   const game = await start('overtaken');
@@ -380,7 +383,7 @@ test('a process says with its exit code whether all was saved', async () => {
   const core = game.cores[0]!;
   await enter(game, 0, off(-3));
   await core.db.query('UPDATE zones SET epoch = epoch + 1');
-  // Said by this save, or by the one the loop had already begun.
+  // The save of every few seconds may find out first: the one of the stop is then told that the state is gone. Both are refusals.
   await expect(core.stop()).rejects.toThrow(/belong to another process|the state was dropped/);
 
   // Stopped as soon as it speaks, before it listens; then once it does.

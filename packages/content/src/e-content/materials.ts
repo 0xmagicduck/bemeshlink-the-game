@@ -146,4 +146,5 @@ export const MATERIAL_ALTS: AltRow[] = [
   [13, 'pyrite-detector', 'Détecteur à pyrite', 'Pyrite detector', 1, { 'crystal-detector': 1 }, { in: { pyrite: 2, 'copper-wire': 1, 'scrap-iron': 1 }, s: 18, skill: 'electronics' }],
   [14, 'wooden-coil', 'Bobine sur bois', 'Coil wound on wood', 1, { 'tuning-coil': 1 }, { in: { 'copper-wire': 3, stick: 1 }, s: 35, skill: 'electronics' }],
   [12, 'split-planks', 'Fendre des planches', 'Split planks', 1, { plank: 1 }, { in: { wood: 1 }, s: 10, skill: 'woodcutting' }],
+  [15, 'melt-wire', 'Refondre du fil de cuivre', 'Melt copper wire', 2, { 'copper-ingot': 1 }, { in: { 'copper-wire': 5 }, s: 25, at: 'forge', skill: 'crafting' }],
 ];
