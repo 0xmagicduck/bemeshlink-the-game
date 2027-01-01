@@ -224,17 +224,16 @@ test('health says no as soon as the process stops, and the figures name nobody',
   for (const name of ['tick_ms_p50', 'tick_ms_p95', 'tick_ms_p99', 'loop_delay_ms_p95', 'rss_bytes', 'sent_bytes_total', 'flush_pending']) expect(text).toMatch(new RegExp(`^bml_${name} [0-9.e+-]+$`, 'm'));
   expect(text.trim().split('\n').every((line) => /^bml_[a-z0-9_]+ -?[0-9.e+-]+$/.test(line))).toBe(true);
   const { rows } = await core.db.query<{ name: string }>('SELECT name FROM players WHERE id = $1', [c.id]);
-  // A stall counts wherever it falls: between two ticks, where none of them is late, or just before one, which then runs first.
-  for (const wait of [10, TICK_MS - 1.5, TICK_MS - 1]) {
+  // A stall counts wherever it falls: right after a tick, between two, where none of them is late, or just before one, which then runs first.
+  for (const wait of [0, 10, TICK_MS - 1.5, TICK_MS - 1]) {
     const { length } = core.ticks.ms;
-    while (core.ticks.ms.length === length) await pause(1);
+    while (core.ticks.ms.length === length) await new Promise(setImmediate);
     const start = performance.now() + wait;
     while (performance.now() < start) await new Promise(setImmediate);
     core.ticks.blocked.length = 0;
     for (const end = performance.now() + 60; performance.now() < end; );
     await pause(200);
-    // 60 ms, seen by a clock that looks every 10: 50 at the least, give or take the rounding of its counter.
-    expect(Math.max(...core.ticks.blocked)).toBeGreaterThan(45);
+    expect(Math.max(...core.ticks.blocked)).toBeGreaterThan(50);
   }
   for (const secret of [String(c.id), rows[0]!.name, c.token]) expect(text).not.toContain(secret);
   const stopped = core.stop();
