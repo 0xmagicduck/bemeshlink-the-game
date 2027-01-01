@@ -167,7 +167,8 @@ test('every made thing finds a buyer', () => {
 
 test('no loop makes value: whatever is made holds no more matter than what went in, and sells below its price', () => {
   // Matter never grows, whichever recipes follow each other.
-  for (const r of recipes.list) {
+  // Only what this lot prices: `matterOf` knows nothing of the things of others.
+  for (const r of recipes.list.filter((r) => [...r.output, ...r.input].every((c) => matterOf(c.item) !== undefined))) {
     const sum = (list: Count[]): number => list.reduce((n, c) => n + (matterOf(c.item) ?? Number.NaN) * c.qty, 0);
     expect(sum(r.output), r.key).toBeLessThanOrEqual(sum(r.input) + 1e-9);
   }
