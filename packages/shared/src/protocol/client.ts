@@ -103,13 +103,36 @@ export const CLIENT_MESSAGES = {
   'shop.buy': struct({ npc: c.id, offer: u16, times: u8 }),
   'shop.sell': struct({ npc: c.id, ...slotRef, qty: u16 }),
 
-  // Trade between two players side by side. Changing an offer unlocks both sides.
+  // Trade between two players side by side, in the same process. Any change of an offer raises the revision and unlocks both sides.
   'trade.ask': struct({ player: c.id }),
   'trade.answer': struct({ player: c.id, accept: bool }),
   'trade.offer': struct({ items: array(struct({ ...slotRef, qty: u16 }), 16) }),
   /** `revision` is the one the player saw: accepting an offer that has just changed fails. */
   'trade.lock': struct({ revision: u16 }),
   'trade.cancel': none,
+
+  // Stalls. The owner fills the stock and empties the takings like any container; the buyer pays at the stall.
+  'stall.open': struct({ entity: c.id }),
+  /** Without `offer`: a new one. Without `sale`: it is removed. */
+  'stall.offer': struct({ entity: c.id, offer: optional(c.id), sale: optional(struct({ give: c.goods, price: array(c.goods, 4) })) }),
+  'stall.access': struct({ entity: c.id, access: oneOf(c.STALL_ACCESS) }),
+  /** `revision` is the one the buyer saw: a price changed at the last moment makes it fail. */
+  'stall.buy': struct({ entity: c.id, offer: c.id, times: u8, revision: u16 }),
+  'stall.log': struct({ entity: c.id, before: optional(c.id) }),
+
+  /** A notice travels like any message: airtime, energy, range. `place` is chosen by the seller. */
+  'notice.publish': struct({ node: c.id, to: c.radioTarget, kind: oneOf(['buy', 'sell']), goods: c.goods, price: array(c.goods, 4), place: c.place, hours: u8 }),
+  'notice.withdraw': struct({ notice: c.id }),
+  'notice.list': none,
+
+  /** The pay goes to escrow at once. `to`: offered to one player in voice range or a radio contact. */
+  'contract.offer': struct({ terms: c.contractTerms, pay: array(c.goods, 4), deposit: array(c.goods, 4), hours: u16, to: optional(c.id) }),
+  /** Locks the deposit. */
+  'contract.sign': struct({ contract: c.id }),
+  /** Asks the server to check what was done, at the place where it can be seen. */
+  'contract.prove': struct({ contract: c.id, entity: optional(c.id) }),
+  'contract.cancel': struct({ contract: c.id }),
+  'contract.list': none,
 
   // Radio. `node` is a radio node the player owns, wears or stands next to.
   'radio.power': struct({ node: c.id, on: bool }),
@@ -133,6 +156,7 @@ export const CLIENT_MESSAGES = {
   'radio.jam': struct({ node: c.id, on: bool }),
   'radio.bearing': struct({ node: c.id, /** A signal received recently, see `radio.heard` */ heard: c.id }),
   'radio.map': none,
+  'radio.cards': struct({ before: optional(c.id) }),
 
   'clan.create': struct({ name: c.name, tag: str(5), color: u32 }),
   'clan.settings': struct({ color: u32, motto: str(140) }),
@@ -148,6 +172,13 @@ export const CLIENT_MESSAGES = {
   'clan.leader': struct({ player: c.id }),
   'clan.deposit': struct({ ...slotRef, qty: u16 }),
   'clan.withdraw': struct({ item: c.def, qty: u16 }),
+  /** Share of each sale made at a stall inside the territory, rounded down, paid in the goods of the sale. */
+  'clan.tax': struct({ percent: u8 }),
+  /** Weight of a member when the treasury is shared out; 0 = nothing. */
+  'clan.share': struct({ player: c.id, weight: u8 }),
+  /** Shares goods of the treasury out between the members, by weight. What does not divide stays. */
+  'clan.payout': struct({ goods: array(c.goods, 8) }),
+  'clan.log': struct({ before: optional(c.id) }),
   'clan.territory': struct({ claim: c.id, on: bool }),
   'clan.key.rotate': none,
 

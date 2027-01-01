@@ -148,6 +148,21 @@ CREATE TABLE radio_contacts (
   unread integer NOT NULL DEFAULT 0,
   PRIMARY KEY (player_id, node_id)
 );
+-- Logbook: one card per person, after a first two-way contact. A distance band, never a position.
+CREATE TABLE contact_cards (
+  id bigint PRIMARY KEY,
+  player_id bigint NOT NULL,
+  other_id bigint NOT NULL,                -- to give it once, and to erase it with the account; never sent
+  callsign text NOT NULL,
+  at bigint NOT NULL,
+  distance text NOT NULL,
+  band text NOT NULL,
+  snr smallint NOT NULL,
+  rssi smallint NOT NULL,
+  equipment integer NOT NULL,
+  UNIQUE (player_id, other_id)
+);
+CREATE INDEX ON contact_cards (other_id);
 
 CREATE TABLE clans (
   id bigint PRIMARY KEY,
@@ -160,6 +175,7 @@ CREATE TABLE clans (
   channel_id bigint,
   created_at bigint NOT NULL,
   disbanded_at bigint,                     -- kept: wars and the log refer to it
+  tax_percent smallint NOT NULL DEFAULT 0 CHECK (tax_percent BETWEEN 0 AND 100),
   data jsonb NOT NULL DEFAULT '{}'
 );
 CREATE TABLE clan_roles (
@@ -174,7 +190,8 @@ CREATE TABLE clan_members (
   player_id bigint PRIMARY KEY,            -- one clan at a time
   clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
   role_id bigint NOT NULL REFERENCES clan_roles,
-  joined_at bigint NOT NULL
+  joined_at bigint NOT NULL,
+  share smallint NOT NULL DEFAULT 1        -- weight in a payout
 );
 CREATE INDEX ON clan_members (clan_id);
 CREATE TABLE clan_invites (
@@ -229,9 +246,80 @@ CREATE TABLE war_participants (
   PRIMARY KEY (war_id, player_id)
 );
 CREATE INDEX ON war_participants (player_id);
+CREATE TABLE clan_log (id bigint PRIMARY KEY, at bigint NOT NULL, clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE, text jsonb NOT NULL);
+CREATE INDEX ON clan_log (clan_id, id);
 CREATE TABLE diplomatic_log (id bigint PRIMARY KEY, at bigint NOT NULL, a bigint NOT NULL, b bigint, text jsonb NOT NULL);
 CREATE INDEX ON diplomatic_log (a, id);
 CREATE INDEX ON diplomatic_log (b, id);
+
+-- Economy. Money is an item: no table has an amount of it, only goods ({item, qty}) asked or moved.
+-- The offers of a stall live in its entity and its stock in its containers, so that a sale is one transaction.
+CREATE TABLE stall_sales (
+  id bigint PRIMARY KEY,
+  stall_id bigint NOT NULL,
+  at bigint NOT NULL,
+  buyer_id bigint NOT NULL,
+  buyer text NOT NULL,
+  give jsonb NOT NULL,
+  price jsonb NOT NULL,
+  tax jsonb NOT NULL DEFAULT '[]'
+);
+CREATE INDEX ON stall_sales (stall_id, id);
+CREATE INDEX ON stall_sales (buyer_id);
+CREATE TABLE notices (
+  id bigint PRIMARY KEY,
+  author_id bigint NOT NULL,
+  author text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('buy', 'sell')),
+  goods jsonb NOT NULL,
+  price jsonb NOT NULL,
+  place jsonb NOT NULL,                    -- a town or a clan territory, chosen by the author
+  target_kind text NOT NULL CHECK (target_kind IN ('channel', 'room')),
+  target_id bigint NOT NULL,
+  published_at bigint NOT NULL,
+  expires_at bigint NOT NULL
+);
+CREATE INDEX ON notices (author_id);
+CREATE INDEX ON notices (expires_at);
+CREATE TABLE notice_receptions (
+  notice_id bigint NOT NULL REFERENCES notices ON DELETE CASCADE,
+  player_id bigint NOT NULL,
+  heard_at bigint NOT NULL,
+  PRIMARY KEY (notice_id, player_id)
+);
+CREATE INDEX ON notice_receptions (player_id);
+-- The escrow is a container: owner_kind 'service', owner_id 'economy:<contract id>:pay' or ':deposit'.
+CREATE TABLE contracts (
+  id bigint PRIMARY KEY,
+  author_id bigint NOT NULL,
+  offered_to bigint,
+  signer_id bigint,
+  terms jsonb NOT NULL,
+  pay jsonb NOT NULL,
+  deposit jsonb NOT NULL DEFAULT '[]',
+  state text NOT NULL CHECK (state IN ('open', 'signed', 'kept', 'broken', 'expired', 'cancelled')),
+  progress jsonb NOT NULL DEFAULT '{}',
+  created_at bigint NOT NULL,
+  expires_at bigint NOT NULL
+);
+CREATE INDEX ON contracts (author_id);
+CREATE INDEX ON contracts (signer_id);
+CREATE INDEX ON contracts (state, expires_at);
+-- Journal of everything that changes hands, written with the move itself. For investigations only.
+CREATE TABLE transfers (
+  id bigint PRIMARY KEY,
+  at bigint NOT NULL,
+  how text NOT NULL,
+  from_kind text NOT NULL,                 -- player, entity, clan, contract
+  from_id bigint NOT NULL,
+  to_kind text NOT NULL,
+  to_id bigint NOT NULL,
+  stacks jsonb NOT NULL,
+  ref_id bigint
+);
+CREATE INDEX ON transfers (from_kind, from_id, id);
+CREATE INDEX ON transfers (to_kind, to_id, id);
+CREATE INDEX ON transfers (at);
 
 CREATE TABLE world_state (key text PRIMARY KEY, value jsonb NOT NULL);
 CREATE TABLE world_events (

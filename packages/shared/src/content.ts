@@ -76,13 +76,19 @@ export type BiomeDef = Def & {
 export const TOOL_KINDS = ['axe', 'pickaxe', 'shovel', 'sickle', 'knife', 'hammer', 'wrench', 'rod', 'bucket', 'torch'] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
 
+/** The interface is earned: each of these appears with the object that gives it. Vital signs are never among them. */
+export const READOUTS = ['clock', 'temperature', 'forecast', 'direction', 'sheets', 'dial', 'contacts'] as const;
+export type Readout = (typeof READOUTS)[number];
+
 /** One item has one or several uses; each block is read by the lot that implements it. */
 export type ItemDef = Def & {
   tier?: Tier;
   /** Largest pile in a slot. 1 when the item wears or carries a charge. */
   stack: number;
-  /** Base price in the currency item, before the merchant's margin. */
+  /** What a merchant thinks it is worth, in charged cells. A hint for his offers: what changes hands is always items. */
   value?: number;
+  /** What the interface shows because the player carries it (`docs/DESIGN.md`). */
+  readouts?: Readout[];
   tags?: string[];
   tool?: { kind: ToolKind; speed: number; durability: number };
   weapon?: WeaponDef;
@@ -155,7 +161,7 @@ export type RecipeDef = Def & {
 export type TierDef = Def & { tier: Tier; color: number };
 
 export type StructureDef = Def & {
-  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument';
+  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument' | 'stall';
   tier?: Tier;
   /** Tiles covered when `rot` is even; swapped when it is odd. `pos` is the centre of the top left tile. */
   size: { w: number; h: number };
@@ -168,6 +174,8 @@ export type StructureDef = Def & {
   resist?: Partial<Record<DamageKind, number>>;
   /** Slots of its container. */
   slots?: number;
+  /** A stall: `slots` is its stock, and it also keeps its takings. */
+  stall?: { offers: number; takings: number };
   workshop?: { /** Jobs at once in the queue */ queue: number; speed: number; drawW?: number };
   /** Claim radius in tiles, and the cost of a game week. */
   claim?: { radius: number; upkeep: Count[] };
@@ -220,6 +228,7 @@ export type BossDef = Omit<MobDef, 'attack'> & {
 /** Each roll draws one entry by weight; an entry without item means nothing. */
 export type LootDef = { id: number; key: string; rolls: Range; entries: { item?: string; table?: string; qty: Range; weight: number }[] };
 
+/** Prices are goods, usually charged cells. */
 export type MerchantDef = Def & { offers: { give: Count; price: Count; stock: number; restockHours: number }[]; buys: { tags: string[]; /** Share of the value */ rate: number }; frequency?: number };
 
 export type SkillDef = Def & { maxLevel: number; /** XP for level n is base * n * n */ base: number; /** What each level gives, read by lot G */ perLevel: Record<string, number>; unlocks?: Record<number, string[]> };

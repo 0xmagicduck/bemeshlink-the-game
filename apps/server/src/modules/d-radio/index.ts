@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import type { RadioDef, Vec } from '@bml/shared';
-import { linkBudget } from '@bml/shared/rules/d-radio/index';
+import { hearVoice, linkBudget } from '@bml/shared/rules/d-radio/index';
 import type { Player, ServerModule } from '../../core/api.ts';
 
 declare module '@bml/shared/registry' {
@@ -100,6 +100,7 @@ export const module: ServerModule = {
         linked: notBuilt,
         'channel.set': notBuilt,
         'channel.remove': notBuilt,
+        'notice.send': notBuilt,
         forget: ({ player }) => void receivers.delete(player),
         listen: (r) => void receivers.set(r.player, { ...r, at: performance.now() }),
         transmit(tx) {
@@ -113,10 +114,10 @@ export const module: ServerModule = {
               const link = linkBudget({ from: { pos: tx.pos, height: HANDHELD_HEIGHT, gain: tx.gain, txPower: tx.txPower }, to: { pos: rx.pos, height: HANDHELD_HEIGHT, gain: rx.gain, sensitivity: rx.sensitivity }, freq: tx.freq, now });
               if (!link.ok) continue;
               heard++;
-              ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: tx.text, signal: { snr: clamp(link.snr, -128, 127), rssi: clamp(link.rssi, -32_768, 32_767) }, hops: 0, garbled: 0 });
+              ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: hearVoice(tx.text, link.snr, () => ctx.rng.next()), signal: { snr: clamp(link.snr, -128, 127), rssi: clamp(link.rssi, -32_768, 32_767) }, hops: 0 });
             }
           }
-          ctx.send(tx.player, 'radio.progress', { ref: tx.ref, hop: 1, at: ctx.clock.now(), result: heard ? 'delivered' : 'unheard' });
+          ctx.send(tx.player, 'radio.progress', { ref: tx.ref, hop: 1, at: ctx.clock.now(), ...(heard ? { result: 'delivered' } : { result: 'failed', why: 'nobody' }) });
         },
       },
     });

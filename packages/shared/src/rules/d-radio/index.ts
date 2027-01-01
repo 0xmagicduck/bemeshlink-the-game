@@ -1,5 +1,6 @@
 import type { Vec } from '../../coords.ts';
 import { deltaX, metresPerTile } from '../../coords.ts';
+import type { Spoken } from '../../protocol/common.ts';
 import { heightAt } from '../relief.ts';
 
 /**
@@ -47,4 +48,24 @@ export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: Li
   const snr = rssi - noise;
   const ok = rssi >= to.sensitivity && rssi >= noise - 10;
   return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: relief > 20 ? 'relief' : noise > QUIET_NOISE ? 'noise' : 'distance' };
+}
+
+/** SNR in dB above which a voice is whole, and below which nothing is understood. */
+const CLEAR_SNR = 15;
+const LOST_SNR = -5;
+/** What is left of a spoken text. `draw` gives numbers in 0..1. Runs on the server: the client gets the gaps, not the words. */
+export function hearVoice(text: string, snr: number, draw: () => number): Spoken {
+  const loss = Math.min(Math.max((CLEAR_SNR - snr) / (CLEAR_SNR - LOST_SNR), 0), 1);
+  const out: Spoken = [];
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const last = out.at(-1);
+    if (draw() < loss) {
+      if (last?.t === 'lost') last.words++;
+      else out.push({ t: 'lost', words: 1 });
+    } else if (last?.t === 'said') last.v += ` ${word}`;
+    else out.push({ t: 'said', v: word });
+  }
+  // The protocol carries 64 parts: the rest of a very broken message is one last gap.
+  if (out.length > 64) out.splice(63, Infinity, { t: 'lost', words: out.slice(63).reduce((n, p) => n + (p.t === 'lost' ? p.words : p.v.split(' ').length), 0) });
+  return out;
 }

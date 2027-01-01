@@ -16,6 +16,8 @@ export const CLAN_PERMISSION = {
   war: 2048,
   channelTalk: 4096,
   channelKey: 8192,
+  /** Tax and shares. */
+  economy: 16_384,
 } as const;
 export type ClanPermission = keyof typeof CLAN_PERMISSION;
 export const ALL_CLAN_PERMISSIONS = Object.values(CLAN_PERMISSION).reduce((a, b) => a | b, 0);

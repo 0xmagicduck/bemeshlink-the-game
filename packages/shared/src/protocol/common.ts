@@ -1,5 +1,5 @@
 import { CHUNK_TILES } from '../coords.ts';
-import { array, f32, i16, i8, type Infer, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
+import { type Infer, array, f32, i16, i8, oneOf, optional, runs, str, struct, u16, u32, u8, union, varint } from './schema.ts';
 
 /** Bump on any change of a message, a component or the order of a table: old clients are asked to reload. */
 export const PROTOCOL_VERSION = 1;
@@ -31,12 +31,16 @@ export const itemStack = struct({
 });
 export type ItemStack = Infer<typeof itemStack>;
 
-export const CONTAINER_KINDS = ['bag', 'hotbar', 'gear', 'chest', 'corpse', 'station', 'vehicle', 'clan', 'treasury'] as const;
+export const CONTAINER_KINDS = ['bag', 'hotbar', 'gear', 'chest', 'corpse', 'station', 'vehicle', 'clan', 'treasury', 'stall', 'takings', 'escrow'] as const;
 export const slot = u8;
 export const container = struct({ id, kind: oneOf(CONTAINER_KINDS), slots: array(optional(itemStack), 128) });
 /** Slots of the `gear` container, in order. The first five are the armour slots. */
 export const GEAR_SLOTS = ['head', 'body', 'hands', 'legs', 'feet', 'back', 'radio'] as const;
 export type GearSlot = (typeof GEAR_SLOTS)[number];
+
+/** So many of an item, whatever their state: prices, orders, needs. Money is the item `charged-cell`; there is no balance. */
+export const goods = struct({ item: def, qty: u16 });
+export type Goods = Infer<typeof goods>;
 
 /** Character options, all indexes into tables of lot F. */
 export const look = struct({ body: u8, skin: u8, hair: u8, hairTint: u8, top: u8, bottom: u8 });
@@ -91,11 +95,41 @@ export const radioTarget = union({
   room: { room: id },
 });
 
-/** Result of one step of a transmission, in order. `node` is present only if the player already knows that node. */
-export const HOP_RESULTS = ['sent', 'relayed', 'delivered', 'collision', 'tooWeak', 'noEnergy', 'dutyCycle', 'jammed', 'noRoute', 'unheard'] as const;
+/** Result of one step of a transmission, in order. */
+export const HOP_RESULTS = ['sent', 'relayed', 'delivered', 'failed'] as const;
+/** Why a step failed. `nobody` is all a broadcast may say: a better reason would tell that someone is there. */
+export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute'] as const;
+export type HopFailure = (typeof HOP_FAILURES)[number];
+
+/** What is left of a voice: the words that went through, and how many are missing. The lost ones never leave the server. */
+export const spoken = array(union({ said: { v: str(160) }, lost: { words: u8 } }), 64);
+export type Spoken = Infer<typeof spoken>;
+
+/** All a contact card may say about where someone was. Upper bounds: 1, 10, 50, 300, 3000 km. */
+export const DISTANCE_BANDS = ['near', 'local', 'regional', 'national', 'continental', 'world'] as const;
+/** Given to both after their first two-way contact. Never a position, never a player id. */
+export const contactCard = struct({ id, callsign: name, at: time, distance: oneOf(DISTANCE_BANDS), band: oneOf(RADIO_BANDS), signal, /** Item or structure he was using, for the drawing */ equipment: def });
+
+/** Where an offer or a contract takes place: a town or the territory of a clan, never a position. */
+export const place = union({ city: { city: id, name: str(48) }, territory: { clan: id, name } });
 
 export const clanBadge = struct({ id, tag: str(5), color: u32 });
 
+export const STALL_ACCESS = ['everyone', 'allies', 'clan'] as const;
 export const structureAccess = oneOf(['owner', 'clan', 'allies', 'everyone']);
 
 export const buff = struct({ key: str(32), until: time, level: u8 });
+
+export const CONTRACT_KINDS = ['delivery', 'energy', 'relay', 'escort'] as const;
+/** What has to be done. The server alone checks the proof. */
+export const contractTerms = union({
+  /** Put these goods in a container of the other party, at that place. */
+  delivery: { goods: array(goods, 8), to: place },
+  /** Wh fed into an installation of the other party. */
+  energy: { wh: u32, to: place },
+  /** Keep a repeater on the air there for so many game hours. */
+  relay: { cell: zoneCell, hours: u16 },
+  /** Bring the other party alive from one place to another. */
+  escort: { from: place, to: place },
+});
+export const CONTRACT_STATES = ['open', 'signed', 'kept', 'broken', 'expired', 'cancelled'] as const;

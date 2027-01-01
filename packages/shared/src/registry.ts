@@ -1,6 +1,6 @@
 import type { RadioDef } from './content.ts';
 import type { Vec } from './coords.ts';
-import type { DamageKind, I18nText, ItemStack, Weather } from './protocol/common.ts';
+import type { DamageKind, Goods, I18nText, ItemStack, Weather } from './protocol/common.ts';
 import type { PowerLoad } from './rules/power.ts';
 import type { RaidSlot } from './rules/protection.ts';
 
@@ -32,8 +32,16 @@ export interface ServerEvents {
   /** Access, power, mast, position in a claim: whoever mirrors a structure reads it again. */
   'structure.changed': { entity: number };
   'trade.done': { a: number; b: number };
+  /**
+   * Items changed hands. Emitted by whoever moves them (trade, stall, contract, tax, payout, merchant), in the same
+   * tick: lot N writes the journal in the same transaction as the move.
+   */
+  'goods.moved': { how: 'trade' | 'stall' | 'contract' | 'tax' | 'payout' | 'merchant' | 'deposit' | 'withdrawal'; from: Party; to: Party; stacks: ItemStack[]; /** Trade, stall, contract... */ ref?: number };
   'radio.contact': { player: number; first: boolean };
 }
+
+/** Who holds goods: a player, a stall or a chest, a clan treasury, the escrow of a contract. */
+export type Party = { player: number } | { entity: number } | { clan: number } | { contract: number };
 
 /**
  * Effects on an entity, applied by the process that owns it (`ctx.effect`): the same call works on a ghost. The
@@ -79,6 +87,8 @@ export interface RadioMethods {
   /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
   'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
   'channel.remove': [{ id: number }, void];
+  /** Sends a notice of lot N from a node, like a message of `bytes` bytes. Each player who receives it: `economy.notice.heard`. */
+  'notice.send': [{ notice: number; node: number; player: number; to: { channel: number } | { room: number }; bytes: number; until: number }, void];
   /** The account is being deleted. */
   forget: [{ player: number }, void];
 }
@@ -95,10 +105,18 @@ export interface DirectorMethods {
   report: [{ zone: number; counts: Record<string, number> }, void];
   forget: [{ player: number }, void];
 }
+/** Notices, contracts and their escrow: they outlive the presence of both parties. */
+export interface EconomyMethods {
+  'notice.heard': [{ notice: number; player: number; snr: number; rssi: number }, void];
+  /** A fact that may keep a contract: the service knows which one it concerns. */
+  fact: [{ kind: 'delivered'; player: number; to: number; goods: Goods[] } | { kind: 'supplied'; player: number; to: number; wh: number } | { kind: 'relaying'; node: number; hours: number } | { kind: 'arrived'; player: number; with: number[]; zone: number }, void];
+  forget: [{ player: number }, void];
+}
 export interface ServiceMethods {
   radio: RadioMethods;
   clans: ClansMethods;
   director: DirectorMethods;
+  economy: EconomyMethods;
 }
 export type ServiceName = keyof ServiceMethods;
 
@@ -107,7 +125,7 @@ export type ServiceName = keyof ServiceMethods;
  * It is a copy: a few milliseconds late, never to be written by a reader.
  */
 export interface Replicas {
-  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Zone ids */ cells: number[] };
+  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Zone ids */ cells: number[]; /** Percent taken on the sales there */ tax: number };
   /** Key: player id. */
   member: { clan: number; role: number; permissions: number; rank: number };
   war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string };
@@ -130,6 +148,10 @@ export type ReplicaTopic = keyof Replicas;
 export interface Mail {
   /** Items for a player, delivered when he is in the world; what does not fit falls at his feet. */
   items: { stacks: ItemStack[]; reason: I18nText };
+  /** To the `clans` service: into the treasury of a clan. */
+  treasury: { clan: number; stacks: ItemStack[]; how: 'deposit' | 'tax'; player?: number };
+  /** To the `economy` service: into the escrow of a contract. */
+  escrow: { contract: number; player: number; part: 'pay' | 'deposit'; stacks: ItemStack[] };
 }
 export type MailTarget = { player: number } | { zone: number } | { service: ServiceName };
 

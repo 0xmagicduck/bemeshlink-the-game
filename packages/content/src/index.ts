@@ -13,12 +13,13 @@ import { content as j } from './j-director/index.ts';
 import { content as k } from './k-interface/index.ts';
 import { content as l } from './l-accounts/index.ts';
 import { content as m } from './m-audio/index.ts';
+import { content as n } from './n-economy/index.ts';
 export * from './ids.ts';
 
 /** Static, so that Vite and Node both see it. Complete from phase 1: nobody has to edit this list. */
 export const LOT_CONTENT: Record<Lot, LotContent> = {
   'a-world': a, 'b-zones': b, 'c-render': c, 'd-radio': d, 'e-content': e, 'f-art': f, 'g-survival': g,
-  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m,
+  'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n,
 };
 
 type Collections = Required<LotContent>;
