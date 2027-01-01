@@ -92,7 +92,7 @@ function Stick({ input }: { input: Input }) {
 }
 
 type Readouts = ReadonlySignal<ReadonlySet<Readout>>;
-const granted = (readouts: Readouts, { needs }: { needs?: Readout }): boolean => !needs || readouts.value.has(needs);
+export const granted = (readouts: Readouts, { needs, or }: { needs?: Readout; or?: ReadonlySignal<boolean> }): boolean => !needs || readouts.value.has(needs) || !!or?.value;
 const Slot = ({ ui, slot, readouts }: { ui: Ui; slot: HudSlot; readouts: Readouts }) => (
   <div class={`hud-slot hud-${slot}`}>
     {ui.hud.value[slot].map((entry, i) => granted(readouts, entry) && <entry.component key={i} />)}
