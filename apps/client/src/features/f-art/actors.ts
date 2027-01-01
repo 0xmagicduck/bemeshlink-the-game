@@ -132,7 +132,8 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
   scene.draw('item', {
     create: (e) => {
       const key = content.items.byId(e.comps.stack?.item ?? e.def)?.key;
-      const s = new Sprite(get(sheet.has(`small.${key}`) ? `small.${key}` : `items.${key}`));
+      const dye = e.comps.stack?.tint ? `.${e.comps.stack.tint}` : '';
+      const s = new Sprite(get(`${sheet.has(`small.${key}`) ? 'small' : 'items'}.${key}${dye}`));
       s.anchor.set(0.5, 0.7);
       return s;
     },

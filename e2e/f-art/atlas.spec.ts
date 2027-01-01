@@ -4,7 +4,7 @@ import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
-declare const bml: { world: { entities: Map<number, { comps: { look?: unknown } }> } };
+declare const bml: { net: { send: unknown }; world: { entities: Map<number, { comps: { look?: unknown } }> } };
 const PALETTE = new Set<number>(Object.values(RAMPS).flat());
 
 test('the atlas is loaded once, the bag shows it, and a neighbour sees the look one chooses', async ({ browser }) => {
@@ -34,6 +34,10 @@ test('the atlas is loaded once, the bag shows it, and a neighbour sees the look 
   await a.send('look.set', { look });
   await expect.poll(() => b.page.evaluate((i) => bml.world.entities.get(i)?.comps.look, id)).toEqual(look);
 
+  // Nobody changes his hair all day long: the bag leads there, not the bar.
+  await expect(a.page.getByRole('navigation').getByRole('button', { name: 'Sac' })).toBeVisible();
+  await expect(a.page.getByRole('navigation').getByRole('button', { name: 'Allure' })).toHaveCount(0);
+
   // The same with the screen: a choice, and the other one sees it.
   await a.page.keyboard.press('KeyP');
   const panel = a.page.getByRole('dialog', { name: 'Allure' });
@@ -41,5 +45,29 @@ test('the atlas is loaded once, the bag shows it, and a neighbour sees the look 
   await panel.getByRole('button', { name: 'Tresse' }).click();
   await expect(panel.getByRole('button', { name: 'Tresse' })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => b.page.evaluate((i) => bml.world.entities.get(i)?.comps.look, id)).toEqual({ ...look, hair: LOOKS.hair.findIndex((h) => h.key === 'braid') });
+  const mine = () => b.page.evaluate((i) => bml.world.entities.get(i)?.comps.look, id);
+
+  // Under a cap one could not tell the colours of the hair apart; on a bald head there is none to choose.
+  await panel.getByRole('button', { name: 'Bonnet court' }).click();
+  const colours = panel.getByRole('group', { name: /^Couleur des cheveux/ });
+  const faces = (): Promise<[number, number]> => colours.locator('canvas').evaluateAll((all) => {
+    const [first, ...others] = all.map((c) => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data) as [Uint8ClampedArray, ...Uint8ClampedArray[]];
+    return [others.length, Math.min(...others.map((d) => d.filter((v, i) => i % 4 === 0 && v !== first[i]).length))];
+  });
+  const [others, changed] = await faces();
+  expect(others).toBe(LOOKS.hairTint.length - 1);
+  expect(changed).toBeGreaterThan(60);
+  await panel.getByRole('button', { name: 'Crâne nu' }).click();
+  await expect(colours).toHaveCount(0);
+
+  // What the server did not take is not shown for long.
+  await expect.poll(mine).toMatchObject({ hair: LOOKS.hair.findIndex((h) => h.key === 'bald') });
+  await a.page.evaluate(() => void (bml.net.send = () => undefined));
+  await panel.getByRole('button', { name: 'Tresse' }).click();
+  await expect(panel.getByRole('button', { name: 'Crâne nu' })).toHaveAttribute('aria-pressed', 'true');
+
+  await a.page.keyboard.press('KeyI');
+  await a.page.getByRole('dialog', { name: 'Sac' }).getByRole('button', { name: 'Allure' }).click();
+  await expect(panel).toBeVisible();
   await Promise.all(contexts.map((c) => c.close()));
 });

@@ -49,8 +49,8 @@ export class Sheet {
     const own = `${collection}.${name}`;
     if (collection === 'player') return this.#compose({ look: { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 }, gear: [], held: 0 }, part === 'up' ? 'up' : part === 'side' ? 'right' : 'down', 'stand');
     if (isPerson(own)) return this.#compose(who(own), 'down', 'stand');
-    // A dyed thing in a slot: `items.<key>.<tint>`.
-    if (collection === 'items' && part) return this.#dyed(own, dyeOf(name, Number(part)));
+    // A dyed thing, in a slot or on the ground: `items.<key>.<tint>`, `small.<key>.<tint>`.
+    if ((collection === 'items' || collection === 'small') && part) return this.#dyed(own, dyeOf(name, Number(part)));
     // A painted wall: `structures.<key>[.top].paint.<tint>.<pattern>`.
     const at = [part, ...rest].indexOf('paint');
     if (at >= 0) return this.#painted([own, ...[part, ...rest].slice(0, at)].join('.'), Number([part, ...rest][at + 1]), Number([part, ...rest][at + 2]));
