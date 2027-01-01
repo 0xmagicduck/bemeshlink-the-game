@@ -9,7 +9,7 @@ export const id = lotIds('o-story');
 export type Both = readonly [fr: string, en: string];
 export const TEXTS: { fr: Record<string, string>; en: Record<string, string> } = { fr: {}, en: {} };
 /** French punctuation keeps its space, and never starts a line. */
-const spaced = (fr: string): string => fr.replaceAll(/ ([?!:;»])/g, '\u00a0$1').replaceAll('« ', '«\u00a0');
+const spaced = (fr: string): string => fr.replaceAll(/ ([?!:;»])/g, '\u00a0$1').replaceAll('« ', '«\u00a0').replaceAll(/(\d) (h\b|[kM]Hz)(?: (?=\d))?/g, (m) => m.replaceAll(' ', '\u00a0'));
 export function say(key: string, [fr, en]: Both): string {
   if (TEXTS.fr[key] !== undefined) throw new Error(`${key} is written twice`);
   TEXTS.fr[key] = spaced(fr);

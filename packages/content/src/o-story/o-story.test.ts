@@ -123,6 +123,7 @@ test('both languages, keys that fit in a message, and no key without its text', 
       expect(TEXTS[lang][key]!.trim(), key).not.toBe('');
       expect(TEXTS[lang][key], key).not.toMatch(/\.\.\.|'| {2}/);
     }
+    expect(TEXTS.fr[key], key).not.toMatch(/ [?!:;»]|« |\d (h|[kM]Hz)\b|\d\u00a0h \d/);
     expect([...TEXTS.fr[key]!.matchAll(/\{\w+\}/g)].map(String).toSorted(), key).toEqual([...TEXTS.en[key]!.matchAll(/\{\w+\}/g)].map(String).toSorted());
   }
   const used = [...stories.flatMap((s) => s.steps.flatMap((p) => [p.note, ...(p.choices ?? []).map((c) => c.text)])), ...effects.map((e) => ('note' in e ? e.note : 'chronicle' in e ? e.chronicle : undefined)), ...spoken.map((c) => c.text), ...content.dialogues.list.flatMap((d) => d.lines.map((l) => l.text)), ...content.fragments.list.map((f) => f.text), ...content.chapters.list.flatMap((c) => c.choice?.options.map((o) => o.text) ?? [])];
