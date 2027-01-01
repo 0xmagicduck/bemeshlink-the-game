@@ -48,7 +48,7 @@ export async function boot(): Promise<void> {
     const def = defOf(e);
     const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
     const tiles = size ? Math.max(size.w, size.h) : 1;
-    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (tiles - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (tiles - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, name: e.comps.name ?? e.comps.animal?.name ?? (def && nameOf(def)), actions: actionsOf(e) };
   };
   const tileTarget = (x: number, y: number): Target => {
     const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
@@ -96,6 +96,8 @@ export async function boot(): Promise<void> {
   };
   // What the core handles itself on the server.
   providers.push((e) => {
+    // Nobody rides one that belongs to nobody: it is fed first.
+    if (e.comps.animal && e.comps.animal.keeper === undefined) return [];
     const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
     return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });

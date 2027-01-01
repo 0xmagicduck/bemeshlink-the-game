@@ -10,6 +10,8 @@ const STRIDE = 0.42;
 /** Grounds that keep a print, by material, and the colour of it. */
 const PRINTS: Record<string, number> = { sand: 0x3f4f45, dirt: 0x1f3532, mud: 0x1a2c2a, snow: 0x7f9ba6 };
 type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number };
+/** Half a turn is 128: 0 looks east, 64 south. */
+const facing = (turn: number): [Walk['way'], boolean] => [turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', turn >= 96 && turn <= 160];
 
 /** Four directions, four drawings each, and what a step does to the ground. Lot F replaces the drawings, or all of it with `scene.draw`. */
 export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprites): Renderer {
@@ -19,9 +21,8 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const body = new Sprite(sprites.get('player.down.0'));
       body.anchor.set(0.5, 0.9);
       const c = new Container({ children: [body] });
-      // Half a turn is 128: 0 looks east, 64 south.
-      const turn = e.comps.dir ?? 64;
-      walks.set(c, { at: { ...e.shown }, way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160, gone: 0, frame: 0, idle: 0 });
+      const [way, flip] = facing(e.comps.dir ?? 64);
+      walks.set(c, { at: { ...e.shown }, way, flip, gone: 0, frame: 0, idle: 0 });
       return c;
     },
     update: (view, e, ms) => {
@@ -31,19 +32,22 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const far = Math.hypot(dx, dy);
       w.at = { ...e.shown };
       const riding = !!e.comps.ride;
+      const mount = riding ? world.entities.get(e.comps.ride!.carrier) : undefined;
+      const astride = mount?.kind === 'animal';
       // Farther than that in one frame, he was carried.
-      if (far > 0.0005 && far < 1 && !riding) {
+      if (far > 0.0005 && far < 1 && (!riding || astride)) {
         w.idle = 0;
         // A diagonal keeps the side it had: no flicker between two drawings.
         if (Math.abs(dx) > Math.abs(dy) * 1.2) [w.way, w.flip] = ['side', dx < 0];
         else if (Math.abs(dy) > Math.abs(dx) * 1.2) w.way = dy < 0 ? 'up' : 'down';
-        w.gone += far;
+        if (!riding) w.gone += far;
         const frame = Math.floor(w.gone / STRIDE) % 4;
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
-      // In the saddle, one looks where the mount looks.
-      if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
+      // In the saddle, one looks where the mount looks. A vehicle is only drawn from the side.
+      if (astride && w.idle > 90) [w.way, w.flip] = facing(mount.comps.dir ?? 0);
+      else if (riding && !astride) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
       const dressed = sprites.dressed?.(e, way, w.frame, ms);
       const texture = dressed ?? sprites.get(`player.${w.way}.${w.frame}`);
@@ -51,7 +55,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       // Two drawings for the two sides: the light stays where it is.
       body.scale.x = !dressed && way === 'left' ? -1 : 1;
       body.anchor.set(0.5, dressed ? 1 - 6 / texture.height : 0.9);
-      body.y = riding ? -10 : 0;
+      body.y = !riding ? 0 : w.way === 'side' ? -10 : -18;
       const flags = e.comps.flags ?? 0;
       view.alpha = flags & FLAG.offline ? 0.5 : 1;
       body.rotation = flags & FLAG.dead ? Math.PI / 2 : 0;
