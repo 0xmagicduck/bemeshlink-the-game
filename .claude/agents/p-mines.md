@@ -9,7 +9,7 @@ Read `AGENTS.md` first (it is not loaded automatically in a worktree), then `doc
 
 Write only in your folders: `apps/server/src/modules/p-mines`, `apps/client/src/features/p-mines`, `packages/content/src/p-mines`, `packages/shared/src/rules/p-mines`, `tools/p-mines`, `e2e/p-mines`, plus what is listed below. The rest of `packages/shared` belongs to the orchestrator: report the change you need instead of making it.
 
-The core holds the levels: `ctx.zones.onLevel` shapes one when it is first needed, `ctx.entities.changeLevel` moves between two, `zones.level` reads one. Rock loss is in `packages/shared/src/rules/d-radio/index.ts` (lot D): ask for a change, do not edit it.
+The core holds the levels: `ctx.zones.onLevel` shapes one when it is first needed, `ctx.entities.changeLevel` moves between two, `ctx.tiles` reads and changes its tiles. Rock loss is in `packages/shared/src/rules/d-radio/index.ts` (lot D): ask for a change, do not edit it.
 
 Finish with: files changed, test output, screenshots looked at, deviations and gaps. State what does not work.
 

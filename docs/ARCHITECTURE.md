@@ -46,7 +46,7 @@ Two tables are generic: `entities` (everything that stands in a zone, with the p
 
 The radio graph (stations, repeaters, room servers, NPC beacons, their energy) lives in the `radio` service: in memory in the process that holds the lease, persisted in PostgreSQL, rebuilt on takeover. Energy is integrated from timestamps when needed. Modules in zones declare or remove nodes through the bus. Clans, wars and diplomacy live in the `clans` service, the world director in `director`. Each publishes what other processes must read at once (clans, wars, world events) as *replicas*: a local copy, a few milliseconds late. The link budget is a pure function, `packages/shared/src/rules/d-radio/index.ts`, used by the service to decide and by the client to preview.
 
-Trade has no service of its own: goods stay in the zone of their stall, notices go by radio, payments between processes by mail. The state of the story shared by the world is in the `story` service; the progress of a player is in the data of that player, saved with the inventory, so a reward cannot be given twice.
+Notices, contracts and their escrow live in the `economy` service, because they outlive the presence of both parties; the goods of a stall stay in its zone, and what is paid between processes goes by mail. The state of the story shared by the world is in the `story` service; the progress of a player is in the data of that player, saved with the inventory, so a reward cannot be given twice.
 
 ## Protocol
 
