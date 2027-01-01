@@ -156,6 +156,11 @@ test('a delivery is written at the stall, signed, brought and paid', async ({ br
   await tab(ada, 'Contrats');
   await expect(ada.page.getByText('Aucun contrat')).toBeVisible();
   await button(ada, 'Proposer un contrat').click();
+  for (const [kind, says] of [['Relais', 'Où il faut un relais'], ['Escorte', 'Départ'], ['Énergie', 'Énergie, en Wh'], ['Livraison', 'Arrivée']] as const) {
+    await ada.page.getByLabel('Ce que je demande').selectOption({ label: kind });
+    await expect(ada.page.getByLabel(says, { exact: true })).toBeVisible();
+    if (kind !== 'Livraison') await shot(ada, info, `contract-write-${kind}`);
+  }
   await line(ada, 'À livrer', 30, 'copper-wire');
   await line(ada, 'Je paie, dès maintenant', 25, 'charged-cell');
   await button(ada, 'Demander un gage').click();

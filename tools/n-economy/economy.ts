@@ -35,8 +35,9 @@ export function loops(asks: number = ASKS[0], most: number = PAYS[1]): { item: s
     }
   }
   return [...cost].flatMap(([item, costs]) => {
-    const pays = Math.max(0, ...content.merchants.list.filter((m) => buys(m, item)).map((m) => value(item) * m.buys.rate * most));
-    return item !== MONEY && pays > costs ? [{ item, costs, pays }] : [];
+    // A cell is worth a cell: one that costs less is a loop by itself.
+    const pays = item === MONEY ? 1 : Math.max(0, ...content.merchants.list.filter((m) => buys(m, item)).map((m) => value(item) * m.buys.rate * most));
+    return pays > costs ? [{ item, costs, pays }] : [];
   });
 }
 

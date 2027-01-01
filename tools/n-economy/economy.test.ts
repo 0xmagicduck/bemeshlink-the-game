@@ -1,8 +1,13 @@
+import { content } from '@bml/content';
+import { MONEY } from '@bml/shared/rules/n-economy/index';
 import { expect, test } from 'vitest';
 import { live, loops } from './economy.ts';
 
 test('no way around merchants and recipes makes money, however one turns', () => {
   expect(loops()).toEqual([]);
+  // Charging is where cells are born: it must always eat some of the cases.
+  const { input, output } = content.recipes.need(MONEY);
+  expect(output[0]!.qty).toBeLessThan(input[0]!.qty);
   // It does find them when there are some: merchants who ask half and pay double.
   expect(loops(0.45, 2.3).length).toBeGreaterThan(0);
 });

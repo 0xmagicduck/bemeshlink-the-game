@@ -200,6 +200,7 @@ test('a repeater is paid by the hour it answers, and a word not kept costs the d
 test('whoever deletes his account leaves no name behind', async () => {
   const core = game.cores[0]!;
   await core.persistence.flush();
+  await core.db.query(`INSERT INTO stall_sales (id, stall_id, at, buyer_id, buyer, give, price, tax) VALUES ($1, $2, 0, $3, 'Ada', '{}', '[]', '[]')`, [core.ids.next(), stall, ada!.id]);
   await core.services.call('economy', 'forget', { player: ada!.id });
   await core.persistence.flush();
   const { rows } = await core.db.query<{ n: number }>(`SELECT (SELECT count(*) FROM notices WHERE author_id = $1) + (SELECT count(*) FROM notice_receptions WHERE player_id = $1) + (SELECT count(*) FROM contracts WHERE author_id = $1 OR signer_id = $1 OR progress->>'by' = $2 OR progress->>'signedBy' = $2) + (SELECT count(*) FROM stall_sales WHERE buyer_id = $1) AS n`, [ada!.id, core.world.players.get(ada!.id)!.name]);

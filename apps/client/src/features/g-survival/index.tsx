@@ -107,7 +107,7 @@ export const feature: ClientFeature = {
     ctx.ui.panel({ id: 'bag', title: 'bag.title', component: Bag, icon: BAG_ICON, order: 10, key: 'KeyI' });
     ctx.actions((e) => {
       if (e.kind === 'item') return [{ label: 'bag.pickup', run: () => ctx.send('inv.pickup', { entity: e.id }) }];
-      if (e.kind === 'structure' && content.structures.byId(e.def)?.slots) return [{ label: 'bag.open', run: () => (ctx.send('container.open', { entity: e.id }), ctx.ui.open('bag')) }];
+      if (e.kind === 'structure' && content.structures.byId(e.def)?.slots && !content.structures.byId(e.def)?.stall) return [{ label: 'bag.open', run: () => (ctx.send('container.open', { entity: e.id }), ctx.ui.open('bag')) }];
       return [];
     });
   },
