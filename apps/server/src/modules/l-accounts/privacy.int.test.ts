@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Core } from '../../core/core.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 import { VIEW_CHUNKS } from '../../core/zones.ts';
-import { PLACES, leaves, placeIn, samples } from './privacy.fixture.ts';
+import { PLACES, leaves, placeIn, shapes } from './privacy.fixture.ts';
 
 /**
  * A spy who wrote his own client: he sends every message of the protocol, with the ids of people he cannot perceive, and reads every
@@ -96,7 +96,7 @@ test('whatever a client asks, no frame tells where somebody out of sight is, nor
   for (const h of hidden) h.c.send('talk', { text: 'secret' });
   for (const [name, codec] of Object.entries(CLIENT_MESSAGES)) {
     if (NOT_SENT.test(name)) continue;
-    for (const [i, s] of samples(codec, hidden.length + 2).entries()) {
+    for (const [i, s] of shapes(codec, 5).flatMap((shape) => hidden.map(() => shape)).entries()) {
       try {
         spy.send(name as ClientMessageName, aimed(s, '', i) as never);
         sent.add(name as ClientMessageName);
@@ -124,7 +124,7 @@ test('whatever a client asks, no frame tells where somebody out of sight is, nor
       const where = `${path} = ${String(value).slice(0, 60)}`;
       for (const { why, c, away } of hidden) {
         // Her station advertises herself on the air: a contact is earned, its place is not.
-        const onAir = why === 'just outside the view' && /^radio\./.test(path);
+        const onAir = why === 'just outside the view' && path.startsWith('radio.');
         if (!onAir && typeof value === 'number') expect(value === c.id || c.containers.has(value), `${where} names who is ${why}`).toBe(false);
         if (typeof value === 'string') expect(value.includes('secret'), `${where} is the voice of who is ${why}`).toBe(false);
         if (typeof value !== 'number' || !away) continue;

@@ -231,6 +231,10 @@ test('who leaves takes his data with him, then nothing about him is left', async
     const rows = await sql(`SELECT 1 FROM "${p.table}" WHERE "${p.column}"::text = $1`, [String(p.of ? account : c.id)]);
     expect(rows, `${p.table}.${p.column}`).toEqual([]);
   }
+  // What stays is a decision, and holds no word of his: an id that leads to nobody.
+  expect(PERSONAL.filter((p) => p.gone === 'keep').map((p) => `${p.table}.${p.column}`)).toEqual([
+    'audit_log.actor_id', 'claims.owner_id', 'radio_nodes.owner_id', 'clans.leader_id', 'contracts.author_id', 'contracts.signer_id', 'transfers.from_id', 'transfers.to_id', 'story_votes.player_id', 'animals.keeper_id',
+  ]);
   const back = await visitor();
   back.send('session.login', { name: 'Gaspard', password: GOOD });
   expect(await refusal(back)).toBe('error.badLogin');

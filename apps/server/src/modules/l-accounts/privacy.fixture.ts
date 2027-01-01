@@ -33,6 +33,15 @@ export function samples(codec: AnyCodec, count: number): unknown[] {
   }
   return out;
 }
+/** One sample of each shape: which variant, which optional fields, each boolean both ways. */
+export function shapes(codec: AnyCodec, max: number): unknown[] {
+  const found = new Map<string, unknown>();
+  for (const s of samples(codec, 200)) {
+    const shape = [...leaves('', s)].map(([path, v]) => (typeof v === 'boolean' || path.endsWith('.t') ? `${path}=${String(v)}` : path)).join();
+    if (!found.has(shape)) found.set(shape, s);
+  }
+  return [...found.values()].slice(0, max);
+}
 /** Each value inside a message with its path: `snapshot.enter.comps.link.to`. */
 export function* leaves(path: string, value: unknown): Generator<[path: string, value: unknown]> {
   if (Array.isArray(value)) for (const v of value) yield* leaves(path, v);
