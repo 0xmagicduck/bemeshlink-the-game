@@ -266,11 +266,14 @@ test('a room opens with its password, says so when it is empty, and a cable show
   await ada.page.getByLabel('Nouveau mot de passe').fill('mousse');
   await ada.page.getByRole('button', { name: 'Changer l’accès' }).click();
   await expect(ada.page.getByText('La salle a un nouvel accès.')).toBeVisible();
-  // On a phone the sheet takes nearly all the height: what is announced must not cover its controls.
-  await picture(ada, info, '390-toast');
-  expect(await overlap(ada, '.toasts', '.sheet')).toBe(false);
   await show(ada, 'Messages');
+  await ada.page.getByRole('button', { name: 'Qui m’entend ?' }).click();
   await ada.page.getByRole('button', { name: 'M’annoncer au loin' }).click();
+  // On a phone the sheet takes nearly all the height: what is announced must not cover its controls.
+  await show(ada, 'Poste');
+  await picture(ada, info, '390-toasts');
+  expect(await ada.page.locator('.toast').count()).toBeGreaterThan(1);
+  expect(await overlap(ada, '.toasts', '.sheet')).toBe(false);
 
   await open(bob);
   await pick(bob, 'Compagnon de maillage');
@@ -321,6 +324,7 @@ test('a room opens with its password, says so when it is empty, and a cable show
   // A key is shown by groups of four, and given back as it is shown.
   await open(ada);
   await pick(ada, 'Compagnon de maillage');
+  await show(ada, 'Messages');
   await ada.page.getByRole('button', { name: 'Ajouter un canal' }).click();
   await ada.page.getByLabel('Nom du canal').fill('Crête');
   await ada.page.getByLabel('Clé reçue').fill('0123 4567');
