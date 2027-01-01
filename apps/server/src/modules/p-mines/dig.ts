@@ -1,11 +1,11 @@
 import { content } from '@bml/content';
 import { gatherSeconds } from '@bml/content/e-content/balance';
-import { COAL_GAS, STRATA, stratumAt } from '@bml/content/p-mines/rocks';
+import { COAL_GAS, stratumAt } from '@bml/content/p-mines/rocks';
 import { type ClientMessages, type Effects, MIN_LEVEL, distance, reaches, tileKey, wrapX } from '@bml/shared';
 import { ROOF_REACH, type Sign, UNEASY, propReaches, roofStrain, signAt, spans } from '@bml/shared/rules/p-mines/index';
 import { PHASE, type Player, type ServerContext } from '../../core/api.ts';
 import { type Store, oreOf } from './store.ts';
-import { AROUND, type Carried, REACH, RING, type Tile, centre, defOf, groundAt, isOpen, mayDig, objectAt, occupied, offset, tileAt, toolOf, wear } from './tools.ts';
+import { AROUND, type Carried, FLOORS, REACH, RING, type Tile, centre, defOf, groundAt, isOpen, mayDig, objectAt, occupied, offset, tileAt, toolOf, wear } from './tools.ts';
 
 type Way = ClientMessages['dig.start']['way'];
 type Job = { at: Tile; way: Way; startedAt: number; endsAt: number; /** Of the next blow */ blow: number };
@@ -21,7 +21,6 @@ const FATIGUE = 0.35;
 /** Tiles at which a roof is heard. */
 const HEARD = 24;
 const CRUSH = 35;
-const FLOORS = new Set(STRATA.map((s) => content.grounds.need(s.floor).id));
 const SEAMS = new Set(content.objects.list.filter((o) => o.key.startsWith('seam-')).map((o) => o.id));
 const FALLEN = content.grounds.need('fallen-rock').id;
 const [SHAFT, FOOTHOLDS] = ['shaft', 'footholds'].map((k) => content.objects.need(k).id) as [number, number];

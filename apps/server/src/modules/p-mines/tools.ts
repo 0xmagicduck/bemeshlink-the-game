@@ -1,8 +1,11 @@
 import { content, tileSolid } from '@bml/content';
+import { STRATA } from '@bml/content/p-mines/rocks';
 import { type Pos, type ToolKind, type Vec, reaches, warBetween, buildingProtection } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext } from '../../core/api.ts';
 
 export const REACH = 3;
+/** Floors of what was dug, by players or in the old mines. The rest is nature: it has found its balance, for its roof and for its air. */
+export const FLOORS: ReadonlySet<number> = new Set(STRATA.map((s) => content.grounds.need(s.floor).id));
 export type Tile = { x: number; y: number; level: number };
 export const centre = ({ x, y, level }: Tile): Pos => ({ x: x + 0.5, y: y + 0.5, level });
 export const tileAt = ({ x, y, level }: Pos): Tile => ({ x: Math.floor(x), y: Math.floor(y), level });

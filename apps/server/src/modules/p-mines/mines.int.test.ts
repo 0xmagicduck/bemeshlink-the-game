@@ -299,6 +299,11 @@ test('air thins out away from the shaft, a fan brings it back, gas and a naked f
   await at(ada, { x: o.x + 60.5, y: o.y + 0.5, level: -2 });
   const poor = await ada.until('thin air', () => last(ada, 'mine.air')?.oxygen, 10_000);
   expect(poor).toBeLessThan(50);
+  // A natural cave breathes through its cracks, and a gallery dug from it breathes there.
+  core(o).world.setTile({ x: o.x + 62, y: o.y, level: -2, ground: ground('gallery') });
+  contexts[game.cores.indexOf(core(o))]!.events.emit('structure.changed', { entity: 0 });
+  await ada.until('air of the cave', () => last(ada, 'mine.air')!.oxygen > 55, 10_000);
+  core(o).world.setTile({ x: o.x + 62, y: o.y, level: -2, ground: ground('shale-floor') });
   await ada.command('mine.test', 'place', 'mine-fan', 2, 0);
   await ada.until('wind', () => last(ada, 'mine.air')!.oxygen > 90, 10_000);
   ada.log.length = 0;

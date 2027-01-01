@@ -51,9 +51,9 @@ export const AIR = { thin: 50, unbreathable: 25 } as const;
 export const airLoss = (level: number): number => 0.6 + 0.2 * -level;
 /** What arrives at the bottom of a shaft. */
 export const airBelow = (above: number): number => Math.max(above - 4, STALE);
-/** A space of that many tiles is too vast to be breathed empty, and keeps this percent. */
+/** A space of that many tiles is too vast to be breathed empty, and keeps this percent. So does any natural cave: its cracks breathe. */
 const BREATHED = 3000;
-const VAST = 60;
+export const VAST = 60;
 /** Oxygen of a tile: the best of what comes along the galleries, from a way up or from a fan. `fresh`: percent given by a tile, if it gives any. */
 export function oxygenAt(open: Tiles, fresh: (x: number, y: number) => number | undefined, from: Vec, loss: number): number {
   const seen = new Set<number>();

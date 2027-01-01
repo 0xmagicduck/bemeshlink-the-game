@@ -1,11 +1,11 @@
 import { content } from '@bml/content';
 import { LAMPS, SPRING } from '@bml/content/p-mines/rocks';
 import { type Pos, type ServerMessages, distance, hash, tileKey, wrapX } from '@bml/shared';
-import { AIR, EXPLOSIVE, FULL, GAS_TILES, WATER, airBelow, airLoss, gasLeft, oxygenAt, waterAt } from '@bml/shared/rules/p-mines/index';
+import { AIR, EXPLOSIVE, FULL, GAS_TILES, VAST, WATER, airBelow, airLoss, gasLeft, oxygenAt, waterAt } from '@bml/shared/rules/p-mines/index';
 import { PHASE, type Player, type ServerContext } from '../../core/api.ts';
 import type { Machines } from './machines.ts';
 import type { Spot, Store } from './store.ts';
-import { AROUND, type Carried, type Tile, carried, centre, defOf, isOpen, objectAt, offset, tileAt } from './tools.ts';
+import { AROUND, type Carried, FLOORS, type Tile, carried, centre, defOf, isOpen, objectAt, offset, tileAt } from './tools.ts';
 
 type Reading = ServerMessages['mine.air'];
 const SURFACE: Reading = { oxygen: 100, gas: 0, water: 0, ventilated: true };
@@ -61,7 +61,8 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
       const up = { ...t, level: t.level + 1 };
       // The level above is asleep: nobody has just come from there, and what it usually has is enough.
       const way = isWayUp(t) ? airBelow(up.level === 0 || ctx.tiles.get(up.x, up.y, up.level) ? oxygen(up) : 100 + up.level * 12) : undefined;
-      return fan ? Math.max(FAN + fan.radius * loss, way ?? 0) : way;
+      const nature = FLOORS.has(ctx.tiles.get(t.x, t.y, t.level)?.ground ?? 0) ? 0 : VAST;
+      return Math.max(fan ? FAN + fan.radius * loss : 0, way ?? 0, nature);
     };
     const value = Math.min(oxygenAt((x, y) => isOpen(ctx, { x: wrapX(x), y, level: at.level }), fresh, at, loss), 100);
     memo.set(key, value);
