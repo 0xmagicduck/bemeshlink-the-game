@@ -1,6 +1,9 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo.svg">
+  <img src="assets/brand/logo-on-light.svg" width="420" alt="BeMeshLink: The Game">
+</picture>
 
-# BeMeshLink: The Game
+*Quelqu'un m'entend ?*
 
 Un MMO de survie 2D vu de haut, dans le navigateur, sur une carte du monde tirée d'OpenStreetMap. Vous apparaissez près de chez vous, vous survivez, vous bâtissez votre station radio, puis vous rejoignez les autres par un réseau maillé.
 
