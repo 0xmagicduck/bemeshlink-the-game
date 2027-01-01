@@ -26,8 +26,9 @@ export function keepShell(connection: ReadonlySignal<string>, /** A sheet is ope
   };
   // Each worker keeps one version: if it is that of the page, the page came from the network and is already the new one.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    void caches.has(document.querySelector<HTMLMetaElement>('meta[name=version]')!.content).then((same) => {
-      old = !same;
+    // The former copy may still be there at this moment: the last one made is that of the worker that took over.
+    void caches.keys().then((versions) => {
+      old = versions.at(-1) !== document.querySelector<HTMLMetaElement>('meta[name=version]')!.content;
       renew();
     });
   });

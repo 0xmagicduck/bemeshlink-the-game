@@ -34,7 +34,8 @@ export function Panel({ title, closeLabel, onClose, leaving = false, children }:
     ref.current?.focus();
   }, [leaving]);
   // Gone without folding: reduced motion, or the object that gave it is lost. Once the page is up to date, unless something else took the focus.
-  useEffect(() => () => queueMicrotask(() => document.activeElement === document.body && giveBack()), []);
+  // A layout effect too: the other kind waits for an image, and a sheet closed before it would never give back.
+  useLayoutEffect(() => () => queueMicrotask(() => document.activeElement === document.body && giveBack()), []);
   return (
     <section ref={ref} class={leaving ? 'sheet sheet-leaving' : 'sheet'} tabIndex={-1} role="dialog" aria-label={title} inert={leaving}>
       <header class="sheet-head">

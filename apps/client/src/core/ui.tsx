@@ -103,7 +103,8 @@ const Slot = ({ ui, slot, readouts }: { ui: Ui; slot: HudSlot; readouts: Readout
 function Menu({ ui }: { ui: Ui }) {
   const menu = ui.menu.value;
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // At once: a key pressed before the next image is already for the menu.
+  useLayoutEffect(() => {
     if (!menu) return;
     const before = document.activeElement;
     ref.current?.querySelector('button')?.focus();
