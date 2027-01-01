@@ -271,7 +271,7 @@ export type ServerContext = {
     /** World events change the sky. Must give the same answer in every process: use the clock and replicas only. */
     adjust(change: (weather: Weather, pos: Vec, now: number) => Weather): void;
   };
-  /** Acts on an entity wherever it is simulated, in this process or in the neighbour's. */
+  /** Acts on an entity wherever it is simulated, in this process or in the neighbour's. A player who changes process gets it on arrival: once, in order, at most 200 of them and 30 s late, unless he leaves. */
   effect<K extends keyof Effects>(target: number, name: K, payload: Effects[K]): void;
   /** Applies an effect to an entity this process owns. `Effects` says which lot; several may listen, each keeps to its own state. */
   onEffect<K extends keyof Effects>(name: K, handler: (target: Entity, payload: Effects[K]) => void): void;
@@ -299,9 +299,11 @@ export type ServerContext = {
     /** Closes the sockets of an account, in any process. */
     kick(account: number, reason: 'kicked' | 'banned' | 'deleted' | 'logout'): void;
   };
-  /** To one player, wherever he is connected; lost if he is not. */
-  /** False if nobody knows here where he is connected, for a moment or for good: what must reach him has to be said again. */
-  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): boolean;
+    /**
+     * To one player, wherever he is connected, also while his zone changes process; lost if he is not, and until `player.connected`. Never keep a copy to send it again.
+     * False if this process does not know where he is connected.
+     */
+    send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): boolean;
   /** To every player within `radius` tiles who can perceive the place; neighbours across a border included. */
   sendNear<K extends ServerMessageName>(pos: Pos, radius: number, name: K, data: ServerMessages[K]): void;
   /** To everyone connected. World events and public chronicle only. */

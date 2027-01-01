@@ -25,7 +25,10 @@ export const feature: ClientFeature = {
       // On voice, the air is the conversation.
       if (!mesh && r.open.value !== 'air') queueMicrotask(() => (r.open.value = 'air'));
       if (mesh && r.open.value === 'air') queueMicrotask(() => (r.open.value = undefined));
-      const unread = Object.entries(r.unread.value).reduce((n, [id, x]) => n + ((id === 'air') === mesh ? 0 : x), 0);
+      const unreadOn = (lora: boolean): number => Object.entries(r.unread.value).reduce((n, [id, x]) => n + ((id === 'air') === lora ? 0 : x), 0);
+      const unread = unreadOn(mesh);
+      // What waits on the other kind of set: no tab of this one shows it.
+      const elsewhere = unreadOn(!mesh);
       const talk = () =>
         key === undefined || (mesh && key === 'air') ? (
           <>
@@ -51,8 +54,9 @@ export const feature: ClientFeature = {
             <label class="radio-sets">
               <span>{t('radio.sets')}</span>
               <select value={node.id} onChange={(e) => (r.chosen.value = Number(e.currentTarget.value))}>
-                {r.nodes.value.map((n) => <option key={n.id} value={n.id}>{r.nameOf(n)}</option>)}
+                {r.nodes.value.map((n) => <option key={n.id} value={n.id}>{`${r.nameOf(n)}${elsewhere && (n.band === 'lora') !== mesh ? ` (${elsewhere})` : ''}`}</option>)}
               </select>
+              {elsewhere > 0 && <b class="radio-unread" aria-label={t('radio.unread', { n: elsewhere })}>{elsewhere}</b>}
             </label>
           )}
           <Tabs
