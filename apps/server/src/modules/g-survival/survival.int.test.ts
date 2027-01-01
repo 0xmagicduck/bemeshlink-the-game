@@ -81,6 +81,7 @@ test('one starts without a radio, gathers by hand, needs the right tool, and lea
   await give(c, { 'stone-pickaxe': 1 });
   c.send('gather.start', at(c, 2));
   await refusal(c, 'gather.weakTool');
+  ctx.tiles.set({ ...at(c, 2), level: 0, object: 0 });
   // The axe opens the tree, and wears.
   await give(c, { 'stone-axe': 1 });
   const wood = c.count(item('wood'));

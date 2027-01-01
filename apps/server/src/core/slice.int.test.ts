@@ -90,6 +90,7 @@ test('radio: received far away through the global service, lost out of range', a
   sender.send('radio.send', { node: sender.id, ref: 1, to: { t: 'channel', channel: 1 }, text: 'avant' });
   expect((await sender.next('toast')).text.key).toBe('radio.noTransmitter');
   await sender.command('give', item('vhf-handheld'), 1);
+  for (const c of [far, abroad]) await c.command('give', item('vhf-receiver'), 1);
   // Receivers declare themselves every two seconds.
   await new Promise((r) => setTimeout(r, 2500));
   expect(sender.entities.has(far.id)).toBe(false);

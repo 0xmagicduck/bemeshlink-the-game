@@ -142,7 +142,9 @@ test('whoever arrives before the radio knows where to write to him still gets hi
   const { directory } = holder.players;
   const get = directory.get.bind(directory);
   const late = vi.spyOn(directory, 'get').mockImplementation((id) => ([ada!.id, bob!.id].includes(id) ? get(id) : undefined));
-  const carl = await person(at, 'mesh-companion');
+  // By the other door: the commands of a test look for him there.
+  const carl = await TestClient.guest(game.ports[holder === game.cores[1] ? 0 : 1]!, at);
+  await carl.command('give', item('mesh-companion'), 1);
   await wait(2500);
   late.mockRestore();
   await lora(carl);
@@ -438,7 +440,7 @@ test('parts wait on a mast nobody visits, lightning goes through an arrester fir
   expect([...bob!.entities.values()].some((e) => e.kind === 'item' && e.comps.stack?.item === item('mast-preamplifier'))).toBe(false);
 
   const empty = { installation: 77, chargeWh: 0, capacityWh: 100, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: ctx.clock.now() };
-  for (const core of game.cores) createContext(core, 'l-accounts').answer('power', () => empty);
+  for (const core of game.cores) core.hooks.answers.set('power', () => empty);
   const fed = await build(bob!, 'repeater', 0, -2);
   await set(bob!, (n) => n.id === fed && n.battery === 0);
 }, 120_000);
