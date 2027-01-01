@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { type ClientMessages, PROTOCOL_VERSION, blurPosition, clientProtocol, lonLatToTile, serverProtocol, zoneIdAt } from '../../packages/shared/src/index.ts';
+import { type ClientMessages, PROTOCOL_VERSION, ZONE_TILES, blurPosition, clientProtocol, lonLatToTile, serverProtocol, zoneIdAt } from '../../packages/shared/src/index.ts';
 
 const HOME = { latitude: 50.846_712, longitude: 4.352_345 };
 
@@ -43,6 +43,37 @@ test('a refusal leads to a manual choice', async ({ browser }) => {
   await expect(page.getByRole('alert')).toContainText('Choisissez une ville');
   await page.getByRole('button', { name: 'Apparaître ici' }).tap();
   await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+});
+
+test('the map chooses a cell, by finger or by key, and only a random point of it is sent', async ({ browser }) => {
+  for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+    const page = await (await browser.newContext({ permissions: [], viewport: { width, height } })).newPage();
+    const sent: ClientMessages['spawn.choose'][] = [];
+    page.on('websocket', (ws) =>
+      ws.on('framesent', ({ payload }) => {
+        const m = clientProtocol.decode(payload as Buffer);
+        if (m.name === 'spawn.choose') sent.push(m.data);
+      }),
+    );
+    await page.goto('/');
+    if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/title-${width}.png` });
+    await page.getByRole('button', { name: 'Jouer' }).click();
+    if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/arrival-${width}.png` });
+    await page.getByRole('button', { name: 'Choisir une ville' }).click();
+    await page.getByLabel('Ville').selectOption('Liège');
+    const map = page.getByRole('application');
+    // Two cells to the east at the closest scale: a cell is 128 pixels wide there, a step 64.
+    await map.focus();
+    for (const key of ['+', '+', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
+    await expect.poll(() => map.locator('img').evaluateAll((all) => all.length > 3 && all.every((i) => (i as HTMLImageElement).naturalWidth > 0)), { timeout: 30_000 }).toBe(true);
+    if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/map-${width}.png` });
+    await page.getByRole('button', { name: 'Apparaître ici' }).click();
+    await page.getByRole('navigation', { name: 'Panneaux' }).waitFor();
+    const city = lonLatToTile({ lon: 5.5797, lat: 50.6326 });
+    expect(zoneIdAt(sent[0]!.pos.x, sent[0]!.pos.y)).toBe(zoneIdAt(city.x + 2 * ZONE_TILES, city.y));
+    expect([sent[0]!.pos.x % 1, sent[0]!.pos.y % 1]).toEqual([0, 0]);
+    await page.context().close();
+  }
 });
 
 test('a suspended guest who presses Play keeps the key of his character', async ({ page }) => {

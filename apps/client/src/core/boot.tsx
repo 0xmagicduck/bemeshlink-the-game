@@ -106,7 +106,8 @@ export async function boot(): Promise<void> {
     return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
   });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));
-  net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && code !== 'error.banned' && ui.toast('error', t(code)));
+  const takers: ((code: string) => boolean)[] = [];
+  net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && code !== 'error.banned' && !takers.some((take) => take(code)) && ui.toast('error', t(code)));
 
   const context = (lot: Lot): ClientContext => ({
     lot,
@@ -149,6 +150,7 @@ export async function boot(): Promise<void> {
       },
       confirm: (question) => ui.confirm(question),
       toast: (level, key, params) => ui.toast(level, t(key, params)),
+      refusal: (take) => void takers.push(take),
     },
     actions: (provider) => void providers.push(provider),
     tileActions: (provider) => void tileProviders.push(provider),

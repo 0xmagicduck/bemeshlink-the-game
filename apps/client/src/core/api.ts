@@ -74,6 +74,8 @@ export type ClientContext = {
     /** Asks before something that cannot be undone. Texts already translated. False when the player backs out. */
     confirm(question: Question): Promise<boolean>;
     toast(level: ServerMessages['toast']['level'], key: string, params?: Params): void;
+    /** Refusals of the gateway (`error`): return true when a form has shown this one beside the hand, and no toast repeats it. */
+    refusal(take: (code: string) => boolean): void;
   };
   /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
   actions(provider: (entity: ClientEntity) => Action[]): void;

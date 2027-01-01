@@ -14,7 +14,7 @@ const TRIES = 4;
 const AGAIN_MS = 2000;
 
 /** One picture of the atlas, asked again when the server was too busy. */
-const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
+export const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
   const tries = useSignal(0);
   return (
     <img
