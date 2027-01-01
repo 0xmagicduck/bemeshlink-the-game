@@ -15,7 +15,7 @@ declare module '@bml/shared/registry' {
   }
   interface Replicas {
     /** A station, for the process that holds its zone. `done`: what it has received, in the order of `NEEDS`. */
-    'j-director.station': { city: number; on: boolean; linked: boolean; done: number[] };
+    'j-director.station': { city: number; on: boolean; done: number[]; /** Neighbours it has a way to. Not all of its network: those its board shows */ linked: number[] };
   }
   interface Mail {
     /** To the director: what somebody brought to a station where he stands. */
@@ -23,7 +23,7 @@ declare module '@bml/shared/registry' {
   }
 }
 
-type City = { id: number; name: string; pos: Vec; zone: number; region: number; node: number; voice: number; done: number[]; repaired?: number; connected?: number; /** Checks missed in a row */ missed: number; spoke: number; sent: number };
+type City = { id: number; name: string; pos: Vec; zone: number; region: number; node: number; voice: number; done: number[]; repaired?: number; connected?: number; linked: number[]; /** Checks missed in a row */ missed: number; spoke: number; sent: number };
 type Spell = Replicas['worldEvent'] & { /** Who held the region when they came */ data: { told?: boolean } };
 type Note = { id: number; at: number; text: I18nText; region?: number; wide: boolean };
 type State = { at: number; regions: [number, Region][] };
@@ -38,9 +38,14 @@ const MISSES = 3;
 /** Its voice, like the other stations of the band; its packets, rare: everybody shares that channel. */
 const VOICE_MS = 90_000;
 const PACKET_MS = DAY_MS / 4;
-/** Partners asked for: beyond, the path goes through one of them anyway. */
-const PARTNERS = 12;
+/** Towns on the board of a station, and those it looks for a way to. */
+export const NEIGHBOURS = 7;
+/**
+ * The voice comes from the top of the mast and carries far. The mesh set is an old one with a wire at the window: it needs
+ * somebody's relay within a few kilometres, or two stations would answer each other without anyone in between.
+ */
 const MAST_M = 24;
+const MESH = { height: 6, gain: 0, txPower: 7 };
 /** One event for a region every five days, and one for everybody every twenty-one. */
 const REGION_CHANCE = 1 / 20;
 const WORLD_CHANCE = 1 / 84;
@@ -61,7 +66,7 @@ export const CITIES: readonly (Pick<City, 'id' | 'name' | 'pos' | 'zone' | 'regi
   return { id: i + 1, name, pos, zone, region: regionOf(zone) };
 });
 const middle = (region: number): Vec => ({ x: ((region % REGIONS) + 0.5) * REGION_TILES, y: (Math.floor(region / REGIONS) + 0.5) * REGION_TILES });
-const nearest = (to: Vec): (typeof CITIES)[number] => CITIES.reduce((a, b) => (distance(b.pos, to) < distance(a.pos, to) ? b : a));
+export const nearest = (to: Vec): (typeof CITIES)[number] => CITIES.reduce((a, b) => (distance(b.pos, to) < distance(a.pos, to) ? b : a));
 /** Regions that live without anybody: those of the towns, and around. */
 const ALIVE = new Set(CITIES.flatMap((c) => nearby(c.region)));
 /** The town a region is called after. None: nobody is there to tell. */
@@ -83,13 +88,17 @@ export function directorService(ctx: ServerContext): void {
   const dirty = { cities: new Set<number>(), spells: new Set<number>(), notes: [] as Note[], state: false };
   /** Last published, so that what does not move costs nothing. */
   let told = new Map<number, string>();
+  const ways = new Map<string, number>();
   const now = (): number => ctx.clock.now();
   const radio = ctx.service('radio');
 
   // ---- What is told --------------------------------------------------------------------------------------------------
   /** `key` has `WAYS` versions. */
   function note(key: string, params: Parameters<typeof textOf>[1], where: { region?: number; wide?: boolean } = {}): void {
-    push(textOf(`${key}.${ctx.rng.int(1, WAYS)}`, params), where);
+    // Each in turn: twice the same sentence on one board, and nobody wrote it.
+    const way = ((ways.get(key) ?? ctx.rng.int(0, WAYS - 1)) + 1) % WAYS;
+    ways.set(key, way);
+    push(textOf(`${key}.${way + 1}`, params), where);
   }
   function push(text: I18nText, { region, wide = false }: { region?: number; wide?: boolean } = {}): void {
     const entry: Note = { id: ctx.newId(), at: now(), text, wide, ...(region !== undefined && { region }) };
@@ -183,7 +192,7 @@ export function directorService(ctx: ServerContext): void {
   }
 
   // ---- Cities -------------------------------------------------------------------------------------------------------
-  const view = (c: City): Replicas['j-director.station'] => ({ city: c.id, on: c.repaired !== undefined, linked: c.connected !== undefined, done: [...c.done] });
+  const view = (c: City): Replicas['j-director.station'] => ({ city: c.id, on: c.repaired !== undefined, done: [...c.done], linked: c.linked });
   function saveCity(c: City): void {
     dirty.cities.add(c.id);
     handle.publish('j-director.station', c.id, view(c));
@@ -191,11 +200,11 @@ export function directorService(ctx: ServerContext): void {
   }
   function declare(c: City): void {
     const power = { installation: c.node, chargeWh: 0, capacityWh: 0, load: { drawW: 0, supplyW: 0, solarW: 0, windW: 0 }, at: now() };
-    const common = { beacon: `city:${c.id}`, pos: { ...c.pos, level: 0 }, height: MAST_M, callsign: c.name, on: c.repaired !== undefined, power };
+    const common = { beacon: `city:${c.id}`, pos: { ...c.pos, level: 0 }, callsign: c.name, on: c.repaired !== undefined, power };
     const [mesh, voice] = [content.structures.need('ridge-repeater').radio!, content.structures.need('vhf-base').radio!];
-    radio.cast('node.set', { ...common, id: c.node, gain: mesh.gain, radio: mesh, freq: LORA_KHZ, relay: true });
+    radio.cast('node.set', { ...common, ...MESH, id: c.node, radio: mesh, freq: LORA_KHZ, relay: true });
     // Between those of the other stations, which are 50 kHz apart.
-    radio.cast('node.set', { ...common, id: c.voice, gain: voice.gain, radio: voice, freq: 144_175 + 50 * (c.id % 36), relay: false });
+    radio.cast('node.set', { ...common, id: c.voice, height: MAST_M, gain: voice.gain, radio: voice, freq: 144_175 + 50 * (c.id % 36), relay: false });
   }
   function repair(c: City): void {
     c.repaired = now();
@@ -204,18 +213,28 @@ export function directorService(ctx: ServerContext): void {
     declare(c);
     note('chronicle.city.repaired', { city: c.name }, { region: c.region, wide: true });
   }
-  function link(c: City, other: string | undefined): void {
-    if (other === undefined) {
+  function link(c: City, others: City[]): void {
+    if (!others.length) {
       if (c.connected === undefined || ++c.missed < MISSES) return;
       delete c.connected;
+      c.linked = [];
       note('chronicle.city.lost', { city: c.name }, { region: c.region, wide: true });
-    } else {
-      c.missed = 0;
-      if (c.connected !== undefined) return;
-      c.connected = now();
-      note('chronicle.city.linked', { city: c.name, other, n: [...cities.values()].filter((x) => x.connected !== undefined).length }, { region: c.region, wide: true });
+      return saveCity(c);
     }
+    c.missed = 0;
+    const ids = others.map((o) => o.id);
+    if (c.connected !== undefined && ids.join() === c.linked.join()) return;
+    c.linked = ids;
+    const fresh = c.connected === undefined;
+    c.connected ??= now();
     saveCity(c);
+    if (!fresh) return;
+    const [other] = others as [City];
+    note('chronicle.city.linked', { city: c.name, other: other.name, n: [...cities.values()].filter((x) => x.connected !== undefined || x === other).length }, { region: c.region, wide: true });
+    // Both have just joined: one sheet tells it.
+    if (other.connected !== undefined) return;
+    Object.assign(other, { connected: now(), linked: [c.id], missed: 0 });
+    saveCity(other);
   }
   /** One city at a time, in turn: looking for a path may cross the whole network. */
   async function look(): Promise<void> {
@@ -223,23 +242,14 @@ export function directorService(ctx: ServerContext): void {
     const c = lit[turn++ % lit.length];
     if (!c) return;
     declare(c);
-    const others = closest(c).flatMap(({ id }) => cities.get(id)!).filter((o) => o.repaired !== undefined).slice(0, PARTNERS);
-    const reached = others.length > 0 && (await radio.call('linked', { from: [c.node], to: others.map((o) => o.node) }));
-    if (!running || cities.get(c.id) !== c) return;
-    if (!reached) return link(c, undefined);
-    if (c.connected !== undefined) return void (c.missed = 0);
-    // Which one? Asked once, for the page that tells it. Both have just joined.
-    for (const o of others) {
-      if (!(await radio.call('linked', { from: [c.node], to: [o.node] }))) continue;
+    const found: City[] = [];
+    for (const { id } of closest(c).slice(0, NEIGHBOURS)) {
+      const o = cities.get(id)!;
+      if (o.repaired !== undefined && (await radio.call('linked', { from: [c.node], to: [o.node] }))) found.push(o);
+      // Stopped, or started again with other objects, during the wait.
       if (!running || cities.get(c.id) !== c) return;
-      link(c, o.name);
-      if (o.connected === undefined) {
-        o.connected = now();
-        o.missed = 0;
-        saveCity(o);
-      }
-      return;
     }
+    link(c, found);
   }
   /** What a station says: what is coming, what has happened, or that it is there. */
   function line(c: City): I18nText {
@@ -288,11 +298,11 @@ export function directorService(ctx: ServerContext): void {
   async function load(): Promise<void> {
     clear();
     const all = async <T>(sql: string): Promise<T[]> => (await ctx.db.query(sql)).rows as T[];
-    const saved = new Map((await all<{ id: Id; node_id: Id; voice_id: Id; connected_at: Id | null; repaired_at: Id | null; needs: number[] }>('SELECT * FROM cities')).map((r) => [Number(r.id), r]));
+    const saved = new Map((await all<{ id: Id; node_id: Id; voice_id: Id; connected_at: Id | null; repaired_at: Id | null; needs: number[]; linked: number[] }>('SELECT * FROM cities')).map((r) => [Number(r.id), r]));
     for (const c of CITIES) {
       const r = saved.get(c.id);
       cities.set(c.id, {
-        ...c, node: r ? Number(r.node_id) : ctx.newId(), voice: r ? Number(r.voice_id) : ctx.newId(), done: NEEDS.map((_, i) => r?.needs[i] ?? 0), missed: 0, spoke: 0, sent: 0,
+        ...c, node: r ? Number(r.node_id) : ctx.newId(), voice: r ? Number(r.voice_id) : ctx.newId(), done: NEEDS.map((_, i) => r?.needs[i] ?? 0), linked: r?.linked ?? [], missed: 0, spoke: 0, sent: 0,
         ...(r?.repaired_at && { repaired: Number(r.repaired_at) }), ...(r?.connected_at && { connected: Number(r.connected_at) }),
       });
       if (!r) dirty.cities.add(c.id);
@@ -384,9 +394,9 @@ export function directorService(ctx: ServerContext): void {
       async write(tx, copy: { cities: City[]; spells: (readonly [number, Spell | undefined])[]; notes: Note[]; state?: string }) {
         for (const c of copy.cities) {
           await tx.query(
-            `INSERT INTO cities (id, name, zone_id, node_id, voice_id, repaired_at, connected_at, needs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-             ON CONFLICT (id) DO UPDATE SET name = $2, zone_id = $3, repaired_at = $6, connected_at = $7, needs = $8`,
-            [c.id, c.name, c.zone, c.node, c.voice, c.repaired ?? null, c.connected ?? null, JSON.stringify(c.done)],
+            `INSERT INTO cities (id, name, zone_id, node_id, voice_id, repaired_at, connected_at, needs, linked) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (id) DO UPDATE SET name = $2, zone_id = $3, repaired_at = $6, connected_at = $7, needs = $8, linked = $9`,
+            [c.id, c.name, c.zone, c.node, c.voice, c.repaired ?? null, c.connected ?? null, JSON.stringify(c.done), JSON.stringify(c.linked)],
           );
         }
         for (const [id, s] of copy.spells) {

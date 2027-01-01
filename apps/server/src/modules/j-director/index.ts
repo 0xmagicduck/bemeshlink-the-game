@@ -5,7 +5,7 @@ import { covers } from '@bml/shared/rules/j-director/index';
 import type { Entity, Player, ServerModule, Zone } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { rollLoot } from '../a-world/index.ts';
-import { CITIES, closest, directorService, nearby } from './service.ts';
+import { CITIES, NEIGHBOURS, closest, directorService, nearby, nearest } from './service.ts';
 
 declare module '@bml/shared/registry' {
   interface Effects {
@@ -40,6 +40,8 @@ const DECAY_MS = 60_000;
 const CARE = 48;
 /** From the first crack to the ground, as a share of the time it had held. */
 const RUIN = 0.5;
+/** Nobody builds across a street while there is a square next to it. */
+const STREET = new Set(['asphalt', 'track', 'rails', 'ballast']);
 const STATION = content.structures.need('city-station');
 const CRATE = content.structures.get('forgotten-crate')?.id;
 
@@ -169,17 +171,17 @@ export const module: ServerModule = {
     /** Open and dry, with room to walk around it, as near as can be to the middle of the town. */
     function site(pos: Vec): Vec | undefined {
       const zone = zoneIdAt(pos.x, pos.y);
-      const fits = (x: number, y: number): boolean => {
+      const fits = (x: number, y: number, street: boolean): boolean => {
         for (let dy = -1; dy <= STATION.size.h; dy++) for (let dx = -1; dx <= STATION.size.w; dx++) {
           const [a, b] = [x + dx, y + dy];
           const t = zoneIdAt(a, b) === zone ? ctx.tiles.get(a, b, 0) : undefined;
           const g = t && content.grounds.byId(t.ground);
-          if (!t || t.object || !g || g.water || g.cover || ctx.tiles.blocked(a, b, 0) || ctx.entities.structuresAt(a, b, 0).length || ctx.roomOf({ x: a, y: b, level: 0 })) return false;
+          if (!t || t.object || !g || g.water || g.cover || (!street && STREET.has(g.key)) || ctx.tiles.blocked(a, b, 0) || ctx.entities.structuresAt(a, b, 0).length || ctx.roomOf({ x: a, y: b, level: 0 })) return false;
         }
         return true;
       };
-      for (let r = 0; r < ZONE_TILES; r++) for (let i = -r; i <= r; i++) {
-        for (const [x, y] of [[pos.x + i, pos.y - r], [pos.x + i, pos.y + r], [pos.x - r, pos.y + i], [pos.x + r, pos.y + i]] as const) if (fits(x, y)) return { x, y };
+      for (const street of [false, true]) for (let r = 0; r < (street ? ZONE_TILES : 90); r++) for (let i = -r; i <= r; i++) {
+        for (const [x, y] of [[pos.x + i, pos.y - r], [pos.x + i, pos.y + r], [pos.x - r, pos.y + i], [pos.x + r, pos.y + i]] as const) if (fits(x, y, street)) return { x, y };
       }
       return undefined;
     }
@@ -218,18 +220,18 @@ export const module: ServerModule = {
       const e = ctx.entities.near(p.pos, REACH + STATION.size.w, 'structure').find((s) => !s.ghost && isStation(s) && near(p, s) && ctx.canPerceive(p, s));
       return e && CITIES[(own(e).city ?? 0) - 1];
     }
-    const NEIGHBOURS = 7;
     function list(p: Player, id: number): void {
       const here = CITIES[id - 1]!;
       // What the others have become, only the network can tell.
-      const heard = stationOf(id)?.linked ?? false;
+      const ways = stationOf(id)?.linked ?? [];
+      const heard = ways.length > 0;
       ctx.send(p.id, 'city.list', {
         cities: [here, ...closest(here).slice(0, NEIGHBOURS)].map((c) => {
           const s = stationOf(c.id);
           const known = c === here || heard;
           const done = NEEDS.map(([, total], i) => Math.min(s?.done[i] ?? 0, total));
           return {
-            id: c.id, name: c.name, cell: c.zone, connected: known && (s?.linked ?? false), progress: !known ? 0 : s?.on ? 100 : Math.floor((done.reduce((sum, n, i) => sum + n / NEEDS[i]![1], 0) / NEEDS.length) * 99),
+            id: c.id, name: c.name, cell: c.zone, connected: c === here ? heard : ways.includes(c.id), progress: !known ? 0 : s?.on ? 100 : Math.floor((done.reduce((sum, n, i) => sum + n / NEEDS[i]![1], 0) / NEEDS.length) * 99),
             needs: c === here && !s?.on ? NEEDS.map(([item, total], i) => ({ item: content.items.need(item).id, done: done[i]!, total })) : [],
           };
         }),
@@ -248,7 +250,7 @@ export const module: ServerModule = {
       const PAGE = 20;
       const { rows } = await ctx.db.query<{ id: string; at: string; text: ServerMessages['chronicle']['entries'][number]['text'] }>(
         `SELECT id, at, text FROM chronicle WHERE (region = ANY($1) OR (wide AND $2)) AND ($3::bigint IS NULL OR (at, id) < (SELECT at, id FROM chronicle WHERE id = $3)) ORDER BY at DESC, id DESC LIMIT ${PAGE + 1}`,
-        [nearby(here.region), stationOf(here.id)?.linked ?? false, before ?? null],
+        [nearby(here.region), (stationOf(here.id)?.linked.length ?? 0) > 0, before ?? null],
       );
       ctx.send(p.id, 'chronicle', { entries: rows.slice(0, PAGE).map((r) => ({ id: Number(r.id), at: Number(r.at), text: r.text })), more: rows.length > PAGE });
     });
@@ -339,16 +341,22 @@ export const module: ServerModule = {
      * Where the player stands: `director event <key> [<ms before it starts>]`, `director end <key>`, `director repair`, `director hold <force>`,
      * `director days <n>`, `director work` (rounds at once, whoever is looking), `director station` (takes him to it).
      */
-    ctx.command('director', { test: true }, (session, [what = '', ...args]) => {
-      if (session.player !== undefined) ctx.effect(session.player, 'director.test', { what, args });
+    ctx.command('director', { test: true }, async (session, [what = '', ...args]) => {
+      // The town may be in another zone, or in another process, where the second half of the way is done.
+      for (let n = what === 'station' ? 4 : 1; n > 0 && session.player !== undefined; n--) {
+        ctx.effect(session.player, 'director.test', { what, args });
+        if (n > 1) await new Promise((r) => setTimeout(r, 800));
+      }
     });
     ctx.onEffect('director.test', (target, { what, args }) => {
       const p = ctx.players.get(target.id);
       if (!p || !ctx.config.testMode) return;
       const zone = loaded.get(zoneIdAt(p.pos.x, p.pos.y));
       if (what === 'station') {
+        const town = nearest(p.pos);
         const e = zone && [...ctx.zones.entities(zone)].find(isStation);
-        if (e) void ctx.players.teleport(p, { x: e.pos.x + 1, y: e.pos.y + STATION.size.h + 0.3, level: 0 });
+        if (zone?.id !== town.zone) void ctx.players.teleport(p, { ...town.pos, level: 0 });
+        else if (e && !near(p, e)) void ctx.players.teleport(p, { x: e.pos.x + 1, y: e.pos.y + STATION.size.h + 0.3, level: 0 });
       } else if (what === 'work' && zone) {
         for (const key of Object.keys(data(zone).gone)) if (data(zone).gone[key]![2] <= now()) back(data(zone), key, true);
         decay(zone);
