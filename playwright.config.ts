@@ -14,11 +14,13 @@ export default defineConfig({
   timeout: 90_000,
   workers: 1,
   reporter: 'list',
+  // A page whose processor draws a place for the first time answers nothing for up to five seconds: the default would leave a single try.
+  expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,
   use: {
     baseURL,
-    // Filming every frame costs more than the game itself where the graphics card is software.
-    trace: { mode: 'retain-on-failure', screenshots: false },
+    // Filming every frame, and copying the page at each action, cost more than the game itself where the graphics card is software.
+    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
     locale: 'fr-BE',
     viewport: { width: 800, height: 600 },
   },

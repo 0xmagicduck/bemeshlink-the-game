@@ -5,7 +5,8 @@ import { Core } from './core.ts';
 export async function run(setup: (core: Core) => Promise<void>): Promise<void> {
   const core = new Core(readConfig(process.env));
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => void core.stop().then(() => process.exit(0), () => process.exit(1)));
+    // Not `once`: the same signal a second time would kill the process in the middle of its save.
+    process.on(signal, () => void core.stop().then(() => process.exit(0), () => process.exit(1)));
   }
   try {
     await core.start(setup);
