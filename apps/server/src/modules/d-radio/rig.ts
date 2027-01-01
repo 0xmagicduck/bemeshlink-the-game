@@ -33,6 +33,6 @@ export function rig(radio: RadioDef, ownHeight: number, { mast, metres = 0, part
 /** Kind of part of an item that can be fitted on a station, one of each. */
 export function slotOf(key: string, radio?: RadioDef): RadioPart['part'] | undefined {
   const p = RADIO_PARTS[key];
-  if (!p || p.part === 'cable' || p.part === 'arrester') return undefined;
+  if (!p || p.part === 'cable') return undefined;
   return !radio || !('bands' in p) || p.bands.includes(radio.band) ? p.part : undefined;
 }

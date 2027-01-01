@@ -1,8 +1,9 @@
-import { type PowerState, type RadioBand, type RadioNodeSpec, type Rng, type Weather, type HopFailure, advancePower, zoneIdAt } from '@bml/shared';
-import { type Antenna, type LinkInput, type Path, fogGain, gameLink, pathLoss, shownSignal } from '@bml/shared/rules/d-radio/index';
-import { ACK_BYTES, type Duty, airtime, dutyNow, speakingTime } from '@bml/shared/rules/d-radio/lora';
+import { type PowerState, type RadioBand, type RadioNodeSpec, type Rng, type Weather, type HopFailure, advancePower, deltaX, zoneIdAt } from '@bml/shared';
+import type { Access } from '@bml/shared/rules/permissions';
+import { type Antenna, type LinkInput, type Path, gameLink, pathLoss, shownSignal, weatherLoss } from '@bml/shared/rules/d-radio/index';
+import { ACK_BYTES, type Duty, TRIES, airtime, dutyNow, speakingTime } from '@bml/shared/rules/d-radio/lora';
 import { siteAt } from '@bml/shared/rules/d-radio/site';
-import { noiseFloor, wetLeaves } from '@bml/shared/rules/d-radio/sky';
+import { noiseFloor } from '@bml/shared/rules/d-radio/sky';
 
 /** What lot D adds to the nodes it declares itself. The other lots give a plain `RadioNodeSpec`. */
 export type Station = RadioNodeSpec & {
@@ -19,6 +20,10 @@ export type Station = RadioNodeSpec & {
   clutter?: number;
   /** The battery is not followed by anybody else: the service keeps the charge it knows. */
   ownPower?: boolean;
+  /** Who may operate it, besides its owner. */
+  access?: Access;
+  /** Lightning goes to the ground by another way. */
+  arrester?: boolean;
 };
 export type Signal = { snr: number; rssi: number };
 export type Node = Station & { duty: Duty; /** Losses towards the others of its band, as far as it may be heard */ paths?: Map<number, Path>; cables: Set<number>; spentWh: number; /** Where it is, as radio knows it */ place: string };
@@ -56,12 +61,20 @@ type Flight = {
   got: Set<number>;
   relays: number;
   far: number;
+  /** What stopped this attempt: told with the next one, or at the end. */
+  trouble?: Trouble;
+  /** It arrived, and whoever it was for does not want it. */
+  refused?: boolean;
 };
 export type Saved = Omit<Flight, 'seen' | 'got'> & { seen: number[]; got: number[] };
 type OnAir = { node: number; freq: number; band: RadioBand; from: number; until: number };
 type Event = { at: number; id: number; what: 'speak' | 'land' | 'deadline'; step?: Step; attempt: number };
 
-export type Hop = { hop: number; of?: number; result: 'sent' | 'relayed' | 'delivered' | 'failed'; why?: HopFailure; node?: number; signal?: Signal };
+type Trouble = { hop: number; of?: number; why: HopFailure; node?: number };
+/** `path`: repeaters it went through to get there, this one included. `sent` with a reason is a new attempt: why the last one failed. */
+export type Hop = { hop: number; of?: number; result: 'sent' | 'relayed' | 'delivered' | 'failed'; why?: HopFailure; node?: number; signal?: Signal; path?: number[]; refused?: boolean };
+/** `deaf`: nobody there has the key, or listens. */
+export type Verdict = 'got' | 'refused' | 'deaf';
 export type World = {
   now(): number;
   rng: Rng;
@@ -69,13 +82,15 @@ export type World = {
   weather(zone: number): Weather;
   /** 0 calm to 1. */
   storm(): number;
+  /** Noise of the events of the world there, in dB. */
+  extra(zone: number): number;
   /** Somebody, or a character, is at this set. */
   attended(node: number): boolean;
   progress(p: Packet, hop: Hop): void;
   /** For whom it was. `path`: repeaters it went through. */
-  arrived(p: Packet, node: Node, signal: Signal, path: number[]): void;
+  arrived(p: Packet, node: Node, signal: Signal, path: number[]): Verdict;
   /** Whether what was sent got an acknowledgement, at the end of its attempts. */
-  ended(p: Packet, done: boolean, path: number[]): void;
+  ended(p: Packet, done: boolean, path: number[], refused?: boolean): void;
   /** A set at which somebody listens heard something on its band. */
   overheard(node: Node, by: Node, kind: 'packet' | 'advert', freq: number, signal: Signal): void;
   /** Two repeaters heard each other. */
@@ -85,7 +100,6 @@ export type World = {
 };
 
 const MAX_HOPS = 32;
-const TRIES = { direct: 3, flood: 2 };
 const KEPT_LOSS = 190;
 /** Tiles. Beyond, the relief and the curve of the Earth have the last word. */
 const FARTHEST: Record<RadioBand, number> = { lora: 60_000, vhf: 130_000, hf: Infinity, crystal: Infinity };
@@ -94,6 +108,8 @@ const JAM_WIDTH: Record<RadioBand, number> = { lora: 250, vhf: 50, hf: 50, cryst
 /** Two signals at once: the stronger one survives by this much. */
 const CAPTURE_DB = 6;
 const POWER_EVERY = 10_000;
+/** Tiles: two people in one gallery hear each other whatever cells they are in, and are looked at again each time they have walked so far. */
+const GALLERY = { reach: 128, step: 32 };
 const CABLE: Signal = { snr: 30, rssi: -30 };
 const acknowledges = (p: Packet): boolean => typeof p.to === 'object' && 'node' in p.to && p.kind !== 'ack';
 
@@ -126,7 +142,8 @@ export class Air {
   set(spec: Station, duty?: Duty): Node {
     const before = this.nodes.get(spec.id);
     const { band } = spec.radio;
-    const place = `${band}:${zoneIdAt(spec.pos.x, spec.pos.y)}:${siteAt(spec.pos.x, spec.pos.y)}:${spec.pos.level}:${Math.round(spec.height)}:${Math.round(spec.clutter ?? 0)}`;
+    const { x, y, level } = spec.pos;
+    const place = `${band}:${zoneIdAt(x, y)}:${siteAt(x, y)}:${level}:${Math.round(spec.height)}:${Math.round(spec.clutter ?? 0)}${level < 0 ? `:${Math.floor(x / GALLERY.step)}:${Math.floor(y / GALLERY.step)}` : ''}`;
     const node: Node = { ...spec, duty: before?.duty ?? duty ?? { usedMs: 0, at: 0 }, cables: before?.cables ?? new Set(), spentWh: before?.spentWh ?? 0, place, ...(before?.place === place && before.paths && { paths: before.paths }) };
     this.nodes.set(spec.id, node);
     if (spec.jamming) this.#jammers.add(spec.id);
@@ -218,11 +235,11 @@ export class Air {
   }
 
   // ---- Links -------------------------------------------------------------------------------------------------------
-  #antenna = (n: Node): Antenna => ({ pos: n.pos, height: n.height, gain: n.gain, clutter: (n.clutter ?? 0) * wetLeaves(this.#weather(n).kind), ...(n.radio.beam && { beam: n.radio.beam, azimuth: n.azimuth ?? 0 }) });
+  #antenna = (n: Node): Antenna => ({ pos: n.pos, height: n.height, gain: n.gain, clutter: n.clutter ?? 0, ...(n.radio.beam && { beam: n.radio.beam, azimuth: n.azimuth ?? 0 }) });
   #weather = (n: Node): Weather => this.#world.weather(zoneIdAt(n.pos.x, n.pos.y));
   #near(a: Node, b: Node): Path | undefined {
-    const [dx, dy] = [Math.abs(a.pos.x - b.pos.x), Math.abs(a.pos.y - b.pos.y)];
-    if (Math.min(dx, 2 ** 23 - dx) > FARTHEST[a.radio.band] || dy > FARTHEST[a.radio.band]) return undefined;
+    const [dx, dy] = [Math.abs(deltaX(a.pos.x, b.pos.x)), Math.abs(a.pos.y - b.pos.y)];
+    if (dx > FARTHEST[a.radio.band] || dy > FARTHEST[a.radio.band]) return undefined;
     const key = a.place < b.place ? `${a.place}|${b.place}` : `${b.place}|${a.place}`;
     let path = this.#losses.get(key);
     if (!path) {
@@ -230,7 +247,8 @@ export class Air {
       if (this.#losses.size > 300_000) this.#losses.clear();
       this.#losses.set(key, path);
     }
-    return path.loss < KEPT_LOSS ? path : undefined;
+    const gallery = a.pos.level < 0 && a.pos.level === b.pos.level && Math.max(dx, dy) < GALLERY.reach;
+    return path.loss < KEPT_LOSS || gallery ? path : undefined;
   }
   /** Losses from a set to those who may hear it. On short waves the sky changes them all the time: nothing is kept. */
   #around(node: Node): Map<number, Path | undefined> {
@@ -254,7 +272,7 @@ export class Air {
     let known = this.#noise.get(key);
     if (!known || now - known.at > 60_000 || now < known.at) {
       if (this.#noise.size > 20_000) this.#noise.clear();
-      this.#noise.set(key, (known = { at: now, db: noiseFloor(node.freq, { weather: this.#world.weather(zone), x: node.pos.x, now }) }));
+      this.#noise.set(key, (known = { at: now, db: noiseFloor(node.freq, { weather: this.#world.weather(zone), x: node.pos.x, now, extra: this.#world.extra(zone) }) }));
     }
     return known.db;
   }
@@ -276,7 +294,7 @@ export class Air {
     now: this.#now(),
     storm: this.#world.storm(),
     noise,
-    loss: fogGain(a.pos, b.pos, this.#weather(b).kind, a.freq),
+    loss: weatherLoss(a, b, [this.#weather(a).kind, this.#weather(b).kind], a.freq),
     ...(path && { path }),
   });
   tuned = (a: Pick<Node, 'freq' | 'radio'>, b: Node): boolean => a.radio.band === b.radio.band && Math.abs(a.freq - b.freq) <= WIDTH[a.radio.band];
@@ -356,9 +374,15 @@ export class Air {
       f.deadline = now + (f.route ? 2 * ms * (f.route.length + 2) + 1500 : 16 * ms + 4000);
       this.#push({ at: f.deadline, id: f.p.id, what: 'deadline', attempt: f.attempt });
     }
-    this.#world.progress(f.p, { hop: 0, result: 'sent', ...(f.route && { of: f.route.length + 1 }) });
+    const { why, node } = f.trouble ?? {};
+    delete f.trouble;
+    this.#world.progress(f.p, { hop: 0, result: 'sent', ...(f.route && { of: f.route.length + 1 }), ...(why && { why }), ...(node !== undefined && { node }) });
     this.#step(f, { node: f.p.origin, at: now, path: [] });
-    this.#world.dirty(f.p.id);
+    this.#save(f);
+  }
+  /** Acknowledgements and adverts are too short-lived to be written. */
+  #save({ p }: Flight): void {
+    if (p.kind !== 'ack' && p.kind !== 'advert') this.#world.dirty(p.id);
   }
   #step(f: Flight, step: Step): void {
     f.steps.push(step);
@@ -370,7 +394,10 @@ export class Air {
     this.flights.set(f.p.id, f);
     for (const step of saved.steps) this.#step(f, { ...step, at: Math.max(step.at, this.#now()) });
     if (f.deadline) this.#push({ at: Math.max(f.deadline, this.#now() + 5000), id: f.p.id, what: 'deadline', attempt: f.attempt });
-    else if (!saved.steps.length) this.flights.delete(f.p.id);
+    else if (!saved.steps.length) {
+      this.flights.delete(f.p.id);
+      this.#save(f);
+    }
   }
   save = (id: number): Saved | undefined => {
     const f = this.flights.get(id);
@@ -393,14 +420,15 @@ export class Air {
         this.#land(f, step!);
       }
       if (this.flights.has(id) && !f.steps.length && !f.deadline) this.#end(f, f.got.size > 0, []);
-      this.#world.dirty(id);
+      this.#save(f);
     }
     this.#at = undefined;
   }
   #end(f: Flight, done: boolean, path: number[], told = false): void {
     this.flights.delete(f.p.id);
+    this.#save(f);
     if (acknowledges(f.p) || typeof f.p.to === 'string') {
-      if (acknowledges(f.p)) this.#world.ended(f.p, done, path);
+      if (acknowledges(f.p)) this.#world.ended(f.p, done, path, f.refused);
       return;
     }
     if ('node' in f.p.to) return;
@@ -409,15 +437,19 @@ export class Air {
     else if (!f.relays && !told) this.#world.progress(f.p, { hop: 1, result: 'failed', why: 'nobody' });
     this.#world.ended(f.p, done || f.relays > 0, []);
   }
-  #fail(f: Flight, hop: number, why: HopFailure, node?: number): void {
-    if (f.p.kind === 'ack' || f.p.kind === 'advert') return;
-    this.#world.progress(f.p, { hop, result: 'failed', why, ...(f.route && { of: f.route.length + 1 }), ...(node !== undefined && { node }) });
+  #trouble(f: Flight, hop: number, why: HopFailure, node?: number): void {
+    f.trouble = { hop, why, ...(f.route && { of: f.route.length + 1 }), ...(node !== undefined && { node }) };
+  }
+  /** For good: until then, the sender only learns that he tries again, and why. */
+  #fail(f: Flight): void {
+    if (f.p.kind !== 'ack' && f.p.kind !== 'advert') this.#world.progress(f.p, { result: 'failed', ...f.trouble! });
   }
   /** The sender waited long enough. The way he knew is tried twice, then forgotten, and the repeaters look for another one. */
   #late(f: Flight): void {
+    if (!f.trouble) this.#trouble(f, f.far + 1, 'nobody');
     if (--f.left <= 0) {
       if (!f.route) {
-        this.#fail(f, f.far + 1, 'nobody');
+        this.#fail(f);
         return this.#end(f, false, []);
       }
       delete f.route;
@@ -432,9 +464,12 @@ export class Air {
     if (why) {
       f.steps = f.steps.filter((s) => s !== step);
       // In a flood, one repeater that stays silent changes nothing for the others.
-      if (step.node === f.p.origin || f.route) this.#fail(f, step.path.length, why, step.path.length ? step.node : undefined);
+      if (step.node === f.p.origin || f.route) this.#trouble(f, step.path.length, why, step.path.length ? step.node : undefined);
       // Nothing left the antenna: no use in waiting for an answer.
-      if (step.node === f.p.origin) this.#end(f, false, [], true);
+      if (step.node === f.p.origin) {
+        this.#fail(f);
+        this.#end(f, false, [], true);
+      }
       return;
     }
     const busy = (step.waits ?? 0) < 8 ? this.#onAir.find((t) => t.until > now && t.node !== node!.id && t.band === node!.radio.band && Math.abs(t.freq - node!.freq) <= WIDTH[t.band] && this.nodes.has(t.node) && 'signal' in this.hears(this.nodes.get(t.node)!, node!)) : undefined;
@@ -451,7 +486,7 @@ export class Air {
     const by = this.nodes.get(step.node);
     const { p, route } = f;
     const now = this.#now();
-    if (!by) return f.route ? this.#fail(f, step.path.length, 'noRoute') : undefined;
+    if (!by) return f.route ? this.#trouble(f, step.path.length, 'noRoute') : undefined;
     const ms = airtime(p.bytes);
     const began = now - ms;
     const goal = typeof p.to === 'object' && 'node' in p.to ? p.to.node : undefined;
@@ -505,15 +540,16 @@ export class Air {
         if (by.relay) this.#world.edge(by.id, id, signal.snr);
         // Whoever stands by a repeater reads over its shoulder.
         if (!route && attended && goal === undefined) this.#arrive(f, other, signal, path);
-        this.#world.progress(p, { hop, result: 'relayed', node: id, signal, ...(route && { of: route.length + 1 }) });
-        this.#step(f, { node: id, at: now + 20 + this.#world.rng.next() * (route ? 0.3 : 2) * ms, path: [...path, id] });
+        const way = [...path, id];
+        this.#world.progress(p, { hop, result: 'relayed', node: id, signal, path: way, ...(route && { of: route.length + 1 }) });
+        this.#step(f, { node: id, at: now + 20 + this.#world.rng.next() * (route ? 0.3 : 2) * ms, path: way });
       } else if (!route && (id === goal || (goal === undefined && (attended || p.local)))) {
         f.seen.add(id);
         this.#arrive(f, other, signal, path);
       }
     }
     // At the last step, only the sender and a person are left: why she did not hear would tell where she is.
-    if (route && !reached) this.#fail(f, hop, next === goal ? 'nobody' : why, next === goal ? undefined : next);
+    if (route && !reached) this.#trouble(f, hop, next === goal ? 'nobody' : why, next === goal ? undefined : next);
   }
   #covers = (by: Node, at: Node, signal: Signal): boolean => {
     const other = this.hears(by, at);
@@ -522,18 +558,23 @@ export class Air {
   #arrive(f: Flight, node: Node, signal: Signal, path: number[]): void {
     const { p } = f;
     if (p.kind === 'ack') {
-      const first = this.flights.get((p.body as { of: number }).of);
+      const { of, refused } = p.body as { of: number; refused?: boolean };
+      const first = this.flights.get(of);
       const way = path.toReversed();
       if (first?.deadline) {
-        this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, result: 'delivered' });
+        if (refused) first.refused = true;
+        this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, path: way, ...(refused ? { result: 'failed', why: 'noRoute', node: p.origin, refused } : { result: 'delivered' }) });
         this.#end(first, true, way);
       }
       return;
     }
-    const again = f.got.has(node.id);
-    f.got.add(node.id);
-    if (!again) this.#world.arrived(p, node, signal, path);
+    if (!f.got.has(node.id)) {
+      const verdict = this.#world.arrived(p, node, signal, path);
+      if (verdict === 'refused') f.refused = true;
+      // To a channel, only those it was for count: a stranger who hears without the key is none of the sender's business.
+      if (acknowledges(p) || verdict === 'got') f.got.add(node.id);
+    }
     // The sender learns the way with the acknowledgement, which comes back by it.
-    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id } }, path.toReversed());
+    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id, ...(f.refused && { refused: true }) } }, path.toReversed());
   }
 }

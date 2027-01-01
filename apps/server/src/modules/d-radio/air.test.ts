@@ -1,3 +1,5 @@
+import { ZONE_TILES } from '@bml/shared';
+import { TRIES } from '@bml/shared/rules/d-radio/lora';
 import { expect, test } from 'vitest';
 import { Sky, chain, companion, repeater, HERE } from './air.fixture.ts';
 import { Air, type Saved } from './air.ts';
@@ -65,12 +67,78 @@ test('a repeater told to keep quiet, or without power, breaks the way and says s
   const { sky, end } = line(1);
   sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { relay: false });
   sky.air.send(sky.text(50, 1, { node: end }), [2]);
-  sky.run(3000);
-  expect(sky.last(50)).toMatchObject({ result: 'failed', why: 'noRoute', node: 2, hop: 1 });
+  sky.run(4500);
+  // Not over: he tries again, and knows why the last time did not do.
+  expect(sky.last(50)).toMatchObject({ result: 'sent', why: 'noRoute', node: 2 });
   sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { power: { installation: 2, chargeWh: 0, capacityWh: 10, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: sky.now } });
   sky.air.send(sky.text(51, 1, { node: end }), [2]);
-  sky.run(3000);
-  expect(sky.last(51)).toMatchObject({ result: 'failed', why: 'power', node: 2 });
+  sky.run(4500);
+  expect(sky.last(51)).toMatchObject({ result: 'sent', why: 'power', node: 2 });
+  sky.run(120_000);
+  for (const id of [50, 51]) {
+    const told = sky.hops.filter((h) => h.id === id);
+    expect(told.filter((h) => h.result === 'sent')).toHaveLength(TRIES.direct + TRIES.flood);
+    expect(told.filter((h) => h.result === 'failed')).toHaveLength(1);
+    expect(told.at(-1)).toMatchObject({ result: 'failed' });
+  }
+});
+
+test('nothing of a message stays in the database once it is over, whenever the saves fall', () => {
+  const { sky, end } = line(2);
+  let most = 0;
+  for (let id = 50; id < 90; id++) {
+    sky.air.send(sky.text(id, 1, { node: end }), id % 2 ? [2, 3] : undefined);
+    for (let t = 0; t < 12; t++) {
+      sky.run(700);
+      sky.flush();
+      most = Math.max(most, sky.stored.size);
+    }
+  }
+  sky.run(120_000);
+  sky.flush();
+  expect(sky.ended.filter((e) => e.done).length).toBeGreaterThan(30);
+  expect(most).toBeGreaterThan(0);
+  expect([...sky.stored.keys()]).toEqual([]);
+});
+
+test('a channel never says that a stranger without its key stands there', () => {
+  const sky = new Sky();
+  sky.node(1, HERE, companion);
+  sky.node(2, { x: HERE.x + 200, y: HERE.y }, companion);
+  sky.attended.add(2);
+  sky.strangers.add(2);
+  sky.air.send(sky.text(50, 1, { channel: 4242 }));
+  sky.run(5000);
+  expect(sky.last(50)).toMatchObject({ result: 'failed', why: 'nobody' });
+  sky.strangers.clear();
+  sky.air.send(sky.text(51, 1, { channel: 4242 }));
+  sky.run(5000);
+  expect(sky.last(51)?.result).toBe('delivered');
+});
+
+test('two people in one gallery hear each other across the border of their cells, and no farther than rock allows', () => {
+  const sky = new Sky();
+  const border = (Math.floor(HERE.x / ZONE_TILES) + 1) * ZONE_TILES;
+  const at = (x: number) => ({ pos: { x, y: HERE.y, level: -1 } });
+  sky.node(1, HERE, companion, at(border - 300));
+  sky.node(2, HERE, companion, at(border + 4));
+  const hears = (): object => sky.air.hears(sky.air.nodes.get(1)!, sky.air.nodes.get(2)!);
+  expect(hears()).toHaveProperty('why');
+  // He walks: nothing says he changed cell.
+  sky.node(1, HERE, companion, at(border - 4));
+  expect(hears()).toHaveProperty('signal');
+  sky.node(2, HERE, companion, at(border + 300));
+  expect(hears()).toHaveProperty('why');
+});
+
+test('rain in the woods takes some of a link', () => {
+  const sky = new Sky();
+  sky.node(1, HERE, companion, { clutter: 6 });
+  sky.node(2, { x: HERE.x + 200, y: HERE.y }, companion, { clutter: 6 });
+  const rssi = (): number => (sky.air.hears(sky.air.nodes.get(1)!, sky.air.nodes.get(2)!) as { signal: { rssi: number } }).signal.rssi;
+  const dry = rssi();
+  sky.kind = 'rain';
+  expect(rssi()).toBeLessThan(dry);
 });
 
 test('a relay under way survives a restart', () => {

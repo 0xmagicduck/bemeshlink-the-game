@@ -1,13 +1,14 @@
 import { content } from '@bml/content';
 import { RADIO_PARTS } from '@bml/content/e-content/radio';
 import { type ItemStack, type RadioBand, type RadioDef, type StructureDef, advancePower, distance, reaches, zoneIdAt } from '@bml/shared';
-import { canUse } from '@bml/shared/rules/permissions';
 import { LORA_KHZ } from '@bml/shared/rules/d-radio/lora';
 import { siteAt } from '@bml/shared/rules/d-radio/site';
+import { strikes } from '@bml/shared/rules/d-radio/sky';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import type { Container, Entity, Player, ServerModule } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import type { Station } from './air.ts';
+import { mayUse } from './rights.ts';
 import { rig, slotOf } from './rig.ts';
 import { type Act, FORWARDED, radioService } from './service.ts';
 
@@ -26,13 +27,16 @@ declare module '@bml/shared/registry' {
 }
 
 /** How a set is adjusted. `charge` in Wh, integrated up to `at`: an item only keeps tenths. */
-type Setting = { id: number; on: boolean; freq: number; txPower?: number; azimuth?: number; listening?: boolean; jamming?: boolean; relay?: boolean; /** Mast a carried set is plugged in */ plug?: number; charge?: number; at: number };
+type Setting = { id: number; on: boolean; freq: number; txPower?: number; azimuth?: number; listening?: boolean; jamming?: boolean; relay?: boolean; /** Mast a carried set is plugged in */ plug?: number; charge?: number; at: number; /** Lightning is known up to then */ sky?: number; /** It fell here, and his owner does not know yet */ struck?: boolean };
 type PlayerData = { sets: Record<string, Setting>; /** First end of the cable he is laying */ cable?: { id: number; pos: Entity['pos'] } };
 type StructureData = { set?: Setting; parts: ItemStack[] };
 type Use = { set: Setting; radio: RadioDef; entity?: Entity };
 
 const CALLING: Partial<Record<RadioBand, number>> = { vhf: 145_000, lora: LORA_KHZ, hf: 7100 };
 const MAN = 1.5;
+const ARRESTER = 'surge-arrester';
+/** Parts lightning goes through. */
+const FRAGILE = new Set(['preamplifier', 'filter']);
 /** Tiles between a set and the mast that carries its antenna. */
 const MAST_REACH = 6;
 /** Longest antenna a walker can hold. */
@@ -108,22 +112,47 @@ export const module: ServerModule = {
     const partKeys = (e: Entity): string[] => own(e).parts.flatMap((s) => content.items.byId(s.item)?.key ?? []);
     /** What each station loses if it falls. */
     const fitted = new Map<number, ItemStack[]>();
+    /** What was not led to the ground goes through what is delicate, and the station goes dark until somebody comes. */
+    function strike(at: Entity[], set: Setting): void {
+      const keyOf = (s: ItemStack): string => content.items.byId(s.item)?.key ?? '';
+      const holder = at.find((e) => partKeys(e).includes(ARRESTER));
+      const arrester = RADIO_PARTS[ARRESTER] as { absorbs: number };
+      if (holder) own(holder).parts = own(holder).parts.filter((s) => keyOf(s) !== ARRESTER);
+      if (!holder || !ctx.rng.chance(arrester.absorbs)) {
+        for (const e of at) own(e).parts = own(e).parts.filter((s) => !FRAGILE.has(RADIO_PARTS[keyOf(s)]?.part ?? ''));
+        Object.assign(set, { on: false, struck: true });
+      }
+      for (const e of at) {
+        fitted.set(e.id, own(e).parts);
+        ctx.touch(e);
+      }
+    }
     function station(e: Entity): Station | undefined {
       const def = defOf(e);
       if (!def?.radio) return undefined;
       const data = own(e);
-      const set = (data.set ??= { ...fresh(def.radio), id: e.id });
+      if (!data.set) {
+        data.set = { ...fresh(def.radio), id: e.id };
+        ctx.touch(e);
+      }
+      const { set } = data;
       fitted.set(e.id, data.parts);
-      const { owner, access } = e.comps.build ?? {};
+      const { owner, access = 'owner' } = e.comps.build ?? {};
       const mast = ctx.entities.near(e.pos, MAST_REACH, 'structure').filter((m) => m.id !== e.id && defOf(m)?.mast && !defOf(m)!.radio && m.comps.build?.owner === owner).toSorted((a, b) => defOf(b)!.mast!.height - defOf(a)!.mast!.height)[0];
-      const fit = rig(def.radio, def.mast?.height ?? 2, { ...(mast && { mast: defOf(mast)!.mast!, metres: Math.round(distance(e.pos, mast.pos)) * 3 }), parts: [...partKeys(e), ...(mast && !mast.ghost ? partKeys(mast) : [])] });
+      const near = mast && !mast.ghost ? [e, mast] : [e];
+      const measure = (): ReturnType<typeof rig> => rig(def.radio!, def.mast?.height ?? 2, { ...(mast && { mast: defOf(mast)!.mast!, metres: Math.round(distance(e.pos, mast.pos)) * 3 }), parts: near.flatMap(partKeys) });
+      // Built with one of its own, it is safe for good.
+      const grounded = [def, mast && defOf(mast)].some((d) => d?.cost.some((c) => c.item === ARRESTER));
+      if (set.on && !grounded) for (let n = strikes(e.id, measure().height, e.pos, set.sky ?? now(), now()); n > 0; n--) strike(near, set);
+      set.sky = now();
+      const fit = measure();
       const { source, supplyW = 0, capacityWh = 0 } = def.power ?? {};
       // shortcut: a station without its own panel is fed for nothing, until lot G answers `power`.
       const alone = { installation: e.id, chargeWh: set.charge ?? capacityWh, capacityWh, load: capacityWh ? load(def.radio, set, source === 'solar' ? supplyW : 0) : { drawW: 0, supplyW: 0, solarW: 0, windW: 0 }, at: set.at };
       const power = ctx.ask('power', { entity: e.id });
       const clan = owner === undefined || access === 'owner' ? undefined : ctx.replica('member').get(owner)?.clan;
       return {
-        ...common(set, def.radio), ...fit, radio: { ...def.radio, ...(fit.beam && { beam: fit.beam }) }, relay: def.radio.role === 'repeater' && (set.relay ?? true), entity: e.id, ...(owner !== undefined && { owner }), ...(clan !== undefined && { clan }),
+        ...common(set, def.radio), ...fit, access, arrester: grounded || near.flatMap(partKeys).includes(ARRESTER), radio: { ...def.radio, ...(fit.beam && { beam: fit.beam }) }, relay: def.radio.role === 'repeater' && (set.relay ?? true), entity: e.id, ...(owner !== undefined && { owner }), ...(clan !== undefined && { clan }),
         pos: e.pos, clutter: clutterAt(e.pos.x, e.pos.y), equipment: e.def, power: power ?? alone, ownPower: !power,
       };
     }
@@ -154,7 +183,7 @@ export const module: ServerModule = {
       for (const other of ctx.entities.near(at, MAST_REACH, 'structure')) if (other.id !== entity && defOf(other)?.radio) declare(other);
     });
     ctx.zones.onLoad((zone) => {
-      for (const e of ctx.zones.entities(zone)) if (defOf(e)?.radio) declare(e);
+      for (const e of ctx.zones.entities(zone)) if (defOf(e)?.radio || defOf(e)?.mast) declare(e);
     });
     ctx.zones.onUnload((zone) => {
       for (const e of ctx.zones.entities(zone)) fitted.delete(e.id);
@@ -163,10 +192,7 @@ export const module: ServerModule = {
     // ---- Who is at which set ----------------------------------------------------------------------------------------
     const rights = (p: Player, e: Entity): boolean => {
       const { owner, access = 'owner' } = e.comps.build ?? {};
-      const clan = ctx.replica('member').get(p.id)?.clan;
-      const his = owner === undefined ? undefined : ctx.replica('member').get(owner)?.clan;
-      const allied = clan !== undefined && his !== undefined && ctx.replica('pact').get(`${Math.min(clan, his)}:${Math.max(clan, his)}`)?.kind === 'alliance';
-      return canUse(access, { owner: owner === p.id || owner === undefined, sameClan: clan !== undefined && clan === his, allied });
+      return mayUse(ctx, p.id, owner, access);
     };
     const within = (p: Player, e: Entity): boolean => !e.ghost && reaches(p.pos, e.pos, REACH) && ctx.canPerceive(p, e);
     const stations = (p: Player): Entity[] => ctx.entities.near(p.pos, REACH, 'structure').filter((e) => defOf(e)?.radio && within(p, e) && rights(p, e) && !ctx.allowed('structure.use', p, e));
@@ -177,7 +203,16 @@ export const module: ServerModule = {
       // In the order of the catalogue: that is how the client tells two receivers apart.
       const at = [...carried(p).filter((c) => c.item).toSorted((a, b) => content.items.need(a.key).id - content.items.need(b.key).id).map((c) => c.set.id), ...stations(p).map((e) => e.id)];
       // Radio only knows his cell and the kind of place he is in: inside, walking tells nothing new.
-      const key = JSON.stringify([at, zoneIdAt(p.pos.x, p.pos.y), siteAt(p.pos.x, p.pos.y), p.pos.level, sets.map((s) => [s.on, s.freq, s.gain, s.height, s.azimuth, s.txPower, s.listening, s.jamming])]);
+      // In a gallery, a few steps are enough to lose somebody.
+      const below = p.pos.level < 0 && [p.pos.x >> 3, p.pos.y >> 3];
+      for (const e of stations(p)) {
+        const { set } = own(e);
+        if (!set?.struck) continue;
+        delete set.struck;
+        ctx.touch(e);
+        ctx.toast(p.id, 'warning', 'radio.struck');
+      }
+      const key = JSON.stringify([at, zoneIdAt(p.pos.x, p.pos.y), siteAt(p.pos.x, p.pos.y), p.pos.level, below, sets.map((s) => [s.on, s.freq, s.gain, s.height, s.azimuth, s.txPower, s.listening, s.jamming])]);
       const before = told.get(p.id);
       if (before?.key === key && performance.now() - before.at < REPEAT_MS) return;
       told.set(p.id, { key, at: performance.now() });
@@ -203,7 +238,12 @@ export const module: ServerModule = {
       }
       for (const id of told.keys()) if (!ctx.players.get(id)) told.delete(id);
       for (const [id, { at }] of pace) if (t - at > 60_000) pace.delete(id);
-      if (due) for (const e of ctx.entities.owned('structure')) if (defOf(e)?.radio) void drainStation(e);
+      if (due) for (const e of ctx.entities.owned('structure')) if (defOf(e)?.radio) {
+        const before = own(e).set?.on;
+        const spec = station(e);
+        if (before !== spec?.on) declare(e);
+        void drainStation(e);
+      }
     });
     ctx.events.on('player.connected', ({ player }) => {
       const p = ctx.players.get(player);
@@ -284,7 +324,7 @@ export const module: ServerModule = {
       const veto = ctx.allowed('radio.callsign', p, clean);
       if (veto) return warn(p, veto);
       const id = use(p, node)?.set.id;
-      adjust(p, node, ({ set }) => void Object.assign(set, { txPower, azimuth, relay }));
+      adjust(p, node, ({ set }) => void Object.assign(set, { txPower, relay, azimuth: azimuth || undefined }));
       if (id !== undefined) radio.cast('act', { player: p.id, act: { name: 'callsign', data: { node: id, callsign: clean } } });
     });
     for (const name of FORWARDED) {
@@ -361,8 +401,8 @@ export const module: ServerModule = {
       }
       delete data.cable;
       ctx.touch(p);
-      radio.cast('cable.set', { id: ctx.newId(), a: from.id, b: target.id });
-      ctx.toast(p.id, 'success', 'radio.cable.laid', { n: qty });
+      // By mail, in the same save as the rolls: the service joins the two ends, or sends the rolls back.
+      ctx.mail({ service: 'radio' }, 'radio.cable', { a: from.id, b: target.id, player: p.id, stacks: [{ item, qty }] });
       ctx.events.emit('item.used', { player: p.id, item: key });
     }
     ctx.use('inv.use', 40, (p, { container: id, slot }) => {
@@ -399,7 +439,8 @@ export const module: ServerModule = {
     ctx.onEffect('radio.contact', ({ id: player }, { first }) => ctx.events.emit('radio.contact', { player, first }));
 
     // ---- Tests: lot G builds for real ---------------------------------------------------------------------------------
-    /** `radio.test place <structure> [<dx> <dy>]`, `radio.test give <entity> <player>`, `radio.test destroy <entity>`, `radio.test charge <tenths of Wh>` */
+    /** `radio.test strike <entity>` lets lightning fall on it.
+     * `radio.test place <structure> [<dx> <dy>]`, `radio.test give <entity> <player>`, `radio.test destroy <entity>`, `radio.test charge <tenths of Wh>` */
     ctx.command('radio.test', { test: true }, (session, [what = '', ...args]) => {
       if (session.player !== undefined) ctx.effect(session.player, 'radio.test', { what, args });
     });
@@ -416,6 +457,10 @@ export const module: ServerModule = {
       if (what === 'give' && e) {
         ctx.entities.set(e, { build: { ...e.comps.build!, owner: Number(args[1]) } });
         ctx.events.emit('structure.changed', { entity: e.id });
+      }
+      if (what === 'strike' && e) {
+        strike([e], own(e).set!);
+        declare(e);
       }
       if (what === 'destroy' && e) {
         ctx.events.emit('structure.removed', { entity: e.id, structure: defOf(e)!.key, destroyed: true, at: e.pos });

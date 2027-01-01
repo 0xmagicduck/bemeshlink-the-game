@@ -1,18 +1,20 @@
+import { content } from '@bml/content';
 import { CARRIER } from '@bml/content/d-radio/beacons';
 import {
-  type ClientMessages, DAY_MS, DISTANCE_BANDS, type HopFailure, type I18nText, type NodeRole, type RadioBand, type RadioPayload, type ServerMessages, type Spoken, type Vec, type Weather, ZONE_TILES,
+  type ClientMessages, DAY_MS, DISTANCE_BANDS, type HopFailure, type I18nText, type NodeRole, type RadioBand, type RadioPayload, type ServerMessages, type ItemStack, type Pos, type Spoken, type Vec, type Weather, ZONE_TILES,
   deltaX, hash, weatherAt, zoneIdAt, zoneOrigin,
 } from '@bml/shared';
 import { callsignError, callsignKey, drawCallsign } from '@bml/shared/rules/d-radio/callsign';
-import { hearVoice } from '@bml/shared/rules/d-radio/index';
+import { hearVoice, weatherLoss } from '@bml/shared/rules/d-radio/index';
 import { ADVERT_BYTES, LORA_KHZ, OVERHEAD_BYTES } from '@bml/shared/rules/d-radio/lora';
 import { middleOf } from '@bml/shared/rules/d-radio/site';
-import { solarStorm } from '@bml/shared/rules/d-radio/sky';
+import { solarStorm, strikes } from '@bml/shared/rules/d-radio/sky';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { createHash, randomBytes } from 'node:crypto';
 import type { ServerContext } from '../../core/api.ts';
-import { Air, type Hop, type Node, type Packet, type Saved, type Signal, type Station } from './air.ts';
+import { Air, type Hop, type Node, type Packet, type Saved, type Signal, type Station, type Verdict } from './air.ts';
 import { type Beacon, beaconLine, beaconSignal, beaconsAround, isBeaconName, turn } from './beacons.ts';
+import { mayUse } from './rights.ts';
 import { Rows, persistRows } from './rows.ts';
 
 /** Intents that the zone only checks and passes on. */
@@ -30,6 +32,10 @@ declare module '@bml/shared/registry' {
     /** An intent the zone has checked: the node is one he can operate. */
     act: [{ player: number; act: Act }, void];
   }
+  interface Mail {
+    /** To the radio service: a cable drawn from one station to another, with the rolls it took. They come back if it cannot be joined. */
+    'radio.cable': { a: number; b: number; player: number; stacks: ItemStack[] };
+  }
   interface Effects {
     /** From the radio service to the process of the player, who emits the event of the same name. */
     'radio.contact': { first: boolean };
@@ -44,16 +50,20 @@ const HEARD_MS = 10 * 60_000;
 const ADVERT_MS = DAY_MS / 4;
 const LISTEN_MS = 2000;
 const PAGE = 12;
-/** A flood in a big town reaches hundreds of repeaters: the sender follows the first ones. */
-const SHOWN_RELAYS = 40;
+/** Members a room writes to at once. The others wait their turn: one message must not fill the air. */
+const AT_ONCE = 3;
+/** One who does not answer is tried again later, or as soon as he gives a sign. */
+const WAIT_MS = 5 * 60_000;
 
 type Person = { id: number; seen: number; nodes: Set<number>; shown: string; signals: Map<number, string>; listened: number; stale: boolean; storm: number };
 type Contact = { node: number; callsign: string; role: NodeRole; band: RadioBand; route?: number[]; at: number; signal: Signal; cell?: number; who?: number };
 type Channel = { id: number; name: string; kind: 'private' | 'clan' | 'alliance'; key: string; members: Set<number> };
 type Post = { id: number; at: number; from: string; player?: number; text: string };
-type Room = { hash?: string; guests: boolean; /** `last`: what they already have */ members: Record<number, { node: number; last: number }>; notices: { notice: number; until: number }[]; posts: Post[] };
-type Heard = { player: number; at: number; /** Cell it came from. Absent: from everywhere */ from?: number };
-type Reply = { posts: Post[]; refused?: true };
+type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Not before */ wait?: number };
+type Room = { hash?: string; guests: boolean; /** `last`: what they already have */ members: Record<number, Member>; notices: { notice: number; until: number }[]; posts: Post[] };
+type Heard = { player: number; at: number; band: RadioBand; /** Where he was when he heard it */ here: Pos; /** Cell it came from. Absent: from everywhere */ from?: number };
+type Reply = { posts: Post[]; refused?: true; /** Member whose turn it is */ turn?: number };
+type Way = { shown: number[]; taken: Map<number, { at: number; signal?: Signal }> };
 
 export function radioService(ctx: ServerContext): void {
   const rows = new Rows();
@@ -71,7 +81,8 @@ export function radioService(ctx: ServerContext): void {
   let senders = new Map<number, number>();
   let heard = new Map<number, Heard>();
   let quiet = new Map<string, number>();
-  let relays = new Map<number, number>();
+  let ways = new Map<number, Way>();
+  let turns = new Map<number, Set<number>>();
   let salt = 0;
   let next = 0;
   const now = (): number => ctx.clock.now();
@@ -79,7 +90,22 @@ export function radioService(ctx: ServerContext): void {
     const o = zoneOrigin(zone);
     return ctx.weather.at({ x: o.x + ZONE_TILES / 2, y: o.y + ZONE_TILES / 2, level: 0 });
   };
-  const storm = (): number => solarStorm(now()).storm / 255;
+  /** Events of the world that touch the waves, there or everywhere: dB of noise, and 0 to 1 of blackout, at their full power. */
+  const events = (effect: 'radioNoise' | 'hfBlackout', zone?: number): { level: number; until: number } => {
+    let worst = { level: 0, until: 0 };
+    for (const e of ctx.replica('worldEvent').values()) {
+      if (now() < e.startsAt || now() >= e.endsAt) continue;
+      if (e.zone !== undefined && (zone === undefined || Math.hypot(deltaX(zoneOrigin(zone).x, zoneOrigin(e.zone).x), zoneOrigin(zone).y - zoneOrigin(e.zone).y) > e.radius)) continue;
+      const level = ((content.events.get(e.event)?.effects[effect] ?? 0) * e.power) / 255;
+      if (level > worst.level) worst = { level, until: e.endsAt };
+    }
+    return worst;
+  };
+  const sun = (): { storm: number; until: number } => {
+    const [own, event] = [solarStorm(now()), events('hfBlackout')];
+    return event.level * 255 > own.storm ? { storm: Math.min(Math.round(event.level * 255), 255), until: event.until } : own;
+  };
+  const storm = (): number => sun().storm / 255;
   /** Keeps the newest entries of a map that only grows. */
   const trim = (map: Map<unknown, unknown>, max: number): void => {
     for (const key of map.keys()) {
@@ -89,9 +115,9 @@ export function radioService(ctx: ServerContext): void {
   };
   const reset = (): void => {
     rows.clear();
-    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, relays]) m.clear();
+    for (const m of [people, ears, contacts, channels, rooms, callsigns, named.player, named.node, met, edges, cables, senders, heard, quiet, ways, turns]) m.clear();
     air = new Air({
-      now, rng: ctx.rng, newId: ctx.newId, weather, storm,
+      now, rng: ctx.rng, newId: ctx.newId, weather, storm, extra: (zone) => events('radioNoise', zone).level,
       attended: (id) => (ears.get(id)?.size ?? 0) > 0 || air.nodes.get(id)?.beacon !== undefined,
       progress, arrived, ended, overheard,
       edge(a, b, snr) {
@@ -198,12 +224,18 @@ export function radioService(ctx: ServerContext): void {
         named.node.delete(spec.id);
         rows.set('radio_callsigns', { key: callsignKey(old) });
       }
-      rooms.delete(spec.id);
+      emptyRoom(spec.id);
     }
     const callsign = spec.beacon !== undefined ? spec.callsign : spec.entity !== undefined && spec.entity === spec.owner ? nameOf({ player: spec.owner }) : nameOf({ node: spec.id });
     air.set({ ...spec, callsign });
     if (spec.radio.role === 'room' && !rooms.has(spec.id)) rooms.set(spec.id, { guests: false, members: {}, notices: [], posts: [] });
     saveNode(spec.id);
+  }
+  /** In the database too: after a restart, whoever took the station would read it all. */
+  function emptyRoom(id: number): void {
+    for (const post of rooms.get(id)?.posts ?? []) rows.set('radio_messages', { id: post.id });
+    rooms.delete(id);
+    turns.delete(id);
   }
   function remove(id: number): void {
     const old = named.node.get(id);
@@ -214,10 +246,12 @@ export function radioService(ctx: ServerContext): void {
     }
     for (const p of ears.get(id) ?? []) people.get(p)?.nodes.delete(id);
     ears.delete(id);
-    for (const post of rooms.get(id)?.posts ?? []) rows.set('radio_messages', { id: post.id });
-    rooms.delete(id);
-    // A cable hangs from nothing. It is lost.
-    for (const [key, c] of cables) if (c.a === id || c.b === id) cables.delete(key);
+    emptyRoom(id);
+    // A cable hangs from nothing. It is lost, and if it was just laid, it must not be written after its end is gone.
+    for (const [key, c] of cables) if (c.a === id || c.b === id) {
+      cables.delete(key);
+      rows.set('radio_cables', { id: key });
+    }
     air.remove(id);
     saveNode(id);
   }
@@ -252,7 +286,8 @@ export function radioService(ctx: ServerContext): void {
     // Back after an absence: the rooms kept what was said.
     for (const [id, room] of rooms) {
       const member = room.members[player];
-      if (member && nodes.has(member.node) && contacts.get(player)?.has(id)) packet(air.nodes.get(member.node)!, { kind: 'history', player, to: { node: id }, bytes: OVERHEAD_BYTES + 8, body: {} });
+      const c = contacts.get(player)?.get(id);
+      if (member && nodes.has(member.node) && c) packet(air.nodes.get(member.node)!, { kind: 'history', player, to: { node: id }, bytes: OVERHEAD_BYTES + 8, body: {} }, c.route);
     }
   }
   const silentSince = new Map<number, number>();
@@ -328,9 +363,9 @@ export function radioService(ctx: ServerContext): void {
   const inChannel = (player: number, channel: number): boolean => channel === PUBLIC || (channels.get(channel)?.members.has(player) ?? false);
 
   // ---- What is heard -----------------------------------------------------------------------------------------------
-  function hears(player: number, from: number | undefined, freq: number, band: RadioBand, signal: Signal, kind: ServerMessages['radio.heard']['kind'], text?: Spoken): void {
+  function hears(player: number, at: Node, from: number | undefined, freq: number, band: RadioBand, signal: Signal, kind: ServerMessages['radio.heard']['kind'], text?: Spoken): void {
     const id = ctx.newId();
-    heard.set(id, { player, at: now(), ...(from !== undefined && { from }) });
+    heard.set(id, { player, at: now(), band, here: { ...at.pos }, ...(from !== undefined && { from }) });
     trim(heard, KEPT.heard * Math.max(people.size, 1));
     ctx.send(player, 'radio.heard', { id, at: now(), band, freq, signal, kind, ...(text && { text }) });
   }
@@ -345,12 +380,13 @@ export function radioService(ctx: ServerContext): void {
   };
   function overheard(node: Node, by: Node, kind: 'packet' | 'advert', freq: number, signal: Signal): void {
     if (node.listening === false) return;
-    for (const player of ears.get(node.id) ?? []) if (by.owner !== player && rarely(`${player}:${by.id}`, 4000)) hears(player, cellOf(by), freq, by.radio.band, signal, kind);
+    for (const player of ears.get(node.id) ?? []) if (by.owner !== player && rarely(`${player}:${by.id}`, 4000)) hears(player, node, cellOf(by), freq, by.radio.band, signal, kind);
   }
   function deliver(player: number, node: Node, p: Packet, by: Node | undefined, to: ServerMessages['radio.message']['to'], text: Spoken, signal: Signal, path: number[], voice: boolean): void {
     senders.set(p.id, p.player ?? by?.entity ?? p.origin);
     trim(senders, KEPT.senders);
-    if (by) meetNode(player, by, signal, { ...(!voice && { route: path.toReversed() }), ...(p.player !== undefined && { who: p.player }) });
+    // Only what was sent to him teaches a way: an advert or a channel shows who can be heard, not who hears.
+    if (by) meetNode(player, by, signal, { ...(to.t === 'contact' && { route: path.toReversed() }), ...(p.player !== undefined && { who: p.player }) });
     ctx.send(player, 'radio.message', { id: p.id, at: now(), node: node.id, from: p.from, contact: p.origin, to, text, signal, hops: path.length });
     ctx.effect(player, 'radio.fact', { received: { kind: by?.beacon ? 'beacon' : voice ? 'voice' : 'packet', freq: node.freq, ...(by?.beacon && { beacon: by.beacon }) } });
     if (by && p.player !== undefined) meet(player, node, p.player, by, signal);
@@ -372,11 +408,11 @@ export function radioService(ctx: ServerContext): void {
       for (const listener of ears.get(node.id) ?? []) {
         if (listener === player || (player !== undefined && ctx.allowed('hear', listener, player))) continue;
         if (!tuned) {
-          hears(listener, cellOf(by), by.freq, by.radio.band, signal, 'voice');
+          hears(listener, node, cellOf(by), by.freq, by.radio.band, signal, 'voice');
           continue;
         }
         got = true;
-        hears(listener, cellOf(by), by.freq, by.radio.band, signal, 'voice');
+        hears(listener, node, cellOf(by), by.freq, by.radio.band, signal, 'voice');
         if (payload) {
           if (payload.to === listener) ctx.effect(listener, 'radio.payload', { from: by.callsign, payload: payload.payload });
           continue;
@@ -394,20 +430,36 @@ export function radioService(ctx: ServerContext): void {
   }
   function progress(p: Packet, hop: Hop): void {
     if (p.player === undefined || p.kind === 'ack') return;
-    const at = hop.node === undefined ? undefined : air.nodes.get(hop.node);
-    if (hop.result === 'sent') relays.delete(p.id);
-    if (hop.result === 'relayed') {
-      if (at?.radio.role === 'repeater' && hop.signal) meetNode(p.player, at, hop.signal);
-      relays.set(p.id, (relays.get(p.id) ?? 0) + 1);
-      trim(relays, 5000);
-      if (relays.get(p.id)! > SHOWN_RELAYS) return;
+    if (hop.result === 'relayed' && hop.signal) {
+      const at = air.nodes.get(hop.node!);
+      if (at?.radio.role === 'repeater') meetNode(p.player, at, hop.signal);
     }
     if (p.ref === undefined) return;
+    if (hop.result === 'sent') ways.delete(p.id);
+    if (hop.path) {
+      if (!ways.has(p.id)) ways.set(p.id, { shown: [], taken: new Map() });
+      trim(ways, 5000);
+      const way = ways.get(p.id)!;
+      if (hop.result === 'relayed') way.taken.set(hop.node!, { at: now(), ...(hop.signal && { signal: hop.signal }) });
+      // A flood goes everywhere. The sender follows one way, the longest so far or the one that made it: each step he is shown was made.
+      if (hop.result !== 'relayed' || hop.path.length > way.shown.length) {
+        for (const [i, node] of hop.path.entries()) if (way.shown[i] !== node) step(p, { hop: i + 1, result: 'relayed', node, ...(hop.of !== undefined && { of: hop.of }), ...way.taken.get(node) });
+        way.shown = hop.path;
+      }
+    }
+    if (hop.result === 'relayed') return;
+    ways.delete(p.id);
+    step(p, hop);
+  }
+  function step(p: Packet, hop: Hop & { at?: number }): void {
+    const at = hop.node === undefined ? undefined : air.nodes.get(hop.node);
     const found = hop.result === 'failed' && hop.why === 'nobody' && hop.hop === 1 && hop.of === undefined ? nearestRepeater(p) : undefined;
     const shown = at ?? found?.node;
-    ctx.send(p.player, 'radio.progress', {
-      ref: p.ref, hop: hop.hop, at: now(), result: hop.result, ...(hop.of !== undefined && { of: hop.of }), ...(hop.why && { why: found?.why ?? hop.why }), ...(hop.signal && { signal: hop.signal }),
+    ctx.send(p.player!, 'radio.progress', {
+      ref: p.ref!, hop: hop.hop, at: hop.at ?? now(), result: hop.result, ...(hop.of !== undefined && { of: hop.of }), ...(hop.why && { why: found?.why ?? hop.why }), ...(hop.signal && { signal: hop.signal }),
       ...(shown?.radio.role === 'repeater' && { callsign: shown.callsign, cell: cellOf(shown) }),
+      // A failure that bears the name of the room itself, without a place: it does not know him.
+      ...(hop.refused && at && { callsign: at.callsign }),
     });
   }
   /** Nothing took the message up: why not the repeater he knows best? It is public, so he may be told. */
@@ -420,7 +472,7 @@ export function radioService(ctx: ServerContext): void {
     const got = air.hears(by, close);
     return { node: close, why: 'why' in got ? got.why : 'collision' };
   }
-  function ended(p: Packet, done: boolean, path: number[]): void {
+  function ended(p: Packet, done: boolean, path: number[], refused = false): void {
     if (p.player !== undefined && typeof p.to === 'object' && 'node' in p.to) {
       const c = contacts.get(p.player)?.get(p.to.node);
       if (c) {
@@ -430,55 +482,67 @@ export function radioService(ctx: ServerContext): void {
         const person = people.get(p.player);
         if (person) person.stale = true;
       }
-      if (done && p.kind === 'text') ctx.effect(p.player, 'radio.fact', { delivered: { hops: path.length + 1, ...(air.nodes.get(p.to.node)?.beacon && { beacon: air.nodes.get(p.to.node)!.beacon! }) } });
+      if (done && !refused && p.kind === 'text') ctx.effect(p.player, 'radio.fact', { delivered: { hops: path.length + 1, ...(air.nodes.get(p.to.node)?.beacon && { beacon: air.nodes.get(p.to.node)!.beacon! }) } });
     } else if (done && p.player !== undefined && p.kind === 'text') ctx.effect(p.player, 'radio.fact', { delivered: { hops: path.length + 1 } });
     const room = rooms.get(p.origin);
-    if (p.kind !== 'posts' || !room || !done || typeof p.to !== 'object' || !('node' in p.to)) return;
-    const owner = air.nodes.get(p.to.node)?.owner;
-    const member = owner === undefined ? undefined : room.members[owner];
-    const { posts } = p.body as Reply;
-    if (!member || !posts.length) return;
-    member.last = Math.max(member.last, posts.at(-1)!.id);
-    saveNode(p.origin);
-    if (posts.length === PAGE) sendPosts(air.nodes.get(p.origin)!, p.to.node, room, member.last);
+    const { posts, turn: who } = p.body as Reply;
+    if (p.kind !== 'posts' || !room || who === undefined) return;
+    turns.get(p.origin)?.delete(who);
+    const member = room.members[who];
+    if (member) {
+      if (done) [member.last, member.route] = [Math.max(member.last, posts.at(-1)!.id), path];
+      else {
+        delete member.route;
+        member.wait = now() + WAIT_MS;
+      }
+      saveNode(p.origin);
+    }
+    hand(p.origin);
   }
-  function arrived(p: Packet, node: Node, signal: Signal, path: number[]): void {
+  function arrived(p: Packet, node: Node, signal: Signal, path: number[]): Verdict {
     const by = air.nodes.get(p.origin);
     const room = rooms.get(node.id);
     const listeners = [...(ears.get(node.id) ?? [])].filter((l) => l !== p.player && (p.player === undefined || !ctx.allowed('hear', l, p.player)));
     if (p.kind === 'advert') {
-      if (!by) return;
+      if (!by) return 'got';
       for (const l of listeners) {
-        meetNode(l, by, signal, { route: path.toReversed(), ...(by.entity !== undefined && by.entity === by.owner && { who: by.owner }) });
+        meetNode(l, by, signal, { ...(by.entity !== undefined && by.entity === by.owner && { who: by.owner }) });
         ctx.effect(l, 'radio.fact', { received: { kind: 'advert', freq: node.freq, ...(by.beacon && { beacon: by.beacon }) } });
       }
       // Somebody looks for his neighbours: those who can help answer once.
       if (p.local && p.body === 'who' && (node.relay || room) && rarely(`who:${node.id}:${p.origin}`, 20_000)) advert(node, false);
-      return;
+      return 'got';
     }
-    if (room && typeof p.to === 'object' && 'node' in p.to) return enterRoom(p, node, room);
+    if (room && typeof p.to === 'object' && 'node' in p.to) return enterRoom(p, node, room, path.toReversed());
+    const channel = typeof p.to === 'object' && 'channel' in p.to ? p.to.channel : undefined;
+    // A muted set catches what is meant for it alone, and nothing of a channel.
+    const concerned = channel === undefined ? listeners.filter((l) => node.owner === l) : node.listening === false ? [] : listeners.filter((l) => inChannel(l, channel));
     if (p.kind === 'text' || p.kind === 'line') {
-      const channel = typeof p.to === 'object' && 'channel' in p.to ? p.to.channel : undefined;
-      if (node.beacon && p.player !== undefined && channel !== undefined && channel === PUBLIC) ctx.effect(p.player, 'radio.fact', { delivered: { hops: path.length + 1, beacon: node.beacon } });
+      const beacon = node.beacon !== undefined && channel === PUBLIC;
+      if (beacon && p.player !== undefined) ctx.effect(p.player, 'radio.fact', { delivered: { hops: path.length + 1, beacon: node.beacon! } });
       const text: Spoken = p.kind === 'line' ? [{ t: 'line', text: p.body as I18nText, whole: true }] : [{ t: 'said', v: p.body as string }];
-      for (const l of listeners) {
-        if (channel === undefined ? node.owner === l : inChannel(l, channel)) deliver(l, node, p, by, channel === undefined ? { t: 'contact', contact: p.origin } : { t: 'channel', channel }, text, signal, path, false);
+      for (const l of concerned) {
+        deliver(l, node, p, by, channel === undefined ? { t: 'contact', contact: p.origin } : { t: 'channel', channel }, text, signal, path, false);
       }
-      return;
+      return channel === undefined || beacon || concerned.length ? 'got' : 'deaf';
     }
     if (p.kind === 'payload' && node.owner !== undefined) ctx.effect(node.owner, 'radio.payload', { from: p.from, payload: p.body as RadioPayload });
     if (p.kind === 'notice') {
-      const channel = typeof p.to === 'object' && 'channel' in p.to ? p.to.channel : undefined;
-      for (const l of listeners) if (channel === undefined ? node.owner === l : inChannel(l, channel)) ctx.service('economy').cast('notice.heard', { notice: (p.body as { notice: number }).notice, player: l, ...signal });
+      for (const l of concerned) ctx.service('economy').cast('notice.heard', { notice: (p.body as { notice: number }).notice, player: l, ...signal });
+      return channel === undefined || concerned.length ? 'got' : 'deaf';
     }
     if (p.kind === 'posts' && node.owner !== undefined && by) {
       const { posts, refused } = p.body as Reply;
       meetNode(node.owner, by, signal, { route: path.toReversed() });
-      if (refused) return ctx.toast(node.owner, 'warning', 'radio.room.refused', { name: by.callsign });
+      if (refused) {
+        ctx.toast(node.owner, 'warning', 'radio.room.refused', { name: by.callsign });
+        return 'got';
+      }
       const mine = posts.filter((x) => x.player === undefined || !ctx.allowed('hear', node.owner!, x.player));
       ctx.send(node.owner, 'radio.room', { room: by.id, name: by.callsign, messages: mine.map(({ id, at, from, text }) => ({ id, at, from, text })) });
       if (mine.length) ctx.effect(node.owner, 'radio.fact', { received: { kind: 'packet', freq: node.freq } });
     }
+    return 'got';
   }
   function advert(from: Node, flood: boolean, player?: number, ref?: number): void {
     packet(from, { kind: 'advert', to: 'all', bytes: ADVERT_BYTES, body: player === undefined ? 'here' : 'who', ...(!flood && { local: true }), ...(player !== undefined && { player }), ...(ref !== undefined && { ref }) });
@@ -486,46 +550,87 @@ export function radioService(ctx: ServerContext): void {
 
   // ---- Rooms -------------------------------------------------------------------------------------------------------
   const secret = (room: number, password: string): string => createHash('sha256').update(`${salt}:${room}:${password}`).digest('hex');
-  function sendPosts(from: Node, to: number, room: Room, after: number): void {
+  /** What each member has not had yet, in the order it was said: a few members at a time, each by his own way. */
+  function hand(id: number): void {
+    const [node, room] = [air.nodes.get(id), rooms.get(id)];
+    if (!node || !room) return;
+    const busy = turns.get(id) ?? new Set();
+    for (const [key, m] of Object.entries(room.members)) {
+      const player = Number(key);
+      if ((turns.get(id)?.size ?? 0) >= AT_ONCE) return;
+      // Whoever is away will ask when he comes back.
+      if (!busy.has(player) && (m.wait ?? 0) <= now() && people.has(player) && missed(room, player)) serve(node, room, player);
+    }
+  }
+  function serve(node: Node, room: Room, player: number): void {
+    const { node: to, last: after, route } = room.members[player]!;
+    if (!turns.has(node.id)) turns.set(node.id, new Set());
+    turns.get(node.id)!.add(player);
+    sendPosts(node, to, room, after, route, player);
+  }
+  const missed = (room: Room, player: number): boolean => room.posts.some((x) => x.id > room.members[player]!.last && x.player !== player);
+  function sendPosts(from: Node, to: number, room: Room, after: number, route?: number[], turn?: number): void {
     const posts = room.posts.filter((x) => x.id > after).slice(0, PAGE);
     const bytes = OVERHEAD_BYTES + posts.reduce((n, x) => n + x.text.length + 12, 0);
-    packet(from, { kind: 'posts', to: { node: to }, bytes, body: { posts } satisfies Reply });
+    packet(from, { kind: 'posts', to: { node: to }, bytes, body: { posts, ...(turn !== undefined && { turn }) } satisfies Reply }, route);
   }
-  function enterRoom(p: Packet, node: Node, room: Room): void {
+  /** `route`: the way back, which the packet has just shown. */
+  function enterRoom(p: Packet, node: Node, room: Room, route: number[]): Verdict {
     const { player } = p;
-    if (player === undefined) return;
-    const refuse = (): void => packet(node, { kind: 'posts', to: { node: p.origin }, bytes: OVERHEAD_BYTES, body: { posts: [], refused: true } satisfies Reply });
+    if (player === undefined) return 'refused';
+    const refuse = (): Verdict => {
+      packet(node, { kind: 'posts', to: { node: p.origin }, bytes: OVERHEAD_BYTES, body: { posts: [], refused: true } satisfies Reply }, route);
+      return 'got';
+    };
+    /** An empty page says that he is in, and up to date. */
+    const answer = (quiet = false): Verdict => {
+      if (missed(room, player)) {
+        if (!turns.get(node.id)?.has(player)) serve(node, room, player);
+      } else if (!quiet) sendPosts(node, p.origin, room, Infinity, route);
+      return 'got';
+    };
+    /** Who only reads: the last page, then what came after. */
+    const show = (after = room.posts.at(-PAGE - 1)?.id ?? 0): Verdict => {
+      sendPosts(node, p.origin, room, after, route);
+      return 'got';
+    };
     let member = room.members[player];
     if (p.kind === 'login') {
-      if (room.hash === undefined || (p.body as { hash: string }).hash === room.hash) member = room.members[player] = { node: p.origin, last: member?.last ?? 0 };
-      else if (room.guests) return sendPosts(node, p.origin, room, 0);
+      if (room.hash === undefined || (p.body as { hash: string }).hash === room.hash) member = room.members[player] = { node: p.origin, last: member?.last ?? 0, route };
+      else if (room.guests) return show();
       else return refuse();
       saveNode(node.id);
-      for (const n of room.notices.filter((x) => x.until > now())) packet(node, { kind: 'notice', to: { node: p.origin }, bytes: 60, body: n });
-      return sendPosts(node, p.origin, room, member.last);
+      for (const n of room.notices.filter((x) => x.until > now())) packet(node, { kind: 'notice', to: { node: p.origin }, bytes: 60, body: n }, route);
+      return answer();
     }
-    if (!member) return refuse();
-    member.node = p.origin;
-    if (p.kind === 'history') return sendPosts(node, p.origin, room, (p.body as { after?: number }).after ?? member.last);
+    const { after } = p.body as { after?: number };
+    if (!member) return p.kind !== 'history' ? 'refused' : room.guests ? show(after || undefined) : refuse();
+    Object.assign(member, { node: p.origin, route });
+    delete member.wait;
+    if (p.kind === 'history') {
+      // His set may have forgotten: he says what he still has.
+      if (after !== undefined) member.last = Math.min(member.last, after);
+      return answer(after === undefined);
+    }
     if (p.kind === 'notice') {
       const notice = p.body as Room['notices'][number];
       room.notices = [...room.notices.filter((x) => x.until > now() && x.notice !== notice.notice), notice].slice(-50);
       saveNode(node.id);
-      for (const [id, m] of Object.entries(room.members)) if (Number(id) !== player) packet(node, { kind: 'notice', to: { node: m.node }, bytes: p.bytes, body: notice });
-      return;
+      for (const [id, m] of Object.entries(room.members)) if (Number(id) !== player) packet(node, { kind: 'notice', to: { node: m.node }, bytes: p.bytes, body: notice }, m.route);
+      return 'got';
     }
-    if (p.kind !== 'text') return;
+    if (p.kind !== 'text') return 'refused';
     const post: Post = { id: p.id, at: now(), from: p.from, player, text: p.body as string };
     // Ids come from several processes: here, the order is that of arrival.
-    post.id = Math.max(post.id, (room.posts.at(-1)?.id ?? 0) + 1);
+    const before = room.posts.at(-1)?.id ?? 0;
+    post.id = Math.max(post.id, before + 1);
+    if (member.last >= before) member.last = post.id;
     room.posts.push(post);
     rows.set('radio_messages', { id: post.id }, { sent_at: post.at, from_node: p.origin, from_player: player, from_callsign: p.from, target_kind: 'room', target_id: node.id, body: post.text });
     for (const old of room.posts.splice(0, Math.max(room.posts.length - KEPT.posts, 0))) rows.set('radio_messages', { id: old.id });
-    for (const [id, m] of Object.entries(room.members)) {
-      // Whoever is away will ask when he comes back.
-      if (Number(id) !== player && people.has(Number(id))) packet(node, { kind: 'posts', to: { node: m.node }, bytes: OVERHEAD_BYTES + post.text.length + 12, body: { posts: [post] } satisfies Reply });
-    }
     saveNode(node.id);
+    hand(node.id);
+    return 'got';
   }
 
   // ---- What players do ---------------------------------------------------------------------------------------------
@@ -607,11 +712,12 @@ export function radioService(ctx: ServerContext): void {
       }
       case 'radio.bearing': {
         const h = heard.get(data.heard);
-        // The one he listens with may not be the one that turns.
-        const finder = [at!, ...[...people.get(player)!.nodes].flatMap((id) => air.nodes.get(id) ?? [])].find((n) => n.radio.beam && n.on && n.radio.band === at!.radio.band);
-        if (!finder) return warn(player, 'radio.noLoop');
         if (h?.player !== player || now() - h.at > HEARD_MS) return warn(player, 'radio.tooLate');
-        return ctx.send(player, 'radio.bearing', { heard: data.heard, from: finder.pos, ...bearing(finder, h.from) });
+        // The one he listens with may not be the one that turns, but it has to hear that band.
+        const finder = [...people.get(player)!.nodes].flatMap((id) => air.nodes.get(id) ?? []).find((n) => n.radio.beam && n.on && n.radio.band === h.band);
+        if (!finder) return warn(player, 'radio.noLoop');
+        // From where he heard it: one transmission gives one cone, and walking on does not give another.
+        return ctx.send(player, 'radio.bearing', { heard: data.heard, from: h.here, ...bearing(finder.radio.beam!, h.here, h.from) });
       }
       case 'radio.map': return map(player);
       case 'radio.cards': return cards(player, data.before);
@@ -625,12 +731,12 @@ export function radioService(ctx: ServerContext): void {
     rows.set('radio_channels', { id: c.id });
   }
   /** From cell to cell, like all the rest. The error belongs to this pair of places: a hundred readings from there give the same one. */
-  function bearing(at: Node, from: number | undefined): { dir: number; spread: number } {
-    const here = zoneIdAt(at.pos.x, at.pos.y);
+  function bearing(beam: number, at: Pos, from: number | undefined): { dir: number; spread: number } {
+    const here = zoneIdAt(at.x, at.y);
     if (from === undefined) return { dir: ctx.rng.int(0, 255), spread: 128 };
     if (from === here) return { dir: 0, spread: 128 };
-    const spread = Math.round(at.radio.beam! * 1.25);
-    const [a, b] = [middleOf(at.pos), middleOf(zoneOrigin(from))];
+    const spread = Math.round(beam * 1.25);
+    const [a, b] = [middleOf(at), middleOf(zoneOrigin(from))];
     const dir = (Math.atan2(b.y - a.y, deltaX(a.x, b.x)) / Math.PI) * 128;
     const error = ((hash(salt, here, from) / 2 ** 32) * 2 - 1) * spread * 0.9;
     return { dir: ((Math.round(dir + error) % 256) + 256) % 256, spread };
@@ -654,7 +760,7 @@ export function radioService(ctx: ServerContext): void {
   function listen(p: Person): void {
     const [since, t] = [p.listened, now()];
     p.listened = t;
-    const sky = solarStorm(t);
+    const sky = sun();
     for (const id of p.nodes) {
       const n = air.nodes.get(id);
       if (!n || n.listening === false || !air.works(n)) continue;
@@ -668,16 +774,16 @@ export function radioService(ctx: ServerContext): void {
         const tuned = Math.abs(b.freq - n.freq) <= 8;
         const speaks = since > 0 && turn(b, t) !== turn(b, since);
         if (!tuned && !speaks) continue;
-        const signal = beaconSignal(b, n, t, sky.storm / 255, tuned ? noise : air.noiseAt(n));
+        const signal = beaconSignal(b, n, t, sky.storm / 255, tuned ? noise : air.noiseAt(n), weather(cellOf(n)).kind);
         if (!signal) continue;
         if (tuned && (!best || signal.snr > best.snr)) best = signal;
-        if (speaks) beacon(p, b, signal, tuned, t, sky.storm);
+        if (speaks) beacon(p, n, b, signal, tuned, t, sky.storm);
       }
       if (carrier && rarely(`carrier:${p.id}:${id}`, 60_000)) {
-        hears(p.id, undefined, n.radio.freq[0], n.radio.band, { rssi: -60, snr: 30 }, 'beacon');
+        hears(p.id, n, undefined, n.radio.freq[0], n.radio.band, { rssi: -60, snr: 30 }, 'beacon');
         ctx.effect(p.id, 'radio.fact', { received: { kind: 'beacon', freq: n.radio.freq[0], beacon: CARRIER } });
       }
-      if (jam && rarely(`jam:${p.id}:${jam.by.id}`, 15_000)) hears(p.id, cellOf(jam.by), jam.by.freq, n.radio.band, { rssi: Math.round(jam.db / 6) * 6, snr: 6 }, 'jam');
+      if (jam && rarely(`jam:${p.id}:${jam.by.id}`, 15_000)) hears(p.id, n, cellOf(jam.by), jam.by.freq, n.radio.band, { rssi: Math.round(jam.db / 6) * 6, snr: 6 }, 'jam');
       const view: ServerMessages['radio.signal'] = { node: id, noise: Math.round(noise / 6) * 6, jammed: jam !== undefined, ...(best && { signal: best }) };
       const key = JSON.stringify(view);
       if (p.signals.get(id) === key) continue;
@@ -690,9 +796,9 @@ export function radioService(ctx: ServerContext): void {
       ctx.send(p.id, 'radio.weather', { storm: Math.min(shown, 255), until: Math.round(sky.until) });
     }
   }
-  function beacon(p: Person, b: Beacon, signal: Signal, tuned: boolean, t: number, level: number): void {
+  function beacon(p: Person, n: Node, b: Beacon, signal: Signal, tuned: boolean, t: number, level: number): void {
     const text: Spoken | undefined = tuned ? [{ t: 'line', text: beaconLine(b, t, level, (at, { x, y }) => weatherAt(at, x, y)), whole: false }] : undefined;
-    hears(p.id, zoneIdAt(b.pos.x, b.pos.y), b.freq, b.network.band, signal, 'beacon', text);
+    hears(p.id, n, zoneIdAt(b.pos.x, b.pos.y), b.freq, b.network.band, signal, 'beacon', text);
     if (tuned) ctx.effect(p.id, 'radio.fact', { received: { kind: 'beacon', freq: b.freq, beacon: b.network.key } });
   }
 
@@ -716,13 +822,28 @@ export function radioService(ctx: ServerContext): void {
         if (t - p.listened >= LISTEN_MS || t < p.listened) listen(p);
       }
     }
+    for (const id of rooms.keys()) hand(id);
     for (const n of air.nodes.values()) {
+      // The zone of a station finds the same strike when it wakes up, and then burns what there is to burn.
+      if (last && n.on && !n.arrester && n.entity !== undefined && n.entity !== n.owner && strikes(n.id, n.height, n.pos, last, t)) declare({ ...n, on: false });
       if (n.relay && n.on && n.radio.band === 'lora' && last && due(n.id, ADVERT_MS, t, last)) advert(n, true);
       if (n.radio.role === 'beacon' && n.on && n.beacon === undefined && last && due(n.id, 60_000, t, last)) voice(n, { key: 'radio.builtBeacon', params: [{ key: 'name', value: { t: 'text', v: n.callsign } }] });
     }
     last = t;
   }
 
+  ctx.onMail('radio.cable', (_to, { a, b, player, stacks }) => {
+    // The first end may have been destroyed, or taken, since he fixed it.
+    const mine = [a, b].every((id) => {
+      const n = air.nodes.get(id);
+      return n && mayUse(ctx, player, n.owner, n.access ?? 'owner');
+    });
+    if (!mine) return ctx.mail({ player }, 'items', { stacks, reason: { key: 'radio.cable.lost', params: [] } });
+    const id = ctx.newId();
+    cable(id, a, b);
+    rows.set('radio_cables', { id }, { a, b });
+    ctx.toast(player, 'success', 'radio.cable.laid', { n: stacks.reduce((n, s) => n + s.qty, 0) });
+  });
   reset();
   ctx.gauge('radio_nodes', () => air.nodes.size);
   ctx.gauge('radio_packets', () => air.flights.size);
@@ -788,7 +909,10 @@ export function radioService(ctx: ServerContext): void {
         const c = channels.get(id);
         channels.delete(id);
         rows.set('radio_channels', { id });
-        for (const m of c?.members ?? []) tellChannels(m);
+        for (const m of c?.members ?? []) {
+          rows.set('radio_channel_members', { channel_id: id, player_id: m });
+          tellChannels(m);
+        }
       },
       'notice.send'({ notice, node, player, to, bytes, until }) {
         const n = air.nodes.get(node);
@@ -824,7 +948,10 @@ export function radioService(ctx: ServerContext): void {
           rows.set('radio_callsigns', { key: callsignKey(own) });
         }
         for (const pair of met.keys()) if (pair.split(':').includes(String(player))) met.delete(pair);
-        return ctx.db.query('DELETE FROM contact_cards WHERE player_id = $1 OR other_id = $1', [player]).then(() => undefined);
+        return Promise.all([
+          ctx.db.query('DELETE FROM contact_cards WHERE player_id = $1 OR other_id = $1', [player]),
+          ctx.db.query("DELETE FROM radio_flights WHERE flight->'p'->>'player' = $1", [String(player)]),
+        ]).then(() => undefined);
       },
     },
   });

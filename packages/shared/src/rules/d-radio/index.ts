@@ -2,7 +2,7 @@ import { type Pos, type Vec, deltaX, zoneIdAt } from '../../coords.ts';
 import { type Heard, coarse } from '../../protocol/common.ts';
 import { heightAt } from '../relief.ts';
 import { middleOf, reliefOf, siteAt } from './site.ts';
-import { lid, noiseFloor } from './sky.ts';
+import { lid, noiseFloor, wetLeaves } from './sky.ts';
 import { NEAREST_M, bySky, clutter, freeSpace, groundWave, metresBetween, overGround } from './waves.ts';
 
 /** Pure and symmetric: the server decides with it, and the client previews a site with it before a mast is built. */
@@ -120,8 +120,14 @@ export function shownSignal(input: LinkInput): { snr: number; rssi: number } | u
 /** Whether the sender is told that this listener heard him. Both places are already blurred, so his calls do not locate who listens. */
 export const acknowledged = (input: LinkInput): boolean => shownSignal(input) !== undefined;
 
-/** dB gained by the lid of warm air of a foggy day, as a `loss`. */
-export const fogGain = (from: Pos, to: Pos, kind: Parameters<typeof lid>[0], freq: number): number => -lid(kind, metresBetween(middleOf(from), middleOf(to)), freq);
+/**
+ * What the weather adds to a dry `path`, as a `loss`: wet leaves around each end drink more, the lid of warm air of a foggy day
+ * carries far waves further.
+ */
+export function weatherLoss(from: Antenna, to: Antenna, skies: readonly [from: Parameters<typeof lid>[0], to: Parameters<typeof lid>[0]], freq: number): number {
+  const wet = [from, to].map((a, i) => (freq < 30_000 || a.pos.level < 0 ? 0 : clutter((a.clutter ?? 0) * (wetLeaves(skies[i]!) - 1), a.height + a.pos.level * FLOOR_METRES, freq / 1000)));
+  return wet[0]! + wet[1]! - lid(skies[1], metresBetween(middleOf(from.pos), middleOf(to.pos)), freq);
+}
 
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */
 const CLEAR_SNR = 15;

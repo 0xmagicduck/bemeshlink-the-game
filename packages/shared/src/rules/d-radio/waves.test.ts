@@ -3,9 +3,9 @@ import { lonLatToTile, metresPerTile } from '../../index.ts';
 import { rng } from '../rng.ts';
 import { DAY_MS } from '../time.ts';
 import { callsignError, callsignKey, drawCallsign } from './callsign.ts';
-import { type LinkInput, gameLink } from './index.ts';
+import { type LinkInput, gameLink, weatherLoss } from './index.ts';
 import { airtime, airtimeLeft, dutyNow } from './lora.ts';
-import { noiseFloor, solarStorm } from './sky.ts';
+import { noiseFloor, solarStorm, strikes } from './sky.ts';
 import { clutter, freeSpace, planeEarth } from './waves.ts';
 
 const here = { ...lonLatToTile({ lon: 4.35, lat: 50.85 }), level: 0 };
@@ -39,6 +39,31 @@ test('power, gain, aim, height, woods, rain and noise each count, and by how muc
   expect(mesh({ pos: { ...here, level: -2 } })).toMatchObject({ ok: false, why: 'rock' });
   // The same both ways.
   expect(mesh({ pos: west(20) }, { pos: here }).rssi).toBeCloseTo(base.rssi);
+});
+
+test('rain on the leaves costs a step in the woods, nothing in the open, nothing on a mast above them, and fog carries', () => {
+  const at = (clutter_: number, height = 1.5) => ({ pos: here, height, gain: 0, clutter: clutter_ });
+  const far = { pos: west(20), height: 1.5, gain: 0, clutter: 14 };
+  const rain = weatherLoss(at(14), far, ['rain', 'rain'], 869_618);
+  expect(rain).toBeGreaterThan(6);
+  expect(weatherLoss(at(14), far, ['snow', 'snow'], 869_618)).toBeCloseTo(rain / 2);
+  expect(weatherLoss(at(14), far, ['clear', 'clear'], 869_618)).toBe(0);
+  expect(weatherLoss(at(0), { ...far, clutter: 0 }, ['rain', 'rain'], 869_618)).toBe(0);
+  expect(weatherLoss(at(14, 20), { ...far, height: 20 }, ['rain', 'rain'], 869_618)).toBe(0);
+  expect(weatherLoss(at(14), far, ['rain', 'rain'], 7000)).toBe(0);
+  expect(weatherLoss(at(14), far, ['fog', 'fog'], 145_000)).toBeCloseTo(-6);
+});
+
+test('lightning looks for the tallest masts, only in a thunderstorm, and tells the same story twice', () => {
+  const week = 7 * 24 * 3_600_000;
+  const count = (metres: number): number => Array.from({ length: 40 }, (_, id) => strikes(id, metres, { x: here.x + id * 20_000, y: here.y }, 0, week)).reduce((a, b) => a + b, 0);
+  const [low, high] = [count(4), count(25)];
+  expect(high).toBeGreaterThan(low);
+  expect(low).toBeGreaterThan(0);
+  // A tall mast is struck now and then, not every evening.
+  expect(high / 40).toBeLessThan(20);
+  expect(strikes(3, 25, here, 0, week)).toBe(strikes(3, 25, here, 0, week / 2) + strikes(3, 25, here, week / 2, week));
+  expect(strikes(3, 25, here, week, week)).toBe(0);
 });
 
 test('short waves: near ones by day on the low band, a continent by night, nothing in a solar storm', () => {
@@ -78,7 +103,8 @@ test('callsigns are words of the land, and nothing that looks like a real one pa
   for (let i = 0; i < 2000; i++) expect(callsignError(drawCallsign(draw))).toBeUndefined();
   for (const real of ['ON4ABC', 'on4abc', 'F5XYZ', 'K1A', 'W1AW/P', 'ON4ABC-7', 'O N 4 A B C', '2E0AAA', '3DA0RS', 'JA1AAA', 'VP8/F5XYZ', 'F4KLM-P']) expect(callsignError(real), real).toBe('real');
   for (const fine of ['Brume 27', 'Crête du Tambour', 'Nomad-12345', 'La meunière', 'Genêt 4', '12 apôtres']) expect(callsignError(fine), fine).toBeUndefined();
-  expect(callsignError('S.O.S.')).toBe('reserved');
+  for (const real of ['F4ABC Paul', 'de F4ABC', 'ON4ABC (Jean)', 'F4ABC_Jo', 'ON4ABC, Jo', 'F4ABC’Jo', 'Ｆ４ＡＢＣ Jo']) expect(callsignError(real), real).toBe('real');
+  for (const cry of ['S.O.S.', 'MAYDAY MAYDAY', 'pan pan', 'Admin du ravin']) expect(callsignError(cry), cry).toBe('reserved');
   expect(callsignError('..')).toBe('short');
   expect(callsignKey('Brúme  27')).toBe(callsignKey('BRUME-27'));
 });

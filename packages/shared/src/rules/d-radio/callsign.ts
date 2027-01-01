@@ -17,5 +17,8 @@ export function callsignError(callsign: string): 'short' | 'real' | 'reserved' |
   const key = callsignKey(callsign);
   if (key.length < 3) return 'short';
   if (RESERVED.has(key)) return 'reserved';
-  return callsign.split(/[/\-.]/).some((part) => REAL.test(callsignKey(part))) || REAL.test(key) ? 'real' : undefined;
+  // A real one is often followed by a first name: each word counts, whatever separates them.
+  const parts = callsign.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).map(callsignKey);
+  if (parts.some((part) => RESERVED.has(part))) return 'reserved';
+  return [key, ...parts].some((part) => REAL.test(part)) ? 'real' : undefined;
 }

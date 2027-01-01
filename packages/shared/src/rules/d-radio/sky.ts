@@ -1,6 +1,7 @@
 import type { Weather } from '../../protocol/common.ts';
+import type { Vec } from '../../coords.ts';
 import { hash } from '../rng.ts';
-import { daylight } from '../time.ts';
+import { daylight, weatherAt } from '../time.ts';
 
 /** What the listener hears when nobody speaks, and what the sun does to the waves. */
 const HOUR = 3_600_000;
@@ -39,3 +40,22 @@ export function noiseFloor(khz: number, sky?: { weather?: Pick<Weather, 'kind' |
 /** Leaves heavy with rain drink more. Fog, a lid of warm air over cold, carries far waves further: a gain. */
 export const wetLeaves = (kind: Weather['kind']): number => (kind === 'rain' || kind === 'storm' ? 1.3 : kind === 'snow' ? 1.15 : 1);
 export const lid = (kind: Weather['kind'], metres: number, khz: number): number => (kind === 'fog' && khz > 30_000 ? Math.min(metres / 10_000, 1) * 6 : 0);
+
+const STRIKE_MS = 10 * 60_000;
+const STRIKE_SEED = 0x11_97;
+/** Metres of mast for one strike at every look at a thunderstorm. */
+const SURE_METRES = 250;
+/** Nobody looks further back: a mast forgotten for longer has been struck or has not. */
+const LOOKED = 1000;
+/**
+ * How many times lightning struck this mast between two dates. A function of time like the weather: the zone that wakes up and the
+ * service that goes on without it find the same strikes, and a mast nobody visits is not safer than another.
+ */
+export function strikes(id: number, metres: number, at: Vec, from: number, to: number): number {
+  let n = 0;
+  const end = Math.floor(to / STRIKE_MS);
+  for (let slot = Math.max(Math.floor(from / STRIKE_MS) + 1, end - LOOKED); slot <= end; slot++) {
+    if (hash(STRIKE_SEED, id, slot) / 2 ** 32 < metres / SURE_METRES && weatherAt(slot * STRIKE_MS, at.x, at.y).kind === 'storm') n++;
+  }
+  return n;
+}

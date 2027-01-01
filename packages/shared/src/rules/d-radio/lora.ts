@@ -10,6 +10,9 @@ export const ADVERT_BYTES = 110;
 /** Longest packet of the real protocol: what is longer goes in several. */
 const PACKET_BYTES = 184;
 
+/** Attempts of a message that waits for an acknowledgement: by the way that worked last time, then through every repeater. */
+export const TRIES = { direct: 3, flood: 2 } as const;
+
 /** Time on the air, in ms. */
 export function airtime(bytes: number): number {
   if (bytes > PACKET_BYTES) return airtime(PACKET_BYTES) + airtime(bytes - PACKET_BYTES);

@@ -23,14 +23,15 @@ const last = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessag
 const set = (c: TestClient, test_: (n: NodeView) => boolean): Promise<NodeView> => c.until('the set', () => last(c, 'radio.nodes')?.nodes.find(test_));
 const lora = (c: TestClient): Promise<NodeView> => set(c, (n) => n.role === 'companion');
 let ref = 0;
-async function send(c: TestClient, to: ServerMessages['radio.message']['to'], text: string, node?: number): Promise<ServerMessages['radio.progress'][]> {
+async function send(c: TestClient, to: ServerMessages['radio.message']['to'], text: string, node?: number, ms?: number): Promise<ServerMessages['radio.progress'][]> {
   const mine = ++ref;
   c.send('radio.send', { node: node ?? (await lora(c)).id, ref: mine, to, text });
-  return steps(c, mine);
+  return steps(c, mine, ms);
 }
-const steps = async (c: TestClient, mine: number): Promise<ServerMessages['radio.progress'][]> => {
+/** A channel acknowledges nothing: nobody tells its end, whence `ms`. */
+const steps = async (c: TestClient, mine: number, ms = 60_000): Promise<ServerMessages['radio.progress'][]> => {
   const all = (): ServerMessages['radio.progress'][] => c.log.filter((m) => m.name === 'radio.progress').map((m) => m.data as ServerMessages['radio.progress']).filter((p) => p.ref === mine);
-  await c.until('the end of the way', () => all().some((p) => p.result === 'delivered'), 60_000).catch(() => undefined);
+  await c.until('the end of the way', () => all().some((p) => p.result === 'delivered' || p.result === 'failed'), ms).catch(() => undefined);
   return all();
 };
 async function person(at: Vec, ...items: string[]): Promise<TestClient> {
@@ -43,6 +44,23 @@ async function build(c: TestClient, key: string, dx = 1, dy = 0): Promise<number
   const before = new Set(c.entities.keys());
   await c.command('radio.test', 'place', key, dx, dy);
   return c.until(key, () => [...c.entities].find(([id, e]) => !before.has(id) && e.kind === 'structure')?.[0]);
+}
+/** Uses the first of these he has on what stands there. */
+async function useOn(c: TestClient, key: string, entity: number): Promise<void> {
+  await c.until(key, () => c.count(item(key)) > 0);
+  await wait(300);
+  const [container, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item(key) ? [[id, i] as const] : [])))[0]!;
+  c.send('inv.useOn', { container, slot, entity });
+}
+const flush = async (): Promise<void> => void (await Promise.all(game.cores.map((core) => core.persistence.flush())));
+const cables = async (): Promise<unknown[]> => (await game.cores[1]!.db.query('SELECT 1 FROM radio_cables')).rows;
+/** The radio starts again from the database, in one process or the other. */
+async function restart(): Promise<void> {
+  await flush();
+  await game.cores.find((core) => core.services.held().includes('radio'))!.services.stop();
+  await ada!.until('it runs again', () => game.cores.some((core) => core.services.running().some((r) => r.name === 'radio')), 30_000);
+  // Zones tell who stands where every five seconds.
+  await wait(6000);
 }
 
 beforeAll(async () => {
@@ -73,9 +91,15 @@ test('a message crosses an empty zone hop by hop, and the answer takes the learn
   expect(heard).toMatchObject({ hops: 1, to: { t: 'channel', channel: 1 } });
   expect(said(heard.text)).toBe('ici Ada, quelqu’un ?');
 
+  // What she said to everybody taught him no way: his first message looks for one, and the next takes it.
   const back = await send(bob!, { t: 'contact', contact: heard.contact! }, 'je vous reçois');
-  expect(back.map((p) => [p.hop, p.result, p.of])).toEqual([[0, 'sent', 2], [1, 'relayed', 2], [2, 'delivered', 2]]);
+  expect(back.map((p) => [p.hop, p.result])).toEqual([[0, 'sent'], [1, 'relayed'], [2, 'delivered']]);
+  expect(back[0]).not.toHaveProperty('of');
   const answer = await ada!.next('radio.message');
+  await wait(1600);
+  const again = await send(bob!, { t: 'contact', contact: heard.contact! }, 'toujours là ?');
+  expect(again.map((p) => [p.hop, p.result, p.of])).toEqual([[0, 'sent', 2], [1, 'relayed', 2], [2, 'delivered', 2]]);
+  await ada!.next('radio.message');
   expect(answer).toMatchObject({ to: { t: 'contact' }, hops: 1, from: (await lora(bob!)).callsign });
   // They have now met: a card each, with a distance band and never a place.
   for (const c of [ada!, bob!]) expect(await c.next('radio.card')).toMatchObject({ band: 'lora', equipment: item('mesh-companion') });
@@ -83,7 +107,8 @@ test('a message crosses an empty zone hop by hop, and the answer takes the learn
   expect((await ada!.next('radio.map')).repeaters).toMatchObject([{ id: repeater, cell: zoneIdAt(ridge!.x, ridge!.y) }]);
 });
 
-test('a relay under way survives the death of the process that runs the network', async () => {
+/** Its orderly stop. `radio.kill.int.test.ts` kills it. */
+test('a relay under way survives the stop of the process that runs the network', async () => {
   const holder = game.cores.findIndex((core) => core.services.held().includes('radio'));
   expect(holder).toBe(0);
   const contact = (await lora(bob!)).id;
@@ -105,7 +130,7 @@ test('what the limits and the blocks of lot L refuse never leaves', async () => 
   expect((await ada!.next('toast')).text.key).toBe('radio.tooFast');
   blocked = bob!.id;
   await wait(2000);
-  await send(ada!, { t: 'channel', channel: 1 }, 'pour personne');
+  await send(ada!, { t: 'channel', channel: 1 }, 'pour personne', undefined, 8000);
   blocked = 0;
   await wait(2000);
   await send(ada!, { t: 'channel', channel: 1 }, 'pour tous');
@@ -126,8 +151,9 @@ test('a channel is its key: who does not have it sees that somebody transmits, a
   ada!.send('radio.channel.create', { name: 'Crête' });
   const first = await ada!.until('channel', () => last(ada!, 'radio.channels')?.list.find((c) => c.name === 'Crête'));
   await wait(1600);
-  await send(ada!, { t: 'channel', channel: first.id }, 'secret un');
-  await bob!.until('something on the air', () => last(bob!, 'radio.heard')?.kind === 'packet');
+  // Bob's set caught it and could make nothing of it: to Ada, a repeater passed it on, and nothing more.
+  expect((await send(ada!, { t: 'channel', channel: first.id }, 'secret un', undefined, 8000)).map((p) => p.result)).toEqual(['sent', 'relayed']);
+  await bob!.until('something on the air', () => bob!.log.some((m) => m.name === 'radio.heard' && (m.data as { kind: string }).kind === 'packet'));
   expect(bob!.log.filter((m) => m.name === 'radio.heard').every((m) => !('text' in (m.data as object)))).toBe(true);
   bob!.send('radio.channel.join', { name: 'Crête', key: first.key! });
   await bob!.until('channel', () => last(bob!, 'radio.channels')?.list.some((c) => c.id === first.id));
@@ -137,7 +163,7 @@ test('a channel is its key: who does not have it sees that somebody transmits, a
   ada!.send('radio.channel.create', { name: 'Crête' });
   const second = await ada!.until('new key', () => last(ada!, 'radio.channels')?.list.find((c) => c.name === 'Crête' && c.key !== first.key));
   await wait(1600);
-  await send(ada!, { t: 'channel', channel: second.id }, 'secret trois');
+  await send(ada!, { t: 'channel', channel: second.id }, 'secret trois', undefined, 8000);
   await wait(1500);
   for (const text of ['secret un', 'secret trois']) expect(JSON.stringify(bob!.log)).not.toContain(text);
 }, 120_000);
@@ -165,7 +191,46 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   expect((await send(ada!, { t: 'room', room }, 'changement de plan')).at(-1)?.result).toBe('delivered');
   bob = await TestClient.resume(game.ports[1]!, bob!.token);
   expect((await bob.next('radio.room', (r) => r.messages.length > 0)).messages).toMatchObject([{ text: 'changement de plan' }]);
-}, 150_000);
+  // His set is off for two messages: he gets both, in order, and the one that follows does not hide them.
+  const set_ = await lora(bob);
+  bob.send('radio.power', { node: set_.id, on: false });
+  await bob.until('off', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === set_.id && !n.on));
+  for (const text of ['au pont', 'non, au gué']) {
+    await wait(1600);
+    expect((await send(ada!, { t: 'room', room }, text)).at(-1)?.result).toBe('delivered');
+  }
+  bob.send('radio.power', { node: set_.id, on: true });
+  await bob.until('on', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === set_.id && n.on));
+  const had: string[] = [];
+  const all = async (): Promise<void> => {
+    while (had.length < 2) had.push(...(await bob!.next('radio.room', (r) => r.messages.length > 0)).messages.map((m) => m.text));
+  };
+  bob.send('radio.room.history', { node: set_.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? Math.max(n, ...(m.data as ServerMessages['radio.room']).messages.map((x) => x.id)) : n), 0) });
+  await all();
+  expect(had).toEqual(['au pont', 'non, au gué']);
+
+  // Who only reads, after a restart, starts with the last page. Who never entered may not write, and is told so.
+  bob.send('radio.room.configure', { room, password: 'mousse', guests: true });
+  await bob.next('toast', (t) => t.text.key === 'radio.room.set');
+  const top = 9_000_000_000_000;
+  for (let i = 0; i < 14; i++) await game.cores[1]!.db.query("INSERT INTO radio_messages (id, sent_at, from_node, from_callsign, target_kind, target_id, body) VALUES ($1, 1, 0, 'Zoé', 'room', $2, $3)", [top + i, room, `note ${i}`]);
+  await restart();
+  const eve = await person({ x: bob.pos.x + 3, y: bob.pos.y }, 'mesh-companion');
+  bob.send('radio.advert', { node: room, flood: true });
+  await eve.until('the room is a contact', () => last(eve, 'radio.contacts')?.list.some((x) => x.id === room), 40_000);
+  const refused = await send(eve, { t: 'room', room }, 'laissez-moi entrer');
+  expect(refused.at(-1)).toMatchObject({ result: 'failed', why: 'noRoute', callsign: name });
+  expect(refused.at(-1)).not.toHaveProperty('cell');
+  await ask(eve, 'fougère');
+  expect((await eve.next('radio.room')).messages.map((m) => m.text)).toEqual(Array.from({ length: 12 }, (_, i) => `note ${i + 2}`));
+  await eve.close();
+
+  // Taken, then read again from the database: nothing is left for its new owner.
+  await bob.command('radio.test', 'give', room, ada!.id);
+  await bob.until('no longer his', () => !last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === room));
+  await restart();
+  expect((await game.cores[1]!.db.query("SELECT 1 FROM radio_messages WHERE target_kind = 'room'")).rows).toEqual([]);
+}, 240_000);
 
 test('a cable, a captured repeater, then a destroyed one', async () => {
   // Bob goes there: it is not his.
@@ -202,19 +267,72 @@ test('a cable, a captured repeater, then a destroyed one', async () => {
   await go({ x: ridge!.x + 40, y: ridge!.y });
   await bob!.command('give', item('field-cable'), 3);
   const [a, b] = [await build(bob!, 'repeater', 1, 0), await build(bob!, 'repeater', 0, 2)];
-  for (const entity of [a, b]) {
-    await wait(300);
-    const [container, slot] = [...bob!.containers].flatMap(([id, c]) => c.slots.flatMap((s, i) => (s?.item === item('field-cable') ? [[id, i] as const] : [])))[0]!;
-    bob!.send('inv.useOn', { container, slot, entity });
-  }
+  for (const entity of [a, b]) await useOn(bob!, 'field-cable', entity);
   await bob!.next('toast', (t) => t.text.key === 'radio.cable.laid');
   await bob!.until('one cable less', () => bob!.count(item('field-cable')) === 2);
-  await game.cores[1]!.persistence.flush();
+  await flush();
+  expect((await cables()).length).toBe(1);
+
+  // Laid then destroyed before it was saved: the save passes, and the cable is gone with its end.
+  const c = await build(bob!, 'repeater', 2, 2);
+  for (const entity of [a, c]) await useOn(bob!, 'field-cable', entity);
+  await bob!.next('toast', (t) => t.text.key === 'radio.cable.laid');
+  await bob!.command('radio.test', 'destroy', a);
+  await bob!.until('gone', () => !bob!.entities.has(a));
+  await flush();
+  expect(await cables()).toEqual([]);
+
+  // The end he fixed is gone when he reaches the other one: the roll comes back.
+  await useOn(bob!, 'field-cable', b);
+  await bob!.command('radio.test', 'destroy', b);
+  await useOn(bob!, 'field-cable', c);
+  await bob!.next('toast', (t) => t.text.key === 'radio.cable.lost');
+  await bob!.until('the roll is back', () => bob!.count(item('field-cable')) === 1);
 }, 200_000);
+
+test('parts wait on a mast nobody visits, lightning goes through an arrester first, and lot G feeds what it says', async () => {
+  const at = { x: ridge!.x + 40, y: ridge!.y };
+  await bob!.command('give', item('mesh-collinear'), 1);
+  await bob!.command('give', item('surge-arrester'), 1);
+  await bob!.command('give', item('mast-preamplifier'), 1);
+  const mast = await build(bob!, 'wooden-mast', -2, 0);
+  await useOn(bob!, 'mesh-collinear', mast);
+  await bob!.until('fitted', () => bob!.count(item('mesh-collinear')) === 0);
+  await wait(1500);
+  await bob!.command('tp', east!.x, east!.y);
+  await bob!.until('the zone sleeps', () => !game.cores.some((core) => core.world.zones.has(zoneIdAt(at.x, at.y))), 30_000);
+  await bob!.command('tp', at.x, at.y);
+  await bob!.until('the mast', () => bob!.entities.has(mast));
+  await bob!.command('radio.test', 'destroy', mast);
+  await bob!.until('the antenna on the ground', () => [...bob!.entities.values()].some((e) => e.kind === 'item' && e.comps.stack?.item === item('mesh-collinear')));
+
+  const station = await build(bob!, 'repeater', 0, -2);
+  for (const key of ['surge-arrester', 'mast-preamplifier']) {
+    await useOn(bob!, key, station);
+    await bob!.until(key, () => bob!.count(item(key)) === 0);
+  }
+  await wait(1100);
+  const on = (): boolean | undefined => last(bob!, 'radio.nodes')?.nodes.find((n) => n.id === station)?.on;
+  for (let i = 0; i < 2 && on() !== false; i++) {
+    await bob!.command('radio.test', 'strike', station);
+    await wait(1500);
+  }
+  expect(on()).toBe(false);
+  await bob!.next('toast', (t) => t.text.key === 'radio.struck');
+  // Nothing falls from it: both burnt.
+  await bob!.command('radio.test', 'destroy', station);
+  await wait(500);
+  expect([...bob!.entities.values()].some((e) => e.kind === 'item' && e.comps.stack?.item === item('mast-preamplifier'))).toBe(false);
+
+  const empty = { installation: 77, chargeWh: 0, capacityWh: 100, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: ctx.clock.now() };
+  for (const core of game.cores) createContext(core, 'l-accounts').answer('power', () => empty);
+  const fed = await build(bob!, 'repeater', 0, -2);
+  await set(bob!, (n) => n.id === fed && n.battery === 0);
+}, 120_000);
 
 test('voice, jamming and bearings: who speaks is heard, silenced and found', async () => {
   const cat = await person({ x: west!.x + 300, y: west!.y }, 'vhf-handheld', 'direction-loop');
-  const dan = await person({ x: west!.x + 1200, y: west!.y + 700 }, 'vhf-handheld', 'vhf-jammer', 'voltaic-pile');
+  const dan = await person({ x: west!.x + 1200, y: west!.y + 700 }, 'vhf-handheld', 'vhf-jammer', 'voltaic-pile', 'mesh-companion');
   const loop = await set(cat, (n) => n.txPower === 0 && n.band === 'vhf' && n.freq === 145_000);
   const talk = await set(dan, (n) => n.txPower === 37);
   await wait(1500);
@@ -222,14 +340,25 @@ test('voice, jamming and bearings: who speaks is heard, silenced and found', asy
   const heard = await cat.next('radio.heard', (h) => h.kind === 'voice');
   const bearings = [];
   for (let i = 0; i < 3; i++) {
+    // One step aside, and into the next cell: it is still the same transmission.
+    if (i === 2) await cat.command('tp', west!.x + 300, west!.y + 400);
     cat.send('radio.bearing', { node: loop.id, heard: heard.id });
     bearings.push(await cat.next('radio.bearing'));
   }
   // Repeating it teaches nothing, and the cone holds the truth.
-  expect(new Set(bearings.map((b) => b.dir)).size).toBe(1);
-  const truth = (Math.atan2(dan.pos.y - cat.pos.y, dan.pos.x - cat.pos.x) / Math.PI) * 128;
+  expect(new Set(bearings.map((b) => `${b.dir} ${b.from.x} ${b.from.y}`)).size).toBe(1);
+  await cat.command('tp', west!.x + 300, west!.y);
+  const truth = (Math.atan2(700, 900) / Math.PI) * 128;
   expect(Math.abs(((bearings[0]!.dir - truth + 384) % 256) - 128)).toBeLessThan(bearings[0]!.spread + 40);
   expect(bearings[0]!.from).toMatchObject({ level: 0 });
+  // A loop cut for one band says nothing of another.
+  await cat.command('give', item('mesh-companion'), 1);
+  await lora(cat);
+  await wait(1500);
+  dan.send('radio.advert', { node: (await lora(dan)).id, flood: false });
+  const other = await cat.next('radio.heard', (h) => h.band === 'lora');
+  cat.send('radio.bearing', { node: loop.id, heard: other.id });
+  await cat.next('toast', (t) => t.text.key === 'radio.noLoop');
   const jammer = await set(dan, (n) => n.txPower === 47);
   dan.send('radio.jam', { node: jammer.id, on: true });
   expect(await cat.next('radio.signal', (s) => s.jammed)).toMatchObject({ jammed: true });

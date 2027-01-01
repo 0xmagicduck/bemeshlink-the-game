@@ -1,6 +1,6 @@
 import { BEACONS, BEACON_LINES, type BeaconNetwork } from '@bml/content/d-radio/beacons';
 import { type I18nText, type RadioDef, type Vec, WORLD_TILES, type Weather, hash, wrapX, zoneIdAt } from '@bml/shared';
-import { type Path, pathLoss, shownSignal } from '@bml/shared/rules/d-radio/index';
+import { type Path, pathLoss, shownSignal, weatherLoss } from '@bml/shared/rules/d-radio/index';
 import { callsignKey } from '@bml/shared/rules/d-radio/callsign';
 import type { Node, Signal } from './air.ts';
 
@@ -38,7 +38,7 @@ export function beaconsAround(band: RadioDef['band'], { x, y }: Vec): Beacon[] {
 
 const losses = new Map<string, Path>();
 /** What this set gets of a beacon. */
-export function beaconSignal({ pos, network, freq }: Beacon, node: Node, now: number, storm: number, noise: number): Signal | undefined {
+export function beaconSignal({ pos, network, freq }: Beacon, node: Node, now: number, storm: number, noise: number, sky: Weather['kind'] = 'clear'): Signal | undefined {
   const from = { pos: { ...pos, level: 0 }, height: network.height, gain: network.gain };
   const to = { pos: node.pos, height: node.height, gain: node.gain, clutter: node.clutter ?? 0, ...(node.radio.beam && { beam: node.radio.beam, azimuth: node.azimuth ?? 0 }) };
   const key = `${node.place}|${pos.x}|${pos.y}`;
@@ -47,7 +47,7 @@ export function beaconSignal({ pos, network, freq }: Beacon, node: Node, now: nu
     if (losses.size > 50_000) losses.clear();
     losses.set(key, (path = pathLoss(from, to, freq, now)));
   }
-  return shownSignal({ from: { ...from, txPower: network.txPower }, to: { ...to, sensitivity: node.radio.sensitivity }, freq, now, storm, noise, ...(path && { path }) });
+  return shownSignal({ from: { ...from, txPower: network.txPower }, to: { ...to, sensitivity: node.radio.sensitivity }, freq, now, storm, noise, loss: weatherLoss(from, to, ['clear', sky], freq), ...(path && { path }) });
 }
 
 /** Number of its turn to speak: it changes when it takes the microphone. */
