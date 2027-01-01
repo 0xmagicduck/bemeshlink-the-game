@@ -52,7 +52,7 @@ function Stick({ input }: { input: Input }) {
   const thumb = input.thumb.value;
   if (!thumb) return null;
   return (
-    <div class="stick" aria-hidden="true" style={{ left: thumb.x, top: thumb.y, width: STICK_PX * 2, height: STICK_PX * 2 }}>
+    <div class="stick" aria-hidden="true" style={{ left: `${thumb.x}px`, top: `${thumb.y}px`, width: `${STICK_PX * 2}px`, height: `${STICK_PX * 2}px` }}>
       <div style={{ transform: `translate(${thumb.dx}px, ${thumb.dy}px)` }} />
     </div>
   );

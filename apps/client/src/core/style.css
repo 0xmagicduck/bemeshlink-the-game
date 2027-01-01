@@ -25,7 +25,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); color: var(--text); font: 0.9375rem/1.45 var(--faces); overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); color: var(--text); overscroll-behavior: none; }
+body { font: 0.9375rem/1.45 var(--faces); }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { font-family: var(--names); font-weight: 500; line-height: 1.15; }
 h2 { font-size: 1.5625rem; }

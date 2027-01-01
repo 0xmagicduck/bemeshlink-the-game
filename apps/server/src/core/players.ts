@@ -1,5 +1,5 @@
 import {
-  type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, WALK_SPEED, type Weather, clampY, indexInChunk,
+  type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
   indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
@@ -200,14 +200,14 @@ export class Players {
     await this.#leave(p);
     if (gateway) bus.send(gateway, 'session.reenter', p.id);
   }
-  /** Same place, other level, with everything that moves with it. False when there is no room to stand. */
-  async changeLevel(e: Ent, level: number): Promise<boolean> {
+  /** Same place (or the stair, `at`), other level, with everything that moves with it. False when there is no room to stand. */
+  async changeLevel(e: Ent, level: number, at: Vec = e.pos): Promise<boolean> {
     const { world, zones, riding } = this.#core;
     const { zone } = e;
     await zones.level(zone, level);
     if (e.frozen || world.entities.get(e.id) !== e || e.zone !== zone || !world.zones.get(zone)?.levels.has(level)) return false;
-    const to = this.#freeSpot({ ...e.pos, level });
-    if (distance(to, e.pos) > 2) return false;
+    const to = this.#freeSpot({ x: at.x, y: at.y, level });
+    if (distance(to, at) > 2) return false;
     const group = riding.group(e);
     this.#put(group, to);
     for (const p of group) if (p instanceof PlayerEnt) this.#core.emit('level.changed', { player: p.id, level });

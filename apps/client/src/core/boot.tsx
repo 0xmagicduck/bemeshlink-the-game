@@ -53,8 +53,8 @@ export async function boot(): Promise<void> {
       const action = away < gap ? actionsOf(e)[0] : undefined;
       if (action) [best, gap] = [action, away];
     }
-    for (let y = Math.floor(here.y) - 1; y <= here.y + 1; y++) {
-      for (let x = Math.floor(here.x) - 1; x <= here.x + 1; x++) {
+    for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) {
+      for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) {
         const away = distance(here, { x: x + 0.5, y: y + 0.5 });
         const action = away < gap ? tileActionsOf(x, y)[0] : undefined;
         if (action) [best, gap] = [action, away];

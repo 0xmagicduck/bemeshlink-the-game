@@ -66,7 +66,7 @@ export const feature: ClientFeature = {
     const Sky = () => {
       const w = ctx.state.weather.value;
       if (!w) return null;
-      const seen = t(`sky.${(ctx.state.me.value?.shown.level ?? 0) < 0 ? 'below' : w.kind}`);
+      const seen = t(`sky.${(ctx.state.me.value?.comps.pos?.level ?? 0) < 0 ? 'below' : w.kind}`);
       return <p class="sky">{ctx.state.readouts.value.has('temperature') ? `${seen}, ${w.celsius} °C` : seen}</p>;
     };
     ctx.ui.hud('topRight', { order: 10, component: Clock, needs: 'clock' });

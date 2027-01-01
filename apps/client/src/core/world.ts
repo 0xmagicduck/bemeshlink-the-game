@@ -59,7 +59,6 @@ export class ClientWorld {
     net.on('clock', (c) => (this.#clock = { ...c, real: performance.now() }));
     net.on('weather', (w) => (this.weather.value = w));
     net.on('chunk', ({ chunk, biome, ground, objects }) => {
-      if (chunkOf(chunk).level !== this.#predicted.level) return;
       const old = this.chunks.get(chunk);
       // Sent again after a change of server process: nothing to redraw if it is the same.
       const same = old && old.ground.every((v, i) => v === ground[i]) && old.objects.every((v, i) => v === objects[i]);

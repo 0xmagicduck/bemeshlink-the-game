@@ -11,7 +11,11 @@ for (const [name, options] of [
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-    const shot = async (what: string): Promise<Buffer> => page.screenshot({ path: info.outputPath(`${name}-${what}.png`) });
+    const shot = async (what: string): Promise<Buffer> => {
+      // Let a sheet unfold.
+      await page.waitForTimeout(300);
+      return page.screenshot({ path: info.outputPath(`${name}-${what}.png`) });
+    };
 
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Jouer' })).toBeEnabled();

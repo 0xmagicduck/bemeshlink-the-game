@@ -24,7 +24,6 @@ const once = <K, V>(map: Map<K, V>, key: K, value: V, what: string): void => {
 
 /** Tiles. */
 const VOICE_RANGE = 20;
-const CLIMB_REACH = 1.5;
 /** Control and invisible characters can impersonate or break a line: they go before the filters of the modules. */
 const clean = (core: Core, text: string): string => core.hooks.text.reduce((t, filter) => filter(t), text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim());
 
@@ -217,9 +216,9 @@ function registerCore(core: Core): void {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
     const def = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0) ?? content.structures.byId(world.structureAt(d.x, d.y, at.level)?.def ?? 0);
     const way = def?.leads && (def.leads === 'down' ? -1 : 1);
-    if (!way || !reaches(p.pos, at, CLIMB_REACH)) return core.toast(p.id, 'warning', 'error.tooFar');
+    if (!way || !reaches(p.pos, at, REACH)) return core.toast(p.id, 'warning', 'error.tooFar');
     if (p.comps.ride && !def.ramp) return core.toast(p.id, 'warning', 'error.notRiding');
-    if (!(await core.players.changeLevel(p as PlayerEnt, at.level + way))) core.toast(p.id, 'warning', 'error.wayBlocked');
+    if (!(await core.players.changeLevel(p as PlayerEnt, at.level + way, at))) core.toast(p.id, 'warning', 'error.wayBlocked');
   });
   intent('door.toggle', (p, d) => {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };

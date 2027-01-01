@@ -17,7 +17,7 @@ const CONTOUR_METRES = 1;
 type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
 type Drawn = { version: number; ground: Sprite; objects: Container; roof: Container; /** Sprite of each roofed tile */ tiles: Map<string, Sprite> };
 /** What the light of a lamp leaves of the darkness, outside and under the ground. */
-const NIGHT = { outside: 0x5f86ac, below: 0x24343f };
+const NIGHT = { outside: 0x7094b4, below: 0x24343f };
 const LAMP_TILES = 7;
 
 /** Everything is placed relative to the camera: world coordinates do not fit in the float32 of a GPU. */
@@ -121,7 +121,8 @@ export class Scene {
       const at = this.toScreen(chunkOrigin(c.id));
       const side = CHUNK_TILES * scale;
       const [w, h] = [width / 2 + Math.abs(this.#shift.x), height / 2 + Math.abs(this.#shift.y)];
-      const visible = at.x < w && at.x + side > -w && at.y < h && at.y + side > -h;
+      // After a stair, the chunks of the new level arrive just before the news of being there.
+      const visible = chunkOrigin(c.id).level === centre.level && at.x < w && at.x + side > -w && at.y < h && at.y + side > -h;
       // Drawing one costs a few milliseconds: those out of sight wait for a quiet frame.
       if (drawn?.version !== c.version && (visible || (budget > 0 && c.id !== chunkIdAt(centre.x, centre.y, centre.level)))) {
         if (!visible) budget--;
@@ -174,7 +175,7 @@ export class Scene {
       objects.addChild(s);
     }
     // The relief is that of the surface.
-    if (origin.level === 0) drawContours(ctx, origin, CHUNK_TILES, canvas.width, { cell: 2, step: CONTOUR_METRES, color: 'rgba(95, 165, 152, .55)', strong: 'rgba(159, 214, 194, .8)' });
+    if (origin.level === 0) drawContours(ctx, origin, CHUNK_TILES, canvas.width, { cell: 2, step: CONTOUR_METRES, color: 'rgba(95, 165, 152, .85)', strong: '#9fd6c2' });
     const ground = new Sprite(Texture.from(canvas));
     ground.texture.source.scaleMode = 'nearest';
     this.layer(0).addChild(ground);

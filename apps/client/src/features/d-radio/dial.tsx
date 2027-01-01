@@ -44,7 +44,7 @@ export function Dial({ ctx, freq, range, peaks, onTune, onOpen }: { ctx: ClientC
       clearInterval(timer);
       removeEventListener('resize', draw);
     };
-  }, [shown, lang, peaks.value]);
+  }, [shown, freq, lang, peaks.value]);
 
   return (
     <section class="dial" aria-label={t('dial.label')}>

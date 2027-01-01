@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
-import type { ClientMessageName, ClientMessages, Vec } from '../packages/shared/src/index.ts';
+import type { ClientMessageName, ClientMessages, Pos, Vec } from '../packages/shared/src/index.ts';
 
 /** Helpers over `globalThis.bml`, which the client exposes only to a server in test mode. */
 type Handle = {
-  world: { me: { value?: { id: number } }; predicted: Vec; entities: Map<number, { kind: string; comps: { name?: string }; shown: Vec }>; containers: { value: Map<number, { slots: ({ item: number; qty: number } | undefined)[] }> }; blocked(x: number, y: number): boolean; chunks: Map<number, unknown> };
+  world: { tile(x: number, y: number): { ground: number; object: number } | undefined; me: { value?: { id: number } }; predicted: Pos; entities: Map<number, { kind: string; comps: { name?: string }; shown: Vec }>; containers: { value: Map<number, { slots: ({ item: number; qty: number } | undefined)[] }> }; blocked(x: number, y: number): boolean; chunks: Map<number, unknown> };
   net: { drop(): void };
   send(name: string, data: unknown): void;
 };
@@ -28,7 +28,7 @@ export class Player {
     await this.page.waitForFunction(() => bml.world.me.value && bml.world.chunks.size >= 9);
   }
   id = (): Promise<number> => this.page.evaluate(() => bml.world.me.value!.id);
-  position = (): Promise<Vec> => this.page.evaluate(() => ({ ...bml.world.predicted }));
+  position = (): Promise<Pos> => this.page.evaluate(() => ({ ...bml.world.predicted }));
   send = <K extends ClientMessageName>(name: K, data: ClientMessages[K]): Promise<void> => this.page.evaluate(([n, d]) => bml.send(n as string, d), [name, data] as const);
   command = (name: string, ...args: (string | number)[]): Promise<void> => this.send('admin.command', { name, args: args.map(String) });
   async teleport(to: Vec): Promise<void> {
