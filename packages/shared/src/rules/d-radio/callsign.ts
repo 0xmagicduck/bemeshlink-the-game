@@ -16,9 +16,9 @@ const RESERVED = new Set(['sos', 'mayday', 'panpan', 'cqcq', 'admin', 'moderator
 export function callsignError(callsign: string): 'short' | 'real' | 'reserved' | undefined {
   const key = callsignKey(callsign);
   if (key.length < 3) return 'short';
-  if (RESERVED.has(key)) return 'reserved';
-  // A real one is often followed by a first name: each word counts, whatever separates them.
-  const parts = callsign.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).map(callsignKey);
-  if (parts.some((part) => RESERVED.has(part))) return 'reserved';
-  return [key, ...parts].some((part) => REAL.test(part)) ? 'real' : undefined;
+  // A real one is often followed by a first name, and may itself be cut: each run of words counts, whatever separates them.
+  const words = callsign.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).map(callsignKey);
+  const runs = words.flatMap((_, from) => words.slice(from).map((_w, n) => words.slice(from, from + n + 1).join('')));
+  if (runs.some((run) => RESERVED.has(run))) return 'reserved';
+  return runs.some((run) => REAL.test(run)) ? 'real' : undefined;
 }

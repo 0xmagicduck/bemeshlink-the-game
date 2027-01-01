@@ -30,7 +30,7 @@ export function Station({ r }: { r: Radio }) {
   const allowance = radio?.dutyCycle ? radio.dutyCycle * 100 : 0;
   const side = aim.value === 0 ? t('radio.set.unaimed') : t('radio.set.aim', { side: t(`radio.side.${Math.round(aim.value / 32) % 8}`) });
   const turns = Boolean(radio?.beam) || r.has('direction-finder') || node.height > 4;
-  const apply = (relay = node.relay): void => send('radio.configure', { node: node.id, callsign: callsign.value.trim() || node.callsign, txPower: power.value, azimuth: aim.value, relay });
+  const apply = (relay = node.relay): void => send('radio.configure', { node: node.id, callsign: callsign.value.trim() || node.callsign, txPower: power.value, ...(aim.value && { azimuth: aim.value }), relay });
   const storm = r.storm.value;
   return (
     <>
@@ -65,7 +65,7 @@ export function Station({ r }: { r: Radio }) {
           )}
           {turns && (
             <Field label={side} hint={t('radio.set.aimHint')}>
-              <input type="range" min={0} max={255} step={4} value={aim.value} aria-valuetext={side} onInput={(e) => (aim.value = e.currentTarget.valueAsNumber)} />
+              <input type="range" min={1} max={255} step={4} value={aim.value} aria-valuetext={side} onInput={(e) => (aim.value = e.currentTarget.valueAsNumber)} />
             </Field>
           )}
           <Button type="submit">{t('radio.set.apply')}</Button>

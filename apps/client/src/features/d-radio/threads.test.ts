@@ -47,9 +47,9 @@ test('a message without news is lost, except in a channel, where nobody answers'
 });
 
 test('a room that refuses is not a failure of the waves', () => {
-  expect(isRefused('r:4', step(2, 'failed', { why: 'noRoute', callsign: 'Salle' }))).toBe(true);
+  expect(isRefused('r:4', step(2, 'failed', { why: 'refused', callsign: 'Salle' }))).toBe(true);
   // It came back directly, although a repeater also took the message up.
-  expect(wayOf([step(0, 'sent'), step(1, 'relayed', { cell: 9 }), step(1, 'failed', { of: 1, why: 'noRoute', callsign: 'Salle' })])).toMatchObject({ through: [], done: 0, total: 1 });
+  expect(wayOf([step(0, 'sent'), step(1, 'relayed', { cell: 9 }), step(1, 'failed', { of: 1, why: 'refused', callsign: 'Salle' })])).toMatchObject({ through: [], done: 0, total: 1 });
   expect(isRefused('r:4', step(2, 'failed', { why: 'power', callsign: 'Relais', cell: 9 }))).toBe(false);
-  expect(isRefused('p:4', step(2, 'failed', { why: 'noRoute', callsign: 'x' }))).toBe(false);
+  expect(isRefused('r:4', step(2, 'failed', { why: 'noRoute', callsign: 'x' }))).toBe(false);
 });

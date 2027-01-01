@@ -324,7 +324,7 @@ export const module: ServerModule = {
       const veto = ctx.allowed('radio.callsign', p, clean);
       if (veto) return warn(p, veto);
       const id = use(p, node)?.set.id;
-      adjust(p, node, ({ set }) => void Object.assign(set, { txPower, relay, azimuth: azimuth || undefined }));
+      adjust(p, node, ({ set }) => void Object.assign(set, { txPower, relay, ...(azimuth !== undefined && { azimuth }) }));
       if (id !== undefined) radio.cast('act', { player: p.id, act: { name: 'callsign', data: { node: id, callsign: clean } } });
     });
     for (const name of FORWARDED) {

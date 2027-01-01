@@ -323,7 +323,7 @@ export type MerchantDef = Def & { offers: { give: Count; price: Count; stock: nu
 
 export type SkillDef = Def & { key: SkillKey; maxLevel: number; /** XP for level n is base * n * n */ base: number; /** What each level gives, read by lot G */ perLevel: Record<string, number>; unlocks?: Record<number, string[]> };
 
-export type WorldEventDef = Def & { scope: 'world' | 'region'; hours: Range; /** Names read by the lots concerned */ effects: { radioNoise?: number; hfBlackout?: number; powerLoss?: number; mobs?: string; celsius?: number } };
+export type WorldEventDef = Def & { scope: 'world' | 'region'; hours: Range; /** Names read by the lots concerned */ effects: { /** dB added to the noise, at full power (255) */ radioNoise?: number; /** Share of short waves that is lost, 0 to 1, at full power */ hfBlackout?: number; powerLoss?: number; mobs?: string; celsius?: number } };
 
 /** What a lot contributes. Everything is optional. */
 export type LotContent = Partial<{

@@ -22,8 +22,8 @@ export function addLine(threads: Threads, key: string, line: Line): Threads {
 export const addStep = (threads: Threads, p: Progress): Threads =>
   Object.fromEntries(Object.entries(threads).map(([key, lines]) => [key, lines.some((l) => l.ref === p.ref) ? lines.map((l) => (l.ref === p.ref ? p.result === 'sent' ? { ...l, steps: [p], tries: (l.tries ?? 0) + 1, most: l.most ?? (p.of === undefined ? 0 : TRIES.direct) + TRIES.flood } : { ...l, steps: [...(l.steps ?? []), p] } : l)) : lines]));
 
-/** It arrived, at somebody who does not want it: the failure bears his name, without a place. */
-const refused = (p: Progress): boolean => p.result === 'failed' && p.callsign !== undefined && p.cell === undefined;
+/** It arrived, at somebody who does not want it. */
+const refused = (p: Progress): boolean => p.why === 'refused';
 
 /** Where a message has got to: the line that is drawn, and what is said under it. */
 export type Way = { done: number; total: number; state: 'waiting' | 'sent' | 'relayed' | 'delivered' | 'failed'; last?: Progress; through: Progress[] };

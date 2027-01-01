@@ -53,15 +53,16 @@ const LISTEN_MS = 2000;
 const PAGE = 12;
 /** Members a room writes to at once. The others wait their turn: one message must not fill the air. */
 const AT_ONCE = 3;
-/** One who does not answer is tried again later, or as soon as he gives a sign. */
+/** One who does not answer is tried again twice, later and later, then no more until he gives a sign: each try floods the region. */
 const WAIT_MS = 5 * 60_000;
+const CALLS = 3;
 
 type Person = { id: number; seen: number; nodes: Set<number>; shown: string; signals: Map<number, string>; listened: number; stale: boolean; storm: number };
 type Contact = { node: number; callsign: string; role: NodeRole; band: RadioBand; route?: number[]; at: number; signal: Signal; cell?: number; who?: number };
 type Channel = { id: number; name: string; kind: 'private' | 'clan' | 'alliance'; key: string; members: Set<number> };
-type Post = { id: number; at: number; from: string; player?: number; text: string };
-type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Not before */ wait?: number };
-type Room = { hash?: string; guests: boolean; /** `last`: what they already have */ members: Record<number, Member>; notices: { notice: number; until: number }[]; posts: Post[] };
+type Post = { id: number; /** Order of arrival in this room */ seq: number; at: number; from: string; player?: number; text: string };
+type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Calls without an answer */ failed?: number; /** Not before */ wait?: number };
+type Room = { hash?: string; guests: boolean; /** `last`: order of the last one they have */ members: Record<number, Member>; notices: { notice: number; until: number }[]; posts: Post[] };
 type Heard = { player: number; at: number; band: RadioBand; /** Where he was when he heard it */ here: Pos; /** Cell it came from. Absent: from everywhere */ from?: number };
 type Reply = { posts: Post[]; refused?: true; /** Member whose turn it is */ turn?: number };
 type Way = { shown: number[]; taken: Map<number, { at: number; signal?: Signal }> };
@@ -171,8 +172,8 @@ export function radioService(ctx: ServerContext): void {
     for (const r of await all<{ player_id: Id; node_id: Id; callsign: string; route: Id[] | null; last_heard_at: Id; snr: number; rssi: number; role: NodeRole; band: RadioBand; cell: Id | null; who: Id | null }>('SELECT * FROM radio_contacts ORDER BY last_heard_at')) {
       known(Number(r.player_id)).set(Number(r.node_id), { node: Number(r.node_id), callsign: r.callsign, role: r.role, band: r.band, at: Number(r.last_heard_at), signal: { snr: r.snr, rssi: r.rssi }, ...(r.route && { route: r.route.map(Number) }), ...(r.cell !== null && { cell: Number(r.cell) }), ...(r.who !== null && { who: Number(r.who) }) });
     }
-    for (const r of await all<{ id: Id; sent_at: Id; from_player: Id | null; from_callsign: string; target_id: Id; body: string }>("SELECT * FROM radio_messages WHERE target_kind = 'room' ORDER BY id")) {
-      rooms.get(Number(r.target_id))?.posts.push({ id: Number(r.id), at: Number(r.sent_at), from: r.from_callsign, ...(r.from_player !== null && { player: Number(r.from_player) }), text: r.body });
+    for (const r of await all<{ id: Id; sent_at: Id; from_player: Id | null; from_callsign: string; target_id: Id; body: string; seq: Id }>("SELECT * FROM radio_messages WHERE target_kind = 'room' ORDER BY seq")) {
+      rooms.get(Number(r.target_id))?.posts.push({ id: Number(r.id), seq: Number(r.seq), at: Number(r.sent_at), from: r.from_callsign, ...(r.from_player !== null && { player: Number(r.from_player) }), text: r.body });
     }
     for (const r of await all<{ player_id: Id; other_id: Id }>('SELECT player_id, other_id FROM contact_cards')) met.set(`${r.player_id}:${r.other_id}`, 0);
     await ctx.db.query('INSERT INTO radio_state (salt) VALUES ($1) ON CONFLICT DO NOTHING', [ctx.rng.int(1, 2 ** 31)]);
@@ -463,8 +464,8 @@ export function radioService(ctx: ServerContext): void {
     const m: ServerMessages['radio.progress'] = {
       ref: p.ref!, hop: hop.hop, at: hop.at ?? now(), result: hop.result, ...(hop.of !== undefined && { of: hop.of }), ...(hop.why && { why: found?.why ?? hop.why }), ...(hop.signal && { signal: hop.signal }),
       ...(shown?.radio.role === 'repeater' && { callsign: shown.callsign, cell: cellOf(shown) }),
-      // A failure that bears the name of the room itself, without a place: it does not know him.
-      ...(hop.refused && at && { callsign: at.callsign }),
+      // The name of the room itself, without a place.
+      ...(hop.why === 'refused' && at && { callsign: at.callsign }),
     };
     if (people.has(p.player!)) return ctx.send(p.player!, 'radio.progress', m);
     news.set(p.player!, [...(news.get(p.player!) ?? []), m].slice(-64));
@@ -498,10 +499,13 @@ export function radioService(ctx: ServerContext): void {
     turns.get(p.origin)?.delete(who);
     const member = room.members[who];
     if (member) {
-      if (done) [member.last, member.route] = [Math.max(member.last, posts.at(-1)!.id), path];
-      else {
+      if (done) {
+        [member.last, member.route] = [Math.max(member.last, posts.at(-1)!.seq), path];
+        sign(member);
+      } else {
         delete member.route;
-        member.wait = now() + WAIT_MS;
+        member.failed = (member.failed ?? 0) + 1;
+        member.wait = now() + WAIT_MS * 2 ** (member.failed - 1);
       }
       saveNode(p.origin);
     }
@@ -513,6 +517,7 @@ export function radioService(ctx: ServerContext): void {
     const listeners = [...(ears.get(node.id) ?? [])].filter((l) => l !== p.player && (p.player === undefined || !ctx.allowed('hear', l, p.player)));
     if (p.kind === 'advert') {
       if (!by) return 'got';
+      for (const m of Object.values(room?.members ?? {})) if (m.node === p.origin) sign(m);
       for (const l of listeners) {
         meetNode(l, by, signal, { ...(by.entity !== undefined && by.entity === by.owner && { who: by.owner }) });
         ctx.effect(l, 'radio.fact', { received: { kind: 'advert', freq: node.freq, ...(by.beacon && { beacon: by.beacon }) } });
@@ -567,7 +572,7 @@ export function radioService(ctx: ServerContext): void {
       const player = Number(key);
       if ((turns.get(id)?.size ?? 0) >= AT_ONCE) return;
       // Whoever is away will ask when he comes back.
-      if (!busy.has(player) && (m.wait ?? 0) <= now() && people.has(player) && missed(room, player)) serve(node, room, player);
+      if (!busy.has(player) && (m.failed ?? 0) < CALLS && (m.wait ?? 0) <= now() && people.has(player) && missed(room, player)) serve(node, room, player);
     }
   }
   function serve(node: Node, room: Room, player: number): void {
@@ -576,9 +581,14 @@ export function radioService(ctx: ServerContext): void {
     turns.get(node.id)!.add(player);
     sendPosts(node, to, room, after, route, player);
   }
-  const missed = (room: Room, player: number): boolean => room.posts.some((x) => x.id > room.members[player]!.last && x.player !== player);
+  /** He can be reached again. */
+  const sign = (m: Member): void => {
+    delete m.failed;
+    delete m.wait;
+  };
+  const missed = (room: Room, player: number): boolean => room.posts.some((x) => x.seq > room.members[player]!.last && x.player !== player);
   function sendPosts(from: Node, to: number, room: Room, after: number, route?: number[], turn?: number): void {
-    const posts = room.posts.filter((x) => x.id > after).slice(0, PAGE);
+    const posts = room.posts.filter((x) => x.seq > after).slice(0, PAGE);
     const bytes = OVERHEAD_BYTES + posts.reduce((n, x) => n + x.text.length + 12, 0);
     packet(from, { kind: 'posts', to: { node: to }, bytes, body: { posts, ...(turn !== undefined && { turn }) } satisfies Reply }, route);
   }
@@ -598,7 +608,7 @@ export function radioService(ctx: ServerContext): void {
       return 'got';
     };
     /** Who only reads: the last page, then what came after. */
-    const show = (after = room.posts.at(-PAGE - 1)?.id ?? 0): Verdict => {
+    const show = (after = room.posts.at(-PAGE - 1)?.seq ?? 0): Verdict => {
       sendPosts(node, p.origin, room, after, route);
       return 'got';
     };
@@ -612,12 +622,14 @@ export function radioService(ctx: ServerContext): void {
       return answer();
     }
     const { after } = p.body as { after?: number };
-    if (!member) return p.kind !== 'history' ? 'refused' : room.guests ? show(after || undefined) : refuse();
+    /** He names the last message he has. One that is no longer kept says nothing. */
+    const had = after ? room.posts.find((x) => x.id === after)?.seq : after;
+    if (!member) return p.kind !== 'history' ? 'refused' : room.guests ? show(had || undefined) : refuse();
     Object.assign(member, { node: p.origin, route });
-    delete member.wait;
+    sign(member);
     if (p.kind === 'history') {
       // His set may have forgotten: he says what he still has.
-      if (after !== undefined) member.last = Math.min(member.last, after);
+      if (had !== undefined) member.last = Math.min(member.last, had);
       return answer(after === undefined);
     }
     if (p.kind === 'notice') {
@@ -628,13 +640,12 @@ export function radioService(ctx: ServerContext): void {
       return 'got';
     }
     if (p.kind !== 'text') return 'refused';
-    const post: Post = { id: p.id, at: now(), from: p.from, player, text: p.body as string };
-    // Ids come from several processes: here, the order is that of arrival.
-    const before = room.posts.at(-1)?.id ?? 0;
-    post.id = Math.max(post.id, before + 1);
-    if (member.last >= before) member.last = post.id;
+    // Members too: the last post may have been erased with its author.
+    const before = Math.max(room.posts.at(-1)?.seq ?? 0, ...Object.values(room.members).map((m) => m.last));
+    const post: Post = { id: p.id, seq: before + 1, at: now(), from: p.from, player, text: p.body as string };
+    if (!missed(room, player)) member.last = post.seq;
     room.posts.push(post);
-    rows.set('radio_messages', { id: post.id }, { sent_at: post.at, from_node: p.origin, from_player: player, from_callsign: p.from, target_kind: 'room', target_id: node.id, body: post.text });
+    rows.set('radio_messages', { id: post.id }, { sent_at: post.at, from_node: p.origin, from_player: player, from_callsign: p.from, target_kind: 'room', target_id: node.id, body: post.text, seq: post.seq });
     for (const old of room.posts.splice(0, Math.max(room.posts.length - KEPT.posts, 0))) rows.set('radio_messages', { id: old.id });
     saveNode(node.id);
     hand(node.id);

@@ -182,6 +182,20 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await bob.page.getByRole('button', { name: /^Radio/ }).click();
   await expect(bob.page.getByText(/signal faible/).first()).toBeVisible();
   await bob.page.waitForTimeout(350);
+  // He adjusts his set while somebody calls: the tab counts it, a screen reader says it, and it is still there once the panel is closed.
+  await bob.teleport({ x: x - ZONE_TILES, y });
+  await bob.page.waitForTimeout(2000);
+  await show(bob, 'Poste');
+  await field.fill('Au secours, le pont est coupé.');
+  await field.press('Enter');
+  await expect(bob.page.getByRole('tab', { name: 'Écoute (1)' })).toBeVisible();
+  await expect(bob.page.locator('.radio-glance > [aria-live]').last()).toContainText('Au secours');
+  await picture(bob, info, '390-unread');
+  await open(bob);
+  await expect(bob.page.locator('.radio-heard').getByText('Au secours')).toBeVisible();
+  await bob.page.locator('.radio-heard').click();
+  await expect(bob.page.getByRole('tab', { name: 'Écoute', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(bob.page.locator('.radio-log').getByText('Au secours')).toBeVisible();
   await bob.page.screenshot({ path: shots ? `${shots}/390-voice-lost.png` : info.outputPath('voice.png') });
   await ada.page.screenshot({ path: shots ? `${shots}/1440-voice.png` : info.outputPath('voice-sent.png') });
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
@@ -252,6 +266,9 @@ test('a room opens with its password, says so when it is empty, and a cable show
   await ada.page.getByLabel('Nouveau mot de passe').fill('mousse');
   await ada.page.getByRole('button', { name: 'Changer l’accès' }).click();
   await expect(ada.page.getByText('La salle a un nouvel accès.')).toBeVisible();
+  // On a phone the sheet takes nearly all the height: what is announced must not cover its controls.
+  await picture(ada, info, '390-toast');
+  expect(await overlap(ada, '.toasts', '.sheet')).toBe(false);
   await show(ada, 'Messages');
   await ada.page.getByRole('button', { name: 'M’annoncer au loin' }).click();
 
@@ -276,10 +293,13 @@ test('a room opens with its password, says so when it is empty, and a cable show
   await field.fill('Rendez-vous à l’aube, au gué.');
   await field.press('Enter');
   await expect(bob.page.getByText(/^Reçu, en direct, en/)).toBeVisible({ timeout: 30_000 });
-  // The password stays within reach: its owner may change it.
-  await bob.page.getByText('Donner un autre mot de passe').click();
-  await expect(bob.page.getByLabel('Mot de passe de la salle')).toBeVisible();
+  // Inside, the form is gone. It stays within reach: the owner may change the password.
+  await expect(bob.page.getByLabel('Mot de passe de la salle')).toHaveCount(0);
   await picture(bob, info, '1440-room');
+  await bob.page.getByRole('button', { name: 'Donner un autre mot de passe' }).click();
+  await expect(bob.page.getByLabel('Mot de passe de la salle')).toBeFocused();
+  await expect(bob.page.getByText('Donner un autre mot de passe')).toHaveCount(0);
+  await picture(bob, info, '1440-room-password');
 
   // Two stations joined: the cable is not drawn like a link of the air.
   await open(ada);

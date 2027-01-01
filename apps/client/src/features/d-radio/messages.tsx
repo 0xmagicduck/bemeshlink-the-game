@@ -174,43 +174,45 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
     </>
   );
 }
-/** One enters with a password, then the room hands over what was missed. The password may be changed by its owner: the form stays within reach. */
+/** One enters with a password, then the room hands over what was missed. Its owner may change it: inside, the form comes when it is asked for. */
 function Door({ r, room, known }: { r: Radio; room: number; known: boolean }) {
   const { t, send } = r.ctx;
+  const again = useSignal(false);
+  const field = useRef<HTMLInputElement>(null);
+  // The button he pressed gives its place to the form.
+  useLayoutEffect(() => void (again.value && field.current?.focus()), [again.value]);
   const node = r.node.value!;
   const asked = (): void => r.ctx.ui.toast('info', 'radio.room.asked');
-  const form = (
-    <form
-      class="radio-send"
-      onSubmit={(e) => {
-        e.preventDefault();
-        send('radio.room.login', { node: node.id, room, password: (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value });
-        asked();
-      }}
-    >
-      <Field label={t('radio.room.password')} hint={t('radio.room.hint')}>
-        <input name="password" type="password" maxLength={32} autoComplete="off" />
-      </Field>
-      <Button type="submit">{t('radio.room.enter')}</Button>
-    </form>
-  );
-  if (!known) return form;
+  if (!known || again.value) {
+    return (
+      <form
+        class="radio-send"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send('radio.room.login', { node: node.id, room, password: (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value });
+          again.value = false;
+          asked();
+        }}
+      >
+        <Field label={t('radio.room.password')} hint={t('radio.room.hint')}>
+          <input name="password" type="password" maxLength={32} autoComplete="off" ref={field} />
+        </Field>
+        <Button type="submit">{t('radio.room.enter')}</Button>
+      </form>
+    );
+  }
   return (
-    <>
+    <div class="radio-choice">
       <Button
-        tone="quiet"
         onClick={() => {
-          send('radio.room.history', { node: node.id, room, after: (r.threads.value[`r:${room}`] ?? []).reduce((n, l) => Math.max(n, l.from ? l.id : 0), 0) });
+          send('radio.room.history', { node: node.id, room, after: r.threads.value[`r:${room}`]?.findLast((l) => l.from)?.id ?? 0 });
           asked();
         }}
       >
         {t('radio.room.more')}
       </Button>
-      <details class="radio-more">
-        <summary>{t('radio.room.again')}</summary>
-        {form}
-      </details>
-    </>
+      <Button tone="quiet" onClick={() => (again.value = true)}>{t('radio.room.again')}</Button>
+    </div>
   );
 }
 

@@ -5,6 +5,7 @@ import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 import { chain } from './air.fixture.ts';
+import { Air } from './air.ts';
 
 /** Two people too far for each other, a repeater on the ridge between them, and nobody there. */
 let game: Game;
@@ -149,10 +150,10 @@ test('what the limits and the blocks of lot L refuse never leaves', async () => 
   // Nobody takes a real callsign, nor the one of somebody else.
   const node = await lora(bob!);
   for (const [callsign, key] of [['ON4XYZ', 'real'], [(await lora(ada!)).callsign.toUpperCase(), 'taken']] as const) {
-    bob!.send('radio.configure', { node: node.id, callsign, txPower: node.txPower, azimuth: 0, relay: false });
+    bob!.send('radio.configure', { node: node.id, callsign, txPower: node.txPower, relay: false });
     expect((await bob!.next('toast')).text.key).toBe(`radio.callsign.${key}`);
   }
-  bob!.send('radio.configure', { node: node.id, callsign: 'Bob du Ravin', txPower: node.txPower, azimuth: 0, relay: true });
+  bob!.send('radio.configure', { node: node.id, callsign: 'Bob du Ravin', txPower: node.txPower, relay: true });
   // And a companion relays nobody, whatever its client asks.
   await bob!.until('renamed', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.callsign === 'Bob du Ravin' && !n.relay));
 }, 90_000);
@@ -245,7 +246,7 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   const all = async (): Promise<void> => {
     while (had.length < 2) had.push(...(await bob!.next('radio.room', (r) => r.messages.length > 0)).messages.map((m) => m.text));
   };
-  bob.send('radio.room.history', { node: muted.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? Math.max(n, ...(m.data as ServerMessages['radio.room']).messages.map((x) => x.id)) : n), 0) });
+  bob.send('radio.room.history', { node: muted.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? (m.data as ServerMessages['radio.room']).messages.at(-1)?.id ?? n : n), 0) });
   await all();
   expect(had).toEqual(['au pont', 'non, au gué']);
 
@@ -253,13 +254,13 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   bob.send('radio.room.configure', { room, password: 'mousse', guests: true });
   await bob.next('toast', (t) => t.text.key === 'radio.room.set');
   const top = 9_000_000_000_000;
-  for (let i = 0; i < 14; i++) await game.cores[1]!.db.query("INSERT INTO radio_messages (id, sent_at, from_node, from_callsign, target_kind, target_id, body) VALUES ($1, 1, 0, 'Zoé', 'room', $2, $3)", [top + i, room, `note ${i}`]);
+  for (let i = 0; i < 14; i++) await game.cores[1]!.db.query("INSERT INTO radio_messages (id, sent_at, from_node, from_callsign, target_kind, target_id, body, seq) VALUES ($1, 1, 0, 'Zoé', 'room', $2, $3, $1)", [top + i, room, `note ${i}`]);
   await restart();
   const eve = await person({ x: bob.pos.x + 3, y: bob.pos.y }, 'mesh-companion');
   bob.send('radio.advert', { node: room, flood: true });
   await eve.until('the room is a contact', () => last(eve, 'radio.contacts')?.list.some((x) => x.id === room), 40_000);
   const refused = await send(eve, { t: 'room', room }, 'laissez-moi entrer');
-  expect(refused.at(-1)).toMatchObject({ result: 'failed', why: 'noRoute', callsign: name });
+  expect(refused.at(-1)).toMatchObject({ result: 'failed', why: 'refused', callsign: name });
   expect(refused.at(-1)).not.toHaveProperty('cell');
   await ask(eve, 'fougère');
   expect((await eve.next('radio.room')).messages.map((m) => m.text)).toEqual(Array.from({ length: 12 }, (_, i) => `note ${i + 2}`));
@@ -270,6 +271,58 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   await bob.until('no longer his', () => !last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === room));
   await restart();
   expect((await game.cores[1]!.db.query("SELECT 1 FROM radio_messages WHERE target_kind = 'room'")).rows).toEqual([]);
+}, 240_000);
+
+test('a post never takes the place of the post of another room, and a member out of reach is not called for ever', async () => {
+  const [r, s] = [await build(bob!, 'room-server', 2, 1), await build(bob!, 'room-server', 2, -1)];
+  for (const room of [r, s]) {
+    await set(bob!, (n) => n.id === room);
+    bob!.send('radio.advert', { node: room, flood: true });
+    await wait(3000);
+  }
+  for (const c of [ada!, bob!]) await c.until('both rooms are contacts', () => [r, s].every((room) => last(c, 'radio.contacts')?.list.some((x) => x.id === room)), 40_000);
+  // Their ids come from the block of another process, higher than ours, and follow each other.
+  const top = 9_100_000_000_000;
+  for (const [i, room, body] of [[0, r, 'R un'], [1, s, 'S un']] as const) await game.cores[1]!.db.query("INSERT INTO radio_messages (id, sent_at, from_node, from_callsign, target_kind, target_id, body, seq) VALUES ($1, 1, 0, 'Zoé', 'room', $2, $3, $1)", [top + i, room, body]);
+  await restart();
+  const enter = async (c: TestClient, room: number): Promise<void> => c.send('radio.room.login', { node: (await lora(c)).id, room, password: '' });
+  await enter(ada!, r);
+  await ada!.next('radio.room', (m) => m.room === r && m.messages.length > 0).catch((e) => { console.log('DBG', JSON.stringify(ada!.log.slice(-25)).slice(0, 5000)); throw e; });
+  await wait(1600);
+  expect((await send(ada!, { t: 'room', room: r }, 'R deux')).at(-1)?.result).toBe('delivered');
+  await flush();
+  const kept = (await game.cores[1]!.db.query<{ body: string }>('SELECT body FROM radio_messages WHERE target_id = ANY($1) ORDER BY body', [[r, s]])).rows;
+  expect(kept.map((x) => x.body)).toEqual(['R deux', 'R un', 'S un']);
+  // The order is that of arrival, whatever the ids, after a restart too.
+  await restart();
+  await enter(bob!, r);
+  const page = await bob!.next('radio.room', (m) => m.room === r && m.messages.length > 0);
+  expect(page.messages.map((m) => m.text)).toEqual(['R un', 'R deux']);
+  // His set says what it has: nothing comes twice.
+  await wait(1600);
+  bob!.send('radio.room.history', { node: (await lora(bob!)).id, room: r, after: page.messages[1]!.id });
+  expect((await bob!.next('radio.room', (m) => m.room === r)).messages).toEqual([]);
+
+  // Bob goes far away with his set, and stays online.
+  const him = (await lora(bob!)).id;
+  const calls = vi.spyOn(Air.prototype, 'send');
+  const called = (): number => calls.mock.calls.filter(([p]) => p.kind === 'posts' && typeof p.to === 'object' && 'node' in p.to && p.to.node === him).length;
+  await bob!.command('tp', east!.x + 200 * 256, east!.y);
+  await wait(3000);
+  await send(ada!, { t: 'room', room: r }, 'R trois');
+  for (let i = 0; i < 7; i++) {
+    await wait(2500);
+    await ada!.command('clock', 1, 45);
+  }
+  await wait(2500);
+  expect(called()).toBeGreaterThan(0);
+  expect(called()).toBeLessThanOrEqual(3);
+  calls.mockRestore();
+  // Back, he only has to be heard.
+  await bob!.command('tp', east!.x, east!.y);
+  await wait(3000);
+  bob!.send('radio.advert', { node: him, flood: false });
+  expect((await bob!.next('radio.room', (m) => m.room === r && m.messages.length > 0)).messages.map((m) => m.text)).toEqual(['R trois']);
 }, 240_000);
 
 test('a cable, a captured repeater, then a destroyed one', async () => {

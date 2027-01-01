@@ -1,5 +1,4 @@
 import type { RadioBand } from '@bml/shared';
-import { signal } from '@preact/signals';
 import type { ClientFeature } from '../../core/api.ts';
 import { Tabs } from '../../core/kit.tsx';
 import { Network } from './chart.tsx';
@@ -17,7 +16,6 @@ export const feature: ClientFeature = {
   setup(ctx) {
     const { t } = ctx;
     const r = createRadio(ctx);
-    const tab = signal('talk');
 
     const Panel = () => {
       const node = r.node.value;
@@ -27,6 +25,7 @@ export const feature: ClientFeature = {
       // On voice, the air is the conversation.
       if (!mesh && r.open.value !== 'air') queueMicrotask(() => (r.open.value = 'air'));
       if (mesh && r.open.value === 'air') queueMicrotask(() => (r.open.value = undefined));
+      const unread = Object.entries(r.unread.value).reduce((n, [id, x]) => n + ((id === 'air') === mesh ? 0 : x), 0);
       const talk = () =>
         key === undefined || (mesh && key === 'air') ? (
           <>
@@ -58,9 +57,9 @@ export const feature: ClientFeature = {
           )}
           <Tabs
             label={t('radio.title')}
-            value={tab}
+            value={r.tab}
             tabs={[
-              { id: 'talk', title: t(mesh ? 'radio.tab.messages' : 'radio.tab.air'), content: talk },
+              { id: 'talk', title: `${t(mesh ? 'radio.tab.messages' : 'radio.tab.air')}${unread ? ` (${unread})` : ''}`, content: talk },
               ...(r.nodes.value.some((n) => n.band === 'lora') || r.has('direction-finder') ? [{ id: 'net', title: t('radio.tab.network'), content: () => <Network r={r} /> }] : []),
               { id: 'book', title: t('radio.tab.book'), content: () => <Book r={r} /> },
               { id: 'set', title: t('radio.tab.set'), content: () => <Station key={node.id} r={r} /> },
@@ -84,15 +83,19 @@ export const feature: ClientFeature = {
     // For those who keep the set closed: the way of his last message, and the last thing heard.
     const Glance = () => {
       void r.beat.value;
-      // The open conversation announces itself.
       const closed = ctx.ui.opened.value !== 'radio';
-      const f = closed ? r.followed.value : undefined;
+      // The conversation he reads announces itself. The others are announced here, and only shown when the panel is closed.
+      const f = r.followed.value && r.followed.value.thread !== r.reading.value ? r.followed.value : undefined;
       const mine = f && performance.now() < f.until ? r.threads.value[f.thread]?.find((l) => l.ref === f.ref) : undefined;
-      const [key] = (closed && Object.entries(r.unread.value).findLast(([, n]) => n > 0)) || [];
+      const [key] = Object.entries(r.unread.value).findLast(([, n]) => n > 0) ?? [];
       const latest = key === undefined ? undefined : r.threads.value[key]?.findLast((l) => l.from ?? l.signal);
       const show = (thread: string): void => {
+        // A voice is read on a set that talks, a message on the mesh.
+        const fits = (n: { band: RadioBand }): boolean => (n.band === 'lora') === (thread !== 'air');
+        const other = r.node.value && !fits(r.node.value) && r.nodes.value.find(fits);
+        if (other) r.chosen.value = other.id;
         r.open.value = thread;
-        tab.value = 'talk';
+        r.tab.value = 'talk';
         ctx.ui.open('radio');
       };
       const end = mine && ['delivered', 'failed'].includes(wayOf(mine.steps).state) ? wayText(r, mine, f!.thread) : '';
@@ -100,15 +103,15 @@ export const feature: ClientFeature = {
         <div class="radio-glance">
           {/* Both regions stay: one that appears with its text is not read. */}
           <p class="radio-live" aria-live="polite">{end}</p>
-          {mine && (
+          {closed && mine && (
             <button type="button" class="radio-heard" onClick={() => show(f!.thread)}>
               <b>{t('radio.sentTo', { name: r.titleOf(f!.thread) })}</b>
               <WayLine r={r} line={mine} id={f!.thread} />
             </button>
           )}
-          <div aria-live="polite">
+          <div class={closed ? '' : 'radio-live'} aria-live="polite">
             {latest && (
-              <button type="button" class="radio-heard" onClick={() => show(key!)}>
+              <button type="button" class="radio-heard" tabIndex={closed ? 0 : -1} onClick={() => show(key!)}>
                 <b>{latest.from ?? t('radio.station')}</b>
                 <Said r={r} text={read(r, latest)} />
               </button>

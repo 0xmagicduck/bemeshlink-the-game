@@ -102,9 +102,9 @@ test('callsigns are words of the land, and nothing that looks like a real one pa
   const draw = rng(5);
   for (let i = 0; i < 2000; i++) expect(callsignError(drawCallsign(draw))).toBeUndefined();
   for (const real of ['ON4ABC', 'on4abc', 'F5XYZ', 'K1A', 'W1AW/P', 'ON4ABC-7', 'O N 4 A B C', '2E0AAA', '3DA0RS', 'JA1AAA', 'VP8/F5XYZ', 'F4KLM-P']) expect(callsignError(real), real).toBe('real');
-  for (const fine of ['Brume 27', 'Crête du Tambour', 'Nomad-12345', 'La meunière', 'Genêt 4', '12 apôtres']) expect(callsignError(fine), fine).toBeUndefined();
-  for (const real of ['F4ABC Paul', 'de F4ABC', 'ON4ABC (Jean)', 'F4ABC_Jo', 'ON4ABC, Jo', 'F4ABC’Jo', 'Ｆ４ＡＢＣ Jo']) expect(callsignError(real), real).toBe('real');
-  for (const cry of ['S.O.S.', 'MAYDAY MAYDAY', 'pan pan', 'Admin du ravin']) expect(callsignError(cry), cry).toBe('reserved');
+  for (const fine of ['Brume 27', 'Crête du Tambour', 'Nomad-12345', 'La meunière', 'Genêt 4', '12 apôtres', 'Ajonc 12', 'Poste 7 du col']) expect(callsignError(fine), fine).toBeUndefined();
+  for (const real of ['F4ABC Paul', 'de F4ABC', 'ON4ABC (Jean)', 'F4ABC_Jo', 'ON4ABC, Jo', 'F4ABC’Jo', 'Ｆ４ＡＢＣ Jo', 'F4 ABC Paul', 'F4-ABC Jo', 'de F-4-ABC Jo']) expect(callsignError(real), real).toBe('real');
+  for (const cry of ['S.O.S.', 'MAYDAY MAYDAY', 'pan pan', 'Pan-Pan du ravin', 'Admin du ravin']) expect(callsignError(cry), cry).toBe('reserved');
   expect(callsignError('..')).toBe('short');
   expect(callsignKey('Brúme  27')).toBe(callsignKey('BRUME-27'));
 });

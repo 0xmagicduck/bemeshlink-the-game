@@ -218,7 +218,7 @@ export const CLIENT_MESSAGES = {
   'radio.power': struct({ node: c.id, on: bool }),
   'radio.tune': struct({ node: c.id, band: oneOf(c.RADIO_BANDS), /** kHz */ freq: u32 }),
   /** A callsign belongs to one player: refused when a node of somebody else carries it. */
-  'radio.configure': struct({ node: c.id, callsign: c.name, txPower: u8, /** Aim of a directional antenna */ azimuth: u8, relay: bool }),
+  'radio.configure': struct({ node: c.id, callsign: c.name, txPower: u8, /** Aim of a directional antenna, 256 per turn. Absent: as it was */ azimuth: optional(u8), relay: bool }),
   /** `ref` is chosen by the client and comes back in `radio.progress`. */
   'radio.send': struct({ node: c.id, ref: varint, to: c.radioTarget, text: str(160) }),
   /** Flooded adverts travel through repeaters, the others reach direct neighbours. */

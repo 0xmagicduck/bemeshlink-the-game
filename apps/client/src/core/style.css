@@ -169,13 +169,18 @@ button.list-row[aria-pressed='true'] small { color: var(--text); }
 
 @media (max-width: 55.99rem) {
   .hud-open .hud-play { display: none; }
-  .hud-open ~ .toasts { bottom: auto; top: 6rem; }
+  /* Above the open sheet, which leaves them the room of one: its controls stay within reach. */
+  .hud-open .hud-bottom { display: flex; flex-direction: column; max-height: calc(100dvh - 4.5rem); }
+  .hud-open .hud-dock { flex: none; }
+  .hud-open .sheet { min-height: 0; }
+  .hud-open ~ .toasts { bottom: calc(var(--covered, 50dvh) + 0.5rem); }
 }
 @media (min-width: 56rem) {
   .modal { width: min(28rem, 100vw - 2rem); margin: auto; }
-  .hud { --sheet-width: 26.875rem; }
+  :root { --sheet-width: 26.875rem; }
   .sheet { position: fixed; inset: 0 auto 0 0; width: var(--sheet-width); max-height: none; box-shadow: 10px 0 24px rgb(4 18 24 / 55%); z-index: 1; }
   .hud-open .hud-bottom, .hud-open .hud-topLeft { margin-left: var(--sheet-width); }
+  .hud-open ~ .toasts { left: calc(50% + var(--sheet-width) / 2); }
   .bar { grid-auto-flow: column; }
 }
 @media (prefers-reduced-motion: no-preference) {

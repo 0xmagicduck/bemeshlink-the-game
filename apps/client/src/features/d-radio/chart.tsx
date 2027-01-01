@@ -169,15 +169,21 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { center, me, span,
   /** What is written beside a place: how well that relay heard, and when. */
   const notes = new Map<string, string>();
   const { t, lang } = r.ctx;
+  /** Where its arcs come from and go to, in x: the name keeps to the other side. */
+  const arcs = new Map<string, number[]>();
   if (line) {
     const way = wayOf(line.steps);
     const stops = way.through.filter((s) => s.cell !== undefined).map((s) => ({ place: at(middle(s.cell!)), at: s.at, name: s.callsign ?? '', note: `${s.signal ? `${t(`radio.quality.${strength(s.signal.snr)}`)}, ` : ''}${(Math.max(s.at - line.at, 0) / 1000).toLocaleString(lang.peek(), { maximumFractionDigits: 1 })} s` }));
     let from = at(me);
+    let before: string | undefined;
     for (const s of stops) {
       // Drawn at the pace it was learned, in steps: the only animation of the game that takes its time.
       const age = r.ctx.state.now() - s.at;
       arc(c, from, s.place, Math.min(Math.floor((Math.max(age, 0) / HOP_MS) * 6) / 6, 1), []);
       notes.set(s.name, s.note);
+      arcs.set(s.name, [from[0]]);
+      if (before) arcs.get(before)?.push(s.place[0]);
+      before = s.name;
       from = s.place;
     }
     // Where it stopped, and where it is about to try again.
@@ -190,6 +196,10 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { center, me, span,
       const note = t(`radio.short.${stop.why!}`);
       const name = stop.callsign ?? stops.at(-1)?.name;
       if (name) notes.set(name, note);
+      if (stop.cell !== undefined && name && name !== before) {
+        arcs.set(name, [from[0]]);
+        if (before) arcs.get(before)?.push(place[0]);
+      }
       crosses.push({ place, ...(!name && { note }) });
     }
   }
@@ -206,16 +216,21 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { center, me, span,
     c.fill();
     if (taken.some(([a, b]) => Math.abs(a - px) < 90 && Math.abs(b - py) < 16)) continue;
     taken.push([px, py]);
-    const left = px + 15 + c.measureText(callsign).width > width || (x > px && x < px + 110 && Math.abs(y - py) < 14);
-    c.textAlign = left ? 'right' : 'left';
+    const note = notes.get(callsign);
+    const long = Math.max(c.measureText(callsign).width, note ? c.measureText(note).width : 0) + 15;
+    const ends = arcs.get(callsign) ?? (x > px && x < px + 110 && Math.abs(y - py) < 14 ? [x] : []);
+    const [free, onLeft] = [ends.every((e) => e <= px) && px + long < width, ends.every((e) => e >= px) && px > long];
+    // Arcs on both sides, or no room: they bulge upwards, so below it is free.
+    const [side, drop] = free ? [11, 0] : onLeft ? [-11, 0] : [0, 18];
+    c.textAlign = free ? 'left' : onLeft ? 'right' : 'center';
+    const tx = side ? px + side : Math.min(Math.max(px, long / 2), width - long / 2);
     c.strokeStyle = '#08212a';
     c.lineWidth = 3;
-    c.strokeText(callsign, px + (left ? -11 : 11), py);
-    c.fillText(callsign, px + (left ? -11 : 11), py);
-    const note = notes.get(callsign);
-    if (!note) continue;
-    c.strokeText(note, px + (left ? -11 : 11), py + 16);
-    c.fillText(note, px + (left ? -11 : 11), py + 16);
+    for (const [i, text] of [callsign, note].entries()) {
+      if (!text) continue;
+      c.strokeText(text, tx, py + drop + i * 16);
+      c.fillText(text, tx, py + drop + i * 16);
+    }
   }
   c.fillStyle = '#08212a';
   c.fillRect(x - 6, y - 6, 12, 12);

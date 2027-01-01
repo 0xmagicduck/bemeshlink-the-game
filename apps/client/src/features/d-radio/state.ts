@@ -37,8 +37,9 @@ export function createRadio(ctx: ClientContext) {
   const unread = signal<Record<string, number>>({});
   const peaks = signal<Peak[]>([]);
   const chosen = signal<number | undefined>(undefined);
-  /** Conversation on the screen; none is the list. */
+  /** Conversation chosen; none is the list. */
   const open = signal<string | undefined>(undefined);
+  const tab = signal('talk');
   /** The last message he sent: the one the map follows. */
   const followed = signal<{ ref: number; thread: string; until: number } | undefined>(undefined);
   /** Rooms that let him in, by id. */
@@ -65,6 +66,8 @@ export function createRadio(ctx: ClientContext) {
   let player = 0;
 
   const node = computed(() => nodes.value.find((n) => n.id === chosen.value) ?? nodes.value.find((n) => n.txPower > 0 && n.on) ?? nodes.value.find((n) => n.on) ?? nodes.value[0]);
+  /** The conversation before his eyes: the panel may be open on something else. */
+  const reading = computed(() => (ctx.ui.opened.value === 'radio' && tab.value === 'talk' && (node.value?.band === 'lora') === (open.value !== 'air') ? open.value : undefined));
   const carried = computed(() => [...ctx.state.containers.value.values()].filter((c) => c.entity === undefined || c.entity === ctx.state.me.value?.id).flatMap((c) => c.slots).flatMap((s) => (s && content.items.byId(s.item)) ?? []));
   /** The object behind a node. Its view does not say: those he carries come in the order of the catalogue. */
   const defOf = (n: NodeView): Def | undefined => {
@@ -89,7 +92,11 @@ export function createRadio(ctx: ClientContext) {
     const before = threads.value;
     add(key, line);
     if (threads.value === before) return;
-    if (ctx.ui.opened.peek() !== 'radio' || open.peek() !== key) unread.value = { ...unread.value, [key]: (unread.value[key] ?? 0) + 1 };
+    if (reading.value !== key) {
+      // Last in the record: the latest to speak is the one that is announced.
+      const { [key]: n = 0, ...others } = unread.value;
+      unread.value = { ...others, [key]: n + 1 };
+    }
     ctx.sound.cue('radio.receive', { signal: quality(snr) });
     ctx.sound.describe({ radioContact: true });
     setTimeout(() => ctx.sound.describe({ radioContact: false }), 30_000);
@@ -169,8 +176,8 @@ export function createRadio(ctx: ClientContext) {
   });
   // Looking at a conversation is reading it.
   effect(() => {
-    const key = open.value;
-    if (ctx.ui.opened.value === 'radio' && key && unread.value[key]) unread.value = { ...unread.value, [key]: 0 };
+    const key = reading.value;
+    if (key && unread.value[key]) unread.value = { ...unread.value, [key]: 0 };
   });
 
   const send = (to: Target, text: string): void => {
@@ -190,5 +197,5 @@ export function createRadio(ctx: ClientContext) {
     return contacts.value.find((c) => c.id === id)?.callsign ?? ctx.t('radio.contact.lost');
   };
   const clutter = (): number => (land.size ? [...land.values()].reduce((a, b) => a + b, 0) / land.size : 0);
-  return { ctx, nodes, node, chosen, channels, contacts, map, cards, storm, signals, bearings, plan, threads, unread, peaks, open, followed, entered, caught, beat, where, here, defOf, nameOf, has, send, time, titleOf, clutter };
+  return { ctx, nodes, node, chosen, channels, contacts, map, cards, storm, signals, bearings, plan, threads, unread, peaks, open, tab, reading, followed, entered, caught, beat, where, here, defOf, nameOf, has, send, time, titleOf, clutter };
 }

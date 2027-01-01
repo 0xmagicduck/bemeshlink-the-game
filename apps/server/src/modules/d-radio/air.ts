@@ -72,7 +72,7 @@ type Event = { at: number; id: number; what: 'speak' | 'land' | 'deadline'; step
 
 type Trouble = { hop: number; of?: number; why: HopFailure; node?: number };
 /** `path`: repeaters it went through to get there, this one included. `sent` with a reason is a new attempt: why the last one failed. */
-export type Hop = { hop: number; of?: number; result: 'sent' | 'relayed' | 'delivered' | 'failed'; why?: HopFailure; node?: number; signal?: Signal; path?: number[]; refused?: boolean };
+export type Hop = { hop: number; of?: number; result: 'sent' | 'relayed' | 'delivered' | 'failed'; why?: HopFailure; node?: number; signal?: Signal; path?: number[] };
 /** `deaf`: nobody there has the key, or listens. */
 export type Verdict = 'got' | 'refused' | 'deaf';
 export type World = {
@@ -565,7 +565,7 @@ export class Air {
       const first = this.flights.get(of);
       if (first?.deadline) {
         if (refused) first.refused = true;
-        this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, path: way, ...(refused ? { result: 'failed', why: 'noRoute', node: p.origin, refused } : { result: 'delivered' }) });
+        this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, path: way, ...(refused ? { result: 'failed', why: 'refused', node: p.origin } : { result: 'delivered' }) });
         this.#end(first, true, way);
       }
       return;
