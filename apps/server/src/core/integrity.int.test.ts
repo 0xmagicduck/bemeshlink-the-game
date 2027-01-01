@@ -262,8 +262,9 @@ test('a commit whose answer is lost is not written twice: the mail it sent may a
   });
   await from.command('mail', to.id, stone, 9);
   await to.until('received', () => to.count(stone) === 9);
+  // He may receive it while the sender is still inside its commit.
+  await to.until('cut', () => cut);
   restore();
-  expect(cut).toBe(true);
   await pause(2000);
   await Promise.all([core, east].map((c) => c.persistence.flush()));
   expect([await saved(core, stone), (await core.db.query('SELECT 1 FROM mail')).rowCount]).toEqual([total, 0]);
