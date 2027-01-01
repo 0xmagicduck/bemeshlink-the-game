@@ -283,6 +283,7 @@ export class Scene {
     const drawn = this.#chunks.get(id);
     if (!drawn) return;
     this.#clear(drawn);
+    drawn.ground.shader?.destroy();
     drawn.ground.destroy();
     if (this.#free.length < 4) this.#free.push(drawn.target);
     else drawn.target.destroy(true);
