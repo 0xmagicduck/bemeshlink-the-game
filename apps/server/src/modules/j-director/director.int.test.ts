@@ -143,7 +143,8 @@ test('a region freezes, its people feel it, the others know nothing', async () =
   const told = await ada!.next('world.event', (e) => e.event === content.events.need('cold-snap').id);
   expect(regionOf(told.cell!)).toBe(here.region);
   expect(sky(ada!)).toBeLessThan(before - 7);
-  expect(await read(ada!)).toContain('chronicle.event.cold-snap');
+  // Felt by the process of the player, written by that of the director: not in the same tick.
+  await vi.waitFor(async () => expect(await read(ada!)).toContain('chronicle.event.cold-snap'), 10_000);
   await new Promise((r) => setTimeout(r, 4000));
   expect(far.log.some((m) => m.name === 'world.event' && (m.data as ServerMessages['world.event']).id === told.id)).toBe(false);
   await ada!.command('director', 'end', 'cold-snap');
@@ -161,6 +162,8 @@ test('whoever walks out of an event is told, also when another process holds the
   await eve.command('tp', border.x - 30, border.y);
   await eve.next('world.event', (e) => e.id === told.id);
   const owner = at(eve.id);
+  // The other side belongs to the other process: it comes a little later.
+  await eve.until('ground on both sides', () => owner.tiles.get(border.x + 8, border.y, 0));
   const y = clearRow((a, b) => owner.tiles.blocked(a, b, 0), border.x, border.y, 8) + 0.5;
   await eve.command('tp', border.x - 6, y);
   await eve.until('the border', () => Math.abs(eve.pos.y - y) < 2 && Math.abs(eve.pos.x - border.x + 6) < 2);
@@ -179,28 +182,27 @@ test('under the Veil, panels give next to nothing, and only there', async () => 
   const [before, far] = [sun(here.pos.x), sun(here.pos.x + 40_000)];
   await ada!.command('director', 'event', 'blackout');
   const told = await ada!.next('world.event', (e) => e.event === content.events.need('blackout').id);
-  const during = ctx[0]!.clock.now();
   expect(sun(here.pos.x) / before).toBeCloseTo(1 - (0.7 * told.power) / 255, 1);
   expect(sun(here.pos.x + 40_000) / far).toBeCloseTo(1, 1);
   await ada!.command('director', 'end', 'blackout');
   await ada!.next('world.event.end', (e) => e.id === told.id);
   expect(sun(here.pos.x) / before).toBeCloseTo(1, 1);
   // A base that slept counts its days later.
-  expect(supplyAt(panel, during, here.pos.x, here.pos.y)).toBeLessThan(before / 1.5);
+  expect(supplyAt(panel, told.startsAt, here.pos.x, here.pos.y)).toBeLessThan(before / 1.5);
 });
 test('a felled tree grows again, ore opens elsewhere, and nothing grows through a wall', async () => {
   const c = at(ada!.id);
   const p = c.players.get(ada!.id)!;
   const zone = { x: Math.floor(p.pos.x / ZONE_TILES) * ZONE_TILES, y: Math.floor(p.pos.y / ZONE_TILES) * ZONE_TILES };
-  const found = (key: string, n: number): Pos[] => {
+  const found = (key: string, n: number, away = 30): Pos[] => {
     const out: Pos[] = [];
     for (let i = 0; i < ZONE_TILES ** 2 && out.length < n; i++) {
       const t = { x: zone.x + (i % ZONE_TILES), y: zone.y + Math.floor(i / ZONE_TILES), level: 0 };
-      if (content.objects.byId(c.tiles.get(t.x, t.y, 0)?.object ?? 0)?.key === key && Math.hypot(t.x - p.pos.x, t.y - p.pos.y) > 30) out.push(t);
+      if (content.objects.byId(c.tiles.get(t.x, t.y, 0)?.object ?? 0)?.key === key && Math.hypot(t.x - p.pos.x, t.y - p.pos.y) > away) out.push(t);
     }
     return out;
   };
-  const total = (key: string): number => found(key, Infinity).length;
+  const total = (key: string): number => found(key, Infinity, 0).length;
   const [tree, built] = found('tree', 2) as [Pos, Pos];
   const fell = (t: Pos, key: string): void => {
     c.tiles.set({ ...t, object: 0 });
@@ -224,7 +226,11 @@ test('a felled tree grows again, ore opens elsewhere, and nothing grows through 
   await vi.waitFor(() => expect(content.objects.byId(c.tiles.get(tree.x, tree.y, 0)!.object)?.key).toBe('tree'));
   expect(c.tiles.get(built.x, built.y, 0)!.object).toBe(0);
   expect(c.tiles.get(ore.x, ore.y, 0)!.object).toBe(0);
-  expect(total('ore-iron')).toBe(1);
+  // Sixty draws may all fall badly: it then tries again at the next round.
+  await vi.waitFor(async () => {
+    if (!total('ore-iron')) await ada!.command('director', 'work');
+    expect(total('ore-iron')).toBe(1);
+  }, { timeout: 10_000, interval: 300 });
   // Nobody came back for that wall.
   expect(e.comps.build!.decay).toBe(100);
   await vi.waitFor(() => expect(hurt).toHaveBeenCalledWith(expect.objectContaining({ id: e.id }), expect.objectContaining({ direct: true })));
