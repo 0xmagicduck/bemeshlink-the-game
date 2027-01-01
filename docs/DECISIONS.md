@@ -45,6 +45,9 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Au sol, une pile va jusqu'à 65 535 objets** ; au-delà, elle est partagée. Un courrier énorme ne crée donc pas des milliers d'entités.
 - **Plusieurs structures par tuile** : un tapis, un rideau ou un rail ne remplace plus le mur. `structureAt` rend d'abord celle qui bloque.
 - **On ne voit dans une pièce que par ses ouvertures** : elles sont calculées une fois, ce qui évite presque tous les lancers de rayon vers le contenu d'une base.
+- **Ce qui est accroché à un mur ou à une fenêtre est vu de toute la pièce**, même de biais : un rideau qu'on ferme ne disparaît pas sous la main. Dehors, on le voit aussi, comme le mur.
+- **Un passage de frontière est daté par sa transaction PostgreSQL**, pas par une horloge : la cible refuse ce qu'elle a déjà lu dans la base. Si un autre processus meurt à cet instant précis, les cavaliers reviennent à pied.
+- **Un service qui s'arrête ne répond plus dès sa dernière copie** : l'appel attend le processus suivant, plutôt que de réussir sans être enregistré.
 
 ## Design
 - **L'interface se mérite aussi** : montre, thermomètre, boussole et récepteur ajoutent chacun leur lecture à l'écran. Les signes vitaux, les réglages et la sécurité restent toujours accessibles.
