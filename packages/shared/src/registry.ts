@@ -247,7 +247,7 @@ export interface Replicas {
   warSide: { war: number; clan: number }[];
   /** Key: `<lower clan id>:<higher clan id>` */
   pact: { a: number; b: number; kind: 'alliance' | 'pact'; until?: number };
-  worldEvent: { id: number; event: string; startsAt: number; endsAt: number; power: number; zone?: number; radius: number };
+  worldEvent: { id: number; event: string; startsAt: number; endsAt: number; power: number; zone?: number; /** Tiles */ radius: number };
   /** Lot J. Key: `regionOf(zone)`. Levels are multipliers around 1. */
   region: { resources: number; wildlife: number; faction?: string; danger: number };
   city: { id: number; connected: boolean };

@@ -107,7 +107,7 @@ input, select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-
 /* Full colour only where it is done. */
 .modal .btn-danger { background: var(--hurt); color: var(--lamp-ink); box-shadow: inset 0 -3px #a04a2c; }
 
-.tabs { display: flex; gap: 0.25rem; overflow-x: auto; margin: 0 -1rem; padding: 0 1rem; scrollbar-width: none; background: linear-gradient(transparent calc(100% - 2px), var(--raise) 0); }
+.tabs { display: flex; flex: none; gap: 0.25rem; overflow-x: auto; margin: 0 -1rem; padding: 0 1rem; scrollbar-width: none; background: linear-gradient(transparent calc(100% - 2px), var(--raise) 0); }
 .tabs > button { flex: none; min-height: 2.75rem; padding: 0 0.75rem; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .tabs > button[aria-selected='true'] { color: var(--text); font-weight: 700; box-shadow: inset 0 -3px var(--lamp); }
 .tabs > button:focus-visible { outline-offset: -2px; }
@@ -170,13 +170,17 @@ button.list-row[aria-pressed='true'] small { color: var(--text); }
 
 @media (max-width: 55.99rem) {
   .hud-open .hud-play { display: none; }
-  .hud-open ~ .toasts { bottom: auto; top: 6rem; }
+  /* Toasts come above the open sheet, which leaves room for one, even on a phone held sideways: its controls stay within reach. */
+  .sheet { max-height: min(66dvh, 38rem, 100dvh - 10.5rem); }
+  .hud-open ~ .toasts > :nth-last-child(n + 3) { display: none; }
+  .hud-open ~ .toasts { bottom: calc(var(--covered, 50dvh) + 0.5rem); }
 }
 @media (min-width: 56rem) {
   .modal { width: min(28rem, 100vw - 2rem); margin: auto; }
-  .hud { --sheet-width: 26.875rem; }
+  :root { --sheet-width: 26.875rem; }
   .sheet { position: fixed; inset: 0 auto 0 0; width: var(--sheet-width); max-height: none; box-shadow: 10px 0 24px rgb(4 18 24 / 55%); z-index: 1; }
   .hud-open .hud-bottom, .hud-open .hud-topLeft { margin-left: var(--sheet-width); }
+  .hud-open ~ .toasts { left: calc(50% + var(--sheet-width) / 2); }
   .bar { grid-auto-flow: column; }
 }
 @media (prefers-reduced-motion: no-preference) {

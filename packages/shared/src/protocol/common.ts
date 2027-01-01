@@ -118,7 +118,7 @@ export const radioTarget = union({
 /** Result of one step of a transmission, in order. */
 export const HOP_RESULTS = ['sent', 'relayed', 'delivered', 'failed'] as const;
 /** Why a step failed. `nobody` is all a broadcast may say: a better reason would tell that someone is there. */
-export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'rock', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute'] as const;
+export const HOP_FAILURES = ['nobody', 'distance', 'relief', 'rock', 'noise', 'jammed', 'collision', 'power', 'airtime', 'noRoute', 'refused'] as const;
 export type HopFailure = (typeof HOP_FAILURES)[number];
 
 /**

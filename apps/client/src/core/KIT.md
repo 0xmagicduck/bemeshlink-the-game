@@ -31,4 +31,4 @@ const { Slots } = createSlots({
 <Slots container={bag.id} label={ctx.t('bag.main')} slots={bag.slots} />
 ```
 
-Given by the kit, do not redo it: focus that goes in and comes back, arrows inside lists, tabs and grids, 44 px targets, safe areas, reduced motion, a name for each slot. Give sizes in `rem`, so that a text twice as large still fits; colours by their variable (`--sheet`, `--ink`, `--lamp`…), and never `--radio` outside the radio.
+Given by the kit, do not redo it: focus that goes in and comes back, arrows inside lists, tabs and grids, 44 px targets, safe areas, reduced motion, a name for each slot, toasts that keep above the open sheet. Give sizes in `rem`, so that a text twice as large still fits; colours by their variable (`--sheet`, `--ink`, `--lamp`…), and never `--radio` outside the radio.

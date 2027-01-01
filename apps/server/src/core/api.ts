@@ -297,8 +297,11 @@ export type ServerContext = {
     /** Closes the sockets of an account, in any process. */
     kick(account: number, reason: 'kicked' | 'banned' | 'deleted' | 'logout'): void;
   };
-  /** To one player, wherever he is connected, also while his zone changes process; lost if he is not, and until `player.connected`. Never keep a copy to send it again. */
-  send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): void;
+    /**
+     * To one player, wherever he is connected, also while his zone changes process; lost if he is not, and until `player.connected`. Never keep a copy to send it again.
+     * False if this process does not know where he is connected.
+     */
+    send<K extends ServerMessageName>(player: number, name: K, data: ServerMessages[K]): boolean;
   /** To every player within `radius` tiles who can perceive the place; neighbours across a border included. */
   sendNear<K extends ServerMessageName>(pos: Pos, radius: number, name: K, data: ServerMessages[K]): void;
   /** To everyone connected. World events and public chronicle only. */

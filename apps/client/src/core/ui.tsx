@@ -203,6 +203,8 @@ export function App({ ui, input, playing, connection, retry, readouts }: { ui: U
   const panel = panels.find((p) => p.id === ui.opened.value);
   const sheet = panel ?? panels.find((p) => p.id === ui.leaving.value);
   const hud = useRef<HTMLDivElement>(null);
+  const toasts = useRef<HTMLDivElement>(null);
+  const shown = playing.value && !Screen;
   void lang.value;
   useLayoutEffect(() => {
     const measure = (): void => {
@@ -215,9 +217,17 @@ export function App({ ui, input, playing, connection, retry, readouts }: { ui: U
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
   });
+  // The sheet grows and shrinks with what it holds: toasts keep above it.
+  useLayoutEffect(() => {
+    const bottom = hud.current?.querySelector<HTMLElement>('.hud-bottom');
+    if (!bottom) return;
+    const sizes = new ResizeObserver(() => toasts.current?.style.setProperty('--covered', `${bottom.offsetHeight}px`));
+    sizes.observe(bottom);
+    return () => sizes.disconnect();
+  }, [shown]);
   return (
     <>
-      {playing.value && !Screen && (
+      {shown && (
         <div class={`hud ${panel ? 'hud-open' : ''}`} ref={hud}>
           <Slot ui={ui} slot="topLeft" readouts={readouts} />
           <Slot ui={ui} slot="topRight" readouts={readouts} />
@@ -258,9 +268,9 @@ export function App({ ui, input, playing, connection, retry, readouts }: { ui: U
           <Screen.component />
         </main>
       )}
-      {playing.value && !Screen && <Line state={connection.value} retry={retry} />}
+      {shown && <Line state={connection.value} retry={retry} />}
       {ui.question.value && <Confirm key={ui.question.value.title} {...ui.question.value} />}
-      <div class="toasts" role="status" aria-live="polite">
+      <div class="toasts" ref={toasts} role="status" aria-live="polite">
         {ui.toasts.value.map((x) => (
           <p key={x.id} class={`toast toast-${x.level}`}>
             {x.text}

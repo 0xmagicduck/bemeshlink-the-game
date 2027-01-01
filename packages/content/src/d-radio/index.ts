@@ -1,9 +1,11 @@
 import type { LotContent } from '@bml/shared';
 import { lotIds } from '../ids.ts';
 
+export * from './beacons.ts';
+
 const id = lotIds('d-radio');
 
-/** Provisional: one transmitter and one receiver. Lot D replaces them. */
+/** The two sets of the first tiers. All the others, and how each one is made, are in `e-content/radio.ts`. */
 export const content: LotContent = {
   items: [
     {
