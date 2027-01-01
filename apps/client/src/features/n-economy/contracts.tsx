@@ -104,7 +104,8 @@ function Draft({ m, stall, form, done }: { m: Market; stall: Stall; form: Return
   const { t } = ctx;
   const kind = useSignal<Terms['t']>('delivery');
   const goods = useSignal<Goods[]>([{ item: CELL, qty: 10 }]);
-  const [to, from] = [useSignal<Place>(m.places()[0]!), useSignal<Place>(m.places()[0]!)];
+  // An escort goes somewhere else: its own field, and the next town as a first guess.
+  const [to, from, goal] = [useSignal<Place>(m.places()[0]!), useSignal<Place>(m.places()[0]!), useSignal<Place>(m.places()[1]!)];
   const number = useSignal(48);
   const cell = useSignal(0);
   const pay = useSignal<Goods[]>([{ item: CELL, qty: 20 }]);
@@ -116,8 +117,8 @@ function Draft({ m, stall, form, done }: { m: Market; stall: Stall; form: Return
   const me = ctx.state.me.value?.id;
   void ctx.state.revision.value;
   const near = [...ctx.state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me && e.comps.name && Math.hypot(e.shown.x - at.x, e.shown.y - at.y) < CHUNK_TILES / 2);
-  const terms = (): Terms => (kind.value === 'delivery' ? { t: 'delivery', goods: goods.value, to: to.value } : kind.value === 'energy' ? { t: 'energy', wh: number.value, to: to.value } : kind.value === 'relay' ? { t: 'relay', cell: cells[cell.value]!, hours: number.value } : { t: 'escort', from: from.value, to: to.value });
-  const nowhere = kind.value === 'escort' && samePlace(from.value, to.value);
+  const terms = (): Terms => (kind.value === 'delivery' ? { t: 'delivery', goods: goods.value, to: to.value } : kind.value === 'energy' ? { t: 'energy', wh: number.value, to: to.value } : kind.value === 'relay' ? { t: 'relay', cell: cells[cell.value]!, hours: number.value } : { t: 'escort', from: from.value, to: goal.value });
+  const nowhere = kind.value === 'escort' && samePlace(from.value, goal.value);
   const short = pay.value.find((g) => m.has(g.item) < g.qty);
   const payable = m.own.value.flatMap((c) => c.slots).flatMap((s) => (s ? [s.item] : []));
   // It hangs at the stall: the form has done its work. Refused, what he wrote stays here, under the reason.
@@ -138,18 +139,14 @@ function Draft({ m, stall, form, done }: { m: Market; stall: Stall; form: Return
   return (
     <form ref={form} tabIndex={-1} aria-label={t('economy.offer')} class="form" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <Field label={t('economy.offer.kind')}>
-        <select value={kind.value} onChange={(e) => {
-          kind.value = e.currentTarget.value as Terms['t'];
-          // An escort goes somewhere else: the next town is a first guess.
-          if (samePlace(from.value, to.value)) to.value = m.places()[kind.value === 'escort' ? 1 : 0]!;
-        }}>{KINDS.map((k) => <option key={k} value={k}>{t(`economy.contract.${k}`)}</option>)}</select>
+        <select value={kind.value} onChange={(e) => (kind.value = e.currentTarget.value as Terms['t'])}>{KINDS.map((k) => <option key={k} value={k}>{t(`economy.contract.${k}`)}</option>)}</select>
       </Field>
       {kind.value === 'delivery' && <GoodsLines m={m} label={t('economy.offer.goods')} value={goods.value} set={(v) => (goods.value = v)} most={8} />}
       {kind.value === 'energy' && amount({ label: t('economy.offer.wh'), value: number.value, most: 100_000, set: (n) => (number.value = n) })}
       {kind.value === 'relay' && amount({ label: t('economy.offer.hours'), value: number.value, most: 240, set: (n) => (number.value = n) })}
       {kind.value === 'relay' && <Field label={t('economy.offer.cell')}><select value={cell.value} onChange={(e) => (cell.value = Number(e.currentTarget.value))}>{cells.map((c, i) => <option key={i} value={i}>{sheet(m, c)}</option>)}</select></Field>}
       {kind.value === 'escort' && <PlaceField m={m} label={t('economy.offer.from')} value={from.value} set={(p) => (from.value = p)} />}
-      {kind.value !== 'relay' && <PlaceField m={m} label={t('economy.offer.to')} value={to.value} set={(p) => (to.value = p)} />}
+      {kind.value !== 'relay' && <PlaceField m={m} label={t('economy.offer.to')} value={(kind.value === 'escort' ? goal : to).value} set={(p) => ((kind.value === 'escort' ? goal : to).value = p)} />}
       <Crease>
         <GoodsLines m={m} label={t('economy.offer.pay')} value={pay.value} set={(v) => (pay.value = v)} from={payable} />
         {kind.value !== 'escort' && (

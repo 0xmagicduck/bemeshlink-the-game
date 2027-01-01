@@ -161,19 +161,34 @@ test('a delivery is written at the stall, signed, brought and paid', async ({ br
   await tab(ada, 'Contrats');
   await expect(ada.page.getByText('Aucun contrat')).toBeVisible();
   await button(ada, 'Proposer un contrat').click();
+  // The form took the place of the button: the keyboard goes in with it.
+  await expect(ada.page.getByRole('form', { name: 'Proposer un contrat' })).toBeFocused();
   for (const [kind, says] of [['Relais', 'Où il faut un relais'], ['Escorte', 'Départ'], ['Énergie', 'Énergie, en Wh'], ['Livraison', 'Arrivée']] as const) {
     await ada.page.getByLabel('Ce que je demande').selectOption({ label: kind });
     await expect(ada.page.getByLabel(says).first()).toBeVisible();
+    // An escort that arrives where it leaves cannot be written, it does not start there.
+    if (kind === 'Escorte') expect(await ada.page.getByLabel('Arrivée').inputValue()).not.toBe(await ada.page.getByLabel('Départ').inputValue());
     if (kind !== 'Livraison') await shot(ada, info, `contract-write-${kind}`);
   }
-  await line(ada, 'À livrer', 30, 'copper-wire');
-  await line(ada, 'Je paie, dès maintenant', 25, 'charged-cell');
+  // The town of the stall, whatever was looked at on the way.
+  await expect(ada.page.getByLabel('Arrivée').locator('option:checked')).toHaveText(nearestTown(at).name);
+  await line(ada, 'À livrer', 3, 'copper-wire');
+  await line(ada, 'Je paie, dès maintenant', 40, 'charged-cell');
   await button(ada, 'Demander un gage').click();
   await line(ada, 'Gage demandé', 10, 'charged-cell');
   await shot(ada, info, 'contract-write');
+  // All her cells for some wire: she has just arrived, and is told once. What she wrote is still there.
+  await button(ada, 'Déposer la paie et afficher').click();
+  await expect(ada.page.getByText('Vous donnez bien plus que vous ne recevez')).toBeVisible();
+  await expect(ada.page.getByRole('group', { name: 'À livrer' }).getByLabel('Nombre')).toHaveValue('3');
+  await shot(ada, info, 'contract-refused');
+  await line(ada, 'À livrer', 30, 'copper-wire');
+  await line(ada, 'Je paie, dès maintenant', 25, 'charged-cell');
+  await expect(button(ada, 'Déposer la paie et afficher')).toBeEnabled();
   await button(ada, 'Déposer la paie et afficher').click();
   await expect(ada.page.locator('.paper')).toContainText('à prendre');
   expect(await count(ada, 'charged-cell')).toBe(15);
+  await expect(button(ada, 'Proposer un contrat')).toBeFocused();
 
   await act(bob, 'Voir l’étal');
   await tab(bob, 'Contrats');
@@ -185,7 +200,18 @@ test('a delivery is written at the stall, signed, brought and paid', async ({ br
   await expect(bob.page.locator('.paper')).toContainText('signé');
   await shot(bob, info, 'contract-signed');
   await expect.poll(() => count(bob, 'charged-cell')).toBe(5);
-  // The till of the stall is a container of hers, in the right town.
+  // Out of sight of the stall and without a radio, his copy is still in his pocket, with what is left to bring.
+  await button(bob, 'Fermer').click();
+  await bob.teleport({ x: at.x + 60, y: at.y });
+  await button(bob, /^Registre/).click();
+  await expect(bob.page.locator('.paper')).toContainText('0 sur 30 × Fil de cuivre');
+  await expect(bob.page.getByRole('tab', { name: 'Émettre' })).toHaveCount(0);
+  await shot(bob, info, 'contract-pocket');
+  await button(bob, 'Fermer').click();
+  await bob.teleport({ x: at.x, y: at.y - 2 });
+  await act(bob, 'Voir l’étal');
+  await tab(bob, 'Contrats');
+  // Written for the town of the stall, it is handed over there.
   await button(bob, 'Faire constater').click();
   await expect(bob.page.locator('.paper')).toContainText('tenu');
   await button(bob, 'Prendre ce qui vous revient').click();
@@ -193,6 +219,18 @@ test('a delivery is written at the stall, signed, brought and paid', async ({ br
   expect(await count(bob, 'copper-wire')).toBe(0);
   await expect(ada.page.locator('.paper')).toContainText('tenu');
   await shot(ada, info, 'contract-kept');
+  await button(ada, 'Prendre ce qui vous revient').click();
+  await expect.poll(() => count(ada, 'copper-wire')).toBe(30);
+
+  // Cells are goods like the others: they can be what one sells.
+  await tab(ada, 'Prix');
+  await button(ada, 'Écrire un prix').click();
+  await line(ada, 'Je donne', 2, 'charged-cell');
+  await expect(ada.page.getByRole('group', { name: 'Contre' }).getByLabel('Objet').locator('option:checked')).not.toHaveText('Pile chargée');
+  await line(ada, 'Contre', 9, 'copper-wire');
+  await button(ada, 'Afficher ce prix').click();
+  await expect(ada.page.locator('.slate-row')).toContainText('Pile chargée');
+  await expect(button(ada, 'Écrire un prix')).toBeFocused();
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
 });
 
@@ -229,5 +267,41 @@ test('hand to hand: each lays down, the needle leans, both accept', async ({ bro
   await expect(bob.page.getByText('Échange conclu.')).toBeVisible();
   await expect.poll(() => count(ada, 'charged-cell')).toBe(15);
   expect(await count(bob, 'copper-wire')).toBe(12);
+  await Promise.all([ada, bob].map((p) => p.page.context().close()));
+});
+
+test('what is worn is said, drawn and weighed; the share of a clan has its own sheet', async ({ browser }, info) => {
+  const at = await openNear({ x: BRUSSELS.x, y: BRUSSELS.y + 120 }, 4);
+  const [ada, bob] = [await person(browser, phone), await person(browser, computer)];
+  await give(ada, { 'iron-axe': 1 });
+  await give(bob, { 'charged-cell': 60 });
+  await ada.teleport(at);
+  await bob.teleport({ x: at.x, y: at.y - 2 });
+  type Boxes = Map<number, { id: number; entity: number; kind: string; slots: ({ item: number; qty: number; wear?: number } | undefined)[] }>;
+  type Seen = { bml: { world: { containers: { value: Boxes }; entities: Map<number, { kind: string; def: number }> } } };
+  // No command wears a thing out, and the clans are another lot: both are laid in what the client knows, and nowhere else.
+  await act(ada, 'Proposer un échange');
+  await button(bob, 'Voir').click();
+  await expect(ada.page.getByRole('dialog', { name: 'Troc' })).toBeVisible();
+  await ada.page.evaluate((axe) => {
+    const { containers } = (globalThis as unknown as Seen).bml.world;
+    containers.value = new Map([...containers.value].map(([k, c]) => [k, { ...c, slots: c.slots.map((s) => (s?.item === axe ? { ...s, wear: 40 } : s)) }]));
+  }, item('iron-axe'));
+  await expect(ada.page.getByRole('dialog').getByRole('button', { name: /^Hache de fer, usure \d+ %/ })).toBeVisible();
+  await shot(ada, info, 'barter-worn');
+  await button(ada, 'Fermer').click();
+
+  await ada.command('radio.test', 'place', 'market-stall', 1, -1);
+  await act(bob, 'Voir l’étal');
+  await expect(bob.page.getByRole('tab', { name: 'Contrats' })).toBeVisible();
+  await expect(bob.page.getByRole('tab', { name: 'Part du clan' })).toHaveCount(0);
+  await bob.page.evaluate(([stall, cell]) => {
+    const { containers, entities } = (globalThis as unknown as Seen).bml.world;
+    const entity = [...entities].find(([, e]) => e.kind === 'structure' && e.def === stall)![0];
+    containers.value = new Map(containers.value).set(-1, { id: -1, entity, kind: 'tax', slots: [{ item: cell!, qty: 7 }, undefined, undefined, undefined] });
+  }, [content.structures.need('market-stall').id, item('charged-cell')]);
+  await tab(bob, 'Part du clan');
+  await expect(bob.page.getByRole('group', { name: 'Part du clan' })).toBeVisible();
+  await shot(bob, info, 'stall-share');
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
 });
