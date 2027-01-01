@@ -125,7 +125,7 @@ export class Gateway {
       const s = this.#byPlayer.get(player);
       if (!s) return;
       if (s.host && s.host !== missing && hops < MAX_HOPS) bus.send(s.host, 'entity.effect', [player, name, payload, hops + 1]);
-      else if (!s.held.add([name, payload], missing !== undefined)) core.log('warn', 'effect dropped, too many wait', { name });
+      else if (!s.held.add([name, payload, hops])) core.log('warn', 'effect dropped, too many wait', { name });
     });
     bus.on<Uint8Array>('gate.all', (bytes) => {
       for (const s of this.sessions.values()) if (s.player !== undefined) s.write(bytes);
@@ -184,7 +184,7 @@ export class Gateway {
     else this.#core.bus.broadcast('player.away', s.player);
   }
   #release(player: number, s: Sock): void {
-    for (const [name, payload] of s.held.take()) this.#core.bus.send(s.host!, 'entity.effect', [player, name, payload, 1]);
+    for (const [name, payload, hops] of s.held.take()) this.#core.bus.send(s.host!, 'entity.effect', [player, name, payload, hops + 1]);
   }
   /** `host` has let this player go, and nobody has him yet. */
   adrift(player: number, host: string): void {

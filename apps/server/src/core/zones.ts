@@ -270,7 +270,7 @@ export class Zones {
    * stop would otherwise stay empty until the players of the others go home. One zone at a time: its players wait for a moment.
    */
   #balance(now: number): void {
-    const { bus, world, config, persistence } = this.#core;
+    const { bus, world, config, persistence, players } = this.#core;
     if (bus.peers.join() !== this.#peers.join()) this.#settledAt = now + config.rebalanceMs;
     if (now < this.#settledAt) return;
     // While PostgreSQL is away, those inside would be frozen for as long.
@@ -283,6 +283,7 @@ export class Zones {
     const give = async (): Promise<void> => {
       // Proof that PostgreSQL answers, before anybody is frozen.
       await persistence.flush();
+      await players.settled();
       if (this.#core.leaving || world.zones.get(zone.id) !== zone || !ready(zone)) return;
       this.#core.log('info', 'zone given', { players: [...world.players.values()].filter((p) => p.zone === zone.id).length });
       await this.#unload([zone]);

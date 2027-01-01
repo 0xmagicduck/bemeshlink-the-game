@@ -147,3 +147,54 @@ test('what waits for a player is bounded', async () => {
   // Messages do not wait: his socket has not moved.
   expect(said(c)).toHaveLength(1000);
 });
+
+test('a service of another process answers the arrival of a player: he hears it, whoever holds his socket', async () => {
+  game = await startGame('greeted', 2, {}, async (core) => {
+    await plainWorld(core);
+    const ctx = createContext(core, 'j-director');
+    ctx.bus.on('greet' as never, (player: number) => ctx.toast(player, 'info', 'test.said', { n: 1 }));
+    ctx.events.on('player.connected', ({ player }) => {
+      // Something already on its way there, as during any tick.
+      for (const process of core.bus.peers) if (process !== core.config.id) ctx.bus.send({ process }, 'greet' as never, player as never);
+    });
+  });
+  for (const port of game.ports) {
+    const c = await open(TestClient.guest(port, border));
+    await c.until('greeted', () => said(c).length);
+  }
+});
+
+test('a player who leaves again as soon as he has arrived gets the effects of each sender in order, once', async () => {
+  const got = new Map<string, number[]>();
+  const senders: ((player: number, n: number) => void)[] = [];
+  game = await startGame('hopping', 3, {}, async (core) => {
+    await plainWorld(core);
+    const ctx = createContext(core, 'j-director');
+    ctx.onEffect('xp', (_target, { skill, amount }) => void (got.get(skill) ?? got.set(skill, []).get(skill)!).push(amount));
+    senders.push((player, n) => ctx.effect(player, 'xp', { skill: core.config.id, amount: n }));
+  });
+  const c = await open(TestClient.guest(game.ports[2]!, border));
+  await c.command('tp', border.x + 3, border.y, -1);
+  await c.until('there', () => host(c.id) === game!.cores[1]);
+  await pause(500);
+  let n = 0;
+  const talking = setInterval(() => {
+    for (const say of senders) say(c.id, n);
+    n++;
+  }, 25);
+  try {
+    for (let i = 0; i < 12; i++) {
+      const to = i % 2;
+      const at = { x: border.x + (to ? 3 : -2.5 * ZONE_TILES), y: border.y, level: -1 };
+      const from = host(c.id)!;
+      // No wait for him to settle: the next departure comes within the time his effects are put in order.
+      void from.players.teleport(from.world.players.get(c.id)!, at);
+      await c.until('over there', () => host(c.id) === game!.cores[to]);
+    }
+    const last = n;
+    await c.until('all applied', () => got.size === 3 && [...got.values()].every((list) => list.includes(last)));
+    for (const [sender, list] of got) expect(list.slice(0, last), sender).toEqual(Array.from({ length: last }, (_, i) => i));
+  } finally {
+    clearInterval(talking);
+  }
+});

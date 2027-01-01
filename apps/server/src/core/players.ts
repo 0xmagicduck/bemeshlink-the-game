@@ -41,7 +41,7 @@ export type Presence = { player: number; gateway?: string; host?: string };
 /** `missing`: process that was told first, and does not have him. */
 export type Unplaced = [player: number, name: keyof Effects, payload: unknown, hops: number, missing?: string];
 /** He may be gone again at each of them. */
-export const MAX_HOPS = 3;
+export const MAX_HOPS = 5;
 /** Longer than what was sent before one knew where he is takes to get here. */
 export const SETTLE_MS = 100;
 
@@ -93,7 +93,7 @@ export class Players {
       if (kind !== 'entity.effect') return;
       const [id, name, payload, hops] = data as [number, keyof Effects, unknown, number];
       const gateway = this.directory.get(id)?.gateway;
-      if (gateway) bus.send(gateway, 'gate.effect', [id, name, payload, hops, to] satisfies Unplaced);
+      if (gateway) bus.send(gateway, 'gate.effect', [id, name, payload, hops + 1, to] satisfies Unplaced);
     };
   }
 
@@ -187,7 +187,8 @@ export class Players {
     const done = Promise.all([held, new Promise((r) => setTimeout(r, SETTLE_MS))]).then(([list]) => {
       // He may have crossed twice since.
       if (this.#early.get(id)?.held === early) this.#early.delete(id);
-      for (const [name, payload] of [...first, ...list, ...early.take()]) this.effect(id, name, payload);
+      // If he has gone again: older than what others send straight to where he is now.
+      for (const [name, payload] of [...first, ...list, ...early.take()]) this.effect(id, name, payload, 1);
     });
     this.#early.set(id, { held: early, done });
   }
@@ -292,6 +293,8 @@ export class Players {
     const pos = { x: wrapX(to.x), y: clampY(to.y), level: to.level };
     const zone = zoneIdAt(pos.x, pos.y);
     riding.dismount(p);
+    // He had only just arrived: what is still being put in order here must not reach him after what comes next.
+    if (!world.zones.has(zone)) await this.#early.get(p.id)?.done;
     if (world.zones.has(zone)) await zones.level(zone, pos.level);
     if (p.frozen || world.players.get(p.id) !== p) return;
     if (world.zones.has(zone)) return this.#put([p], this.#freeSpot(pos));
@@ -363,9 +366,11 @@ export class Players {
       const waiting = group.map((m) => [m.id, this.#waiting.get(m.id) ?? []] as const);
       for (const m of group) this.#waiting.delete(m.id);
       this.sendBack(group.filter((m) => m instanceof PlayerEnt));
-      for (const [id, list] of waiting) for (const w of list) if (w.t === 'effect') this.effect(id, w.name, w.payload);
+      for (const [id, list] of waiting) for (const w of list) if (w.t === 'effect') this.effect(id, w.name, w.payload, 1);
       throw e;
     });
+    // He had only just arrived: what is still being put in order here joins `#waiting`, and goes with him.
+    await Promise.all(group.map((m) => this.#early.get(m.id)?.done));
     const gateways: [number, string][] = [];
     group.forEach((e, i) => {
       const state = states[i]!;
@@ -428,7 +433,7 @@ export class Players {
       Object.assign(e, { data: s.data, containers: s.containers, speeds: new Map(s.speeds), persistent: !s.player }, s.player);
       world.add(e);
       if (e instanceof PlayerEnt) {
-        this.#collect(e.id, e.gateway, s.waiting.flatMap((w) => (w.t === 'effect' ? [[w.name, w.payload]] : [])));
+        this.#collect(e.id, e.gateway, s.waiting.flatMap((w) => (w.t === 'effect' ? [[w.name, w.payload, 0]] : [])));
         this.#announce(e);
       }
       fresh.push(e);
@@ -478,7 +483,7 @@ export class Players {
     const e = world.entities.get(id);
     // Even if he has left since: what came first goes on first.
     const early = this.#early.get(id)?.held;
-    if (early) return void (early.add([name, payload], hops > 1) || this.#core.log('warn', 'effect dropped, too many wait', { name }));
+    if (early) return void (early.add([name, payload, hops]) || this.#core.log('warn', 'effect dropped, too many wait', { name }));
     if (e && !e.ghost) {
       if (e.frozen && this.#waiting.has(id)) return void this.#waiting.get(id)?.push({ t: 'effect', name, payload });
       for (const handler of hooks.effects.get(name) ?? []) this.#core.guarded(`effect ${name}`, () => handler(e, payload as never));
@@ -488,7 +493,7 @@ export class Players {
     const host = e ? e.home : at?.host;
     if (host && host !== config.id && hops < MAX_HOPS) bus.send(host, 'entity.effect', [id, name, payload, hops + 1]);
     // On his way: his gateway is the first to know where he arrives.
-    else if (at?.gateway) bus.send(at.gateway, 'gate.effect', [id, name, payload, hops, ...(at.host || hops ? [config.id] : [])] as Unplaced);
+    else if (at?.gateway) bus.send(at.gateway, 'gate.effect', [id, name, payload, hops + 1, ...(at.host || hops ? [config.id] : [])] as Unplaced);
   }
 
   // ---- Tick ------------------------------------------------------------------------------------------------------

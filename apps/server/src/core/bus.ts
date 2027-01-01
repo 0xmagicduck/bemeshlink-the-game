@@ -22,7 +22,8 @@ return redis.call('ZRANGE', KEYS[1], 0, -1)`;
 
 /**
  * Messages between processes over Valkey pub/sub: one channel per process, everything sent in the same turn of the
- * event loop (a tick, usually) leaves in one publication. Messages to oneself take the same path without the network.
+ * event loop (a tick, usually) leaves in one publication, or in several when a broadcast comes between direct messages: each
+ * process hears both in the order they were sent. Messages to oneself take the same path without the network.
  */
 export class Bus {
   readonly id: string;
@@ -32,7 +33,8 @@ export class Bus {
   #leaseMs: number;
   #log: Log;
   #handlers = new Map<string, Handler>();
-  #out = new Map<string, Packet[]>();
+  /** In the order of departure. A round holds either a broadcast or direct messages, never both. */
+  #out: Map<string, Packet[]>[] = [];
   #scheduled = false;
   #calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
   #nextCall = 1;
@@ -145,9 +147,11 @@ export class Bus {
   }
 
   #queue(to: string, packet: Packet): void {
-    const queue = this.#out.get(to);
+    let round = this.#out.at(-1);
+    if (!round || round.has('all') !== (to === 'all')) this.#out.push((round = new Map()));
+    const queue = round.get(to);
     if (queue) queue.push(packet);
-    else this.#out.set(to, [packet]);
+    else round.set(to, [packet]);
     if (this.#scheduled) return;
     this.#scheduled = true;
     setImmediate(() => this.#send());
@@ -155,8 +159,8 @@ export class Bus {
   #send(): void {
     this.#scheduled = false;
     const out = this.#out;
-    this.#out = new Map();
-    for (const [to, packets] of out) {
+    this.#out = [];
+    for (const [to, packets] of out.flatMap((round) => [...round])) {
       if (to !== this.id && !this.#stopped) {
         // Lost if Valkey is away: what matters goes through PostgreSQL.
         this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).then((listeners) => {

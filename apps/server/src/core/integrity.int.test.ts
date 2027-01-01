@@ -3,6 +3,7 @@ import { type Effects, type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneI
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import pg from 'pg';
 import { afterEach, expect, test } from 'vitest';
 import { TICK_MS } from './clock.ts';
 import { createContext } from './context.ts';
@@ -404,12 +405,31 @@ test('a process says with its exit code whether all was saved', async () => {
   }
 
   // Stopped as soon as it speaks, before it listens; then once it does.
-  const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0' };
+  const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0', BML_FLUSH_MS: '600000' };
   for (const word of ['migrations applied', 'listening']) {
     const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    const code = new Promise((done) => child.once('exit', done));
-    createInterface({ input: child.stdout }).on('line', (line) => line.includes(word) && child.kill('SIGTERM'));
-    expect(await code).toBe(0);
+    const code = new Promise((done) => child.once('exit', (exit, signal) => done(exit ?? signal)));
+    const line = await new Promise<string>((found) => createInterface({ input: child.stdout }).on('line', (l) => l.includes(word) && found(l)));
+    let c: TestClient | undefined;
+    if (word === 'listening') {
+      open.clients.push((c = await TestClient.guest((JSON.parse(line) as { port: number }).port, liege)));
+      const from = c.pos;
+      // Somewhere in a town: one side at least is free.
+      for (const [dx, dy] of [[127, 0], [0, 127], [-127, 0], [0, -127]] as const) for (let n = 0; n < 5 && c.pos.x === from.x && c.pos.y === from.y; n++) {
+        c.step(dx, dy);
+        await c.alive();
+      }
+      expect([c.pos.x, c.pos.y]).not.toEqual([from.x, from.y]);
+    }
+    // Twice the same: `node --watch` passes on the Ctrl+C that the terminal has already sent to everybody.
+    child.kill('SIGTERM');
+    await pause(3);
+    child.kill('SIGTERM');
+    expect(await code, word).toBe(0);
+    if (!c) continue;
+    const db = new pg.Pool({ connectionString: env.DATABASE_URL });
+    const { rows } = await db.query('SELECT x, y, owner FROM players WHERE id = $1', [c.id]).finally(() => db.end());
+    expect(rows).toEqual([{ x: c.pos.x, y: c.pos.y, owner: null }]);
   }
 });
 
