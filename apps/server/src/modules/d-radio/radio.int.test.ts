@@ -142,7 +142,10 @@ test('whoever arrives before the radio knows where to write to him still gets hi
   const { directory } = holder.players;
   const get = directory.get.bind(directory);
   const late = vi.spyOn(directory, 'get').mockImplementation((id) => ([ada!.id, bob!.id].includes(id) ? get(id) : undefined));
-  const carl = await person(at, 'mesh-companion');
+  const carl = await TestClient.guest(game.ports[1]!, at);
+  // Where he is: the command of the tests asks the directory that is late here.
+  const host = game.cores.find((core) => core !== holder)!;
+  host.inventory.api.give(host.world.players.get(carl.id)!, { item: item('mesh-companion'), qty: 1 });
   await wait(2500);
   late.mockRestore();
   await lora(carl);
