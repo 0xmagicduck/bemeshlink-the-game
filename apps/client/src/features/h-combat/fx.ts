@@ -17,7 +17,7 @@ const RULER_MS = 6000;
 type Mark = { view: Sprite; frames: string[]; at: Vec; /** Follows somebody */ on?: number; left: number; life: number; wait: number };
 type Shot = { view: Sprite; at: Pos; dir: number; left: number; speed: number; by: number | undefined };
 type Fire = { at: Vec; radius: number; left: number; views: Sprite[] };
-type Warning = { view: Container; steps: Graphics[]; at: Vec; age: number; life: number; /** Ends with it: a boar that is stopped no longer threatens */ by?: number };
+type Warning = { view: Container; /** The same lines over the night, thin: what is announced is announced in the dark too */ veil: Container; steps: Graphics[]; at: Vec; age: number; life: number; /** Ends with it: a boar that is stopped no longer threatens */ by?: number };
 type Strokes = { view: Graphics; on: number | undefined; at: Vec; left: number };
 
 export const mobOf = (e: ClientEntity | undefined) => (e?.kind === 'mob' ? (content.mobs.byId(e.def) ?? content.bosses.byId(e.def)) : undefined);
@@ -105,8 +105,10 @@ export function effects(ctx: ClientContext) {
       g.alpha = 0.45;
       view.addChild(g);
     }
+    const veil = new Container({ alpha: 0.35, children: steps.map((g) => new Graphics(g.context)) });
     floor.addChild(view);
-    warnings.push({ view, steps, at, age: 0, life, ...(by !== undefined && { by }) });
+    layer.addChild(veil);
+    warnings.push({ view, veil, steps, at, age: 0, life, ...(by !== undefined && { by }) });
   }
   const bodies = (): Body[] => [...state.entities.values()].filter((e) => ['player', 'mob', 'animal'].includes(e.kind)).map((e) => ({ id: e.id, at: e.shown, radius: radiusOf(e) }));
   const debris = (at: Vec, color: number, count: number, speed = 40): void => scene.burst({ x: at.x, y: at.y - 0.35 }, { color, count, speed, size: 2 });
@@ -310,10 +312,13 @@ export function effects(ctx: ClientContext) {
     warnings = warnings.filter((w) => {
       w.age += ms;
       const by = w.by === undefined ? undefined : state.entities.get(w.by);
-      if (w.age > w.life + 60 || (w.by !== undefined && (!by || (by.comps.flags ?? 0) & FLAG.stunned))) return w.view.destroy({ children: true }), false;
+      if (w.age > w.life + 60 || (w.by !== undefined && (!by || (by.comps.flags ?? 0) & FLAG.stunned))) return w.veil.destroy({ children: true }), w.view.destroy({ children: true }), false;
       w.steps.forEach((g, i) => (g.alpha = (w.age / w.life) * 8 >= i ? 1 : 0.45));
-      w.view.scale.set(view.scale);
-      place(w.view, w.at);
+      w.veil.children.forEach((g, i) => (g.alpha = w.steps[i]!.alpha));
+      for (const v of [w.view, w.veil]) {
+        v.scale.set(view.scale);
+        place(v, w.at);
+      }
       return true;
     });
     strokes = strokes.filter((s) => {

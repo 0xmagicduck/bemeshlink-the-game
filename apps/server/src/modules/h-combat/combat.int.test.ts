@@ -358,6 +358,28 @@ test('a deep cut bleeds until it is dressed', async () => {
   expect(all(c, 'combat.hit')).toEqual([]);
 });
 
+test('fire burns those who stand in it, as long as they do; the hand that threw it is full again', async () => {
+  const at = fresh();
+  const c = await join(at);
+  await wield(c, 'fire-bottle');
+  const [hotbar, bar] = [...c.containers].find(([, b]) => b.kind === 'hotbar')!;
+  const slot = await c.until('in the belt', () => bar.slots.findIndex((s) => s?.item === item('fire-bottle')) + 1) - 1;
+  await give(c, 'fire-bottle', 1);
+  const held = bar.slots[slot]!.qty;
+  c.send('inv.useAt', { container: hotbar, slot, x: Math.floor(at.x) + 1, y: Math.floor(at.y) });
+  await c.until('burns', () => all(c, 'combat.hit').filter((h) => h.target === c.id && h.kind === 'fire').length >= 2);
+  // The one of the bag went first.
+  expect(c.count(item('fire-bottle'))).toBe(1);
+  expect(bar.slots[slot]).toMatchObject({ item: item('fire-bottle'), qty: held === 2 ? 1 : held });
+  await c.walk({ x: at.x - 8, y: at.y });
+  // The burn itself goes on until it is tended.
+  createContext(core(), 'g-survival').effect(c.id, 'heal', { amount: 0, cures: ['burn'] });
+  await wait(300);
+  c.log.length = 0;
+  await wait(2500);
+  expect(all(c, 'combat.hit').filter((h) => h.kind === 'fire')).toEqual([]);
+});
+
 // ---- Creatures --------------------------------------------------------------------------------------------------------
 test('each creature has its manners: one runs, one waits, one circles, one charges', async () => {
   const c = await join(fresh());
@@ -394,6 +416,19 @@ test('each creature has its manners: one runs, one waits, one circles, one charg
   for (const w of wolves.slice(0, 2)) ctx.effect(w.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
   await c.until('the rest give up', () => wolves.slice(2).every((w) => w.comps.mood === 'fleeing'));
   await c.command('combat.test', 'clear');
+});
+
+test('a pack surrounds: nobody stands on anybody', async () => {
+  const c = await join(fresh());
+  const pack = await spawn(c, 'wolf', 4, 4);
+  const body = setInterval(() => void (real(c).comps.hp!.now = 100), 50);
+  // The gallery is five tiles high: room for one on each side.
+  await c.until('all round him', () => {
+    const on = pack.filter((w) => distance(w.pos, c.pos) < 2.2);
+    return on.length === 4 && pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
+  }).finally(() => clearInterval(body));
+  const sides = new Set(pack.map((w) => Math.floor(dirOf(c.pos, w.pos) / 64)));
+  expect(sides.size).toBeGreaterThan(1);
 });
 
 test('a boar that misses runs into the rock, and pays for it', async () => {
@@ -558,7 +593,7 @@ test('a merchant sells what he has at the price he shows, and no intent does bet
   await refused('error.tooFar', () => c.send('shop.buy', { npc, offer: 0, times: 1, revision: sheet.revision }));
 });
 
-test('fire burns those who stand in it, and the one who dies is told by what', async () => {
+test('the one who dies is told by what, and strikes no more', async () => {
   const c = await join(fresh());
   await c.command('combat.test', 'hp', 20);
   const [bear] = await spawn(c, 'brown-bear', 1, 1.5);
@@ -568,5 +603,6 @@ test('fire burns those who stand in it, and the one who dies is told by what', a
   c.log.length = 0;
   c.send('attack.melee', { dir: 0 });
   await wait(300);
-  expect(all(c, 'combat.hit')).toEqual([]);
+  // The blow that killed him may still be on its way.
+  expect(all(c, 'combat.hit').filter((h) => h.target !== c.id)).toEqual([]);
 });

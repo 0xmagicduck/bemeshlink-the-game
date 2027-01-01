@@ -693,9 +693,14 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     (DO[behavior as Behavior] ?? (attack ? DO.territorial : DO.flee))(b, seen, t);
     // Nobody stands on anybody.
     if (!b.strike && b.mode !== 'run' && (b.go || b.target !== undefined)) {
-      const crowd = ctx.entities.near(b.e.pos, 0.7, 'mob').find((o) => o.id !== b.e.id);
-      // Exactly on the same spot, each has his own side.
-      if (crowd) b.go = ahead(b.go ?? b.e.pos, distance(crowd.pos, b.e.pos) > 0.05 ? dirOf(crowd.pos, b.e.pos) : (b.e.id * 37) & 255, 1.2);
+      const crowd = ctx.entities.near(b.e.pos, 1.1, 'mob').find((o) => o.id < b.e.id);
+      const quarry = b.target === undefined ? undefined : ctx.entities.get(b.target);
+      // Around the same prey, each finds his own side of it. Exactly on the same spot too.
+      if (crowd && quarry) {
+        const mine = dirOf(quarry.pos, b.e.pos);
+        const turn = ((mine - dirOf(quarry.pos, crowd.pos) + 384) % 256) - 128;
+        b.go = ahead(quarry.pos, mine + (turn === 0 ? b.side : Math.sign(turn)) * 44, Math.max(reach(b, quarry) - 0.35, 0.9));
+      } else if (crowd) b.go = ahead(b.go ?? b.e.pos, distance(crowd.pos, b.e.pos) > 0.05 ? dirOf(crowd.pos, b.e.pos) : (b.e.id * 37) & 255, 1.2);
     }
   }
   /** Straight on, until something stops it. */
