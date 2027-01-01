@@ -52,6 +52,7 @@ for (const [name, options] of [
     const sheet = p.page.getByRole('application', { name: /^Carte du pays/ });
     const loaded = (): Promise<boolean> => sheet.locator('img').evaluateAll((all) => all.length > 0 && (all as HTMLImageElement[]).every((i) => i.complete && i.naturalWidth > 0));
     await expect.poll(loaded, { timeout: 30_000 }).toBe(true);
+    await expect(sheet.getByText('Bruxelles', { exact: true })).toBeVisible();
     await shot('atlas');
     const first = await sheet.locator('img').first().getAttribute('src');
     const before = await p.position();

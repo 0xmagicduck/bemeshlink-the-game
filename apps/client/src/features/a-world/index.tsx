@@ -45,15 +45,22 @@ export const feature: ClientFeature = {
       </a>
     );
 
-    /** Names of the tiles seen since the game was opened. */
+    // shortcut: names of every tile seen stay in memory, a few KB each; a limit when somebody reads the whole world.
     const names = signal<Readonly<Record<string, readonly PlaceName[]>>>({});
     const asked = new Set<string>();
     const learn = async (key: string, src: string): Promise<void> => {
       if (asked.has(key)) return;
       asked.add(key);
-      const answer = await fetch(src.replace('.png', '.json')).catch(() => undefined);
-      if (answer?.ok) names.value = { ...names.value, [key]: (await answer.json()) as PlaceName[] };
-      else setTimeout(() => asked.delete(key), AGAIN_MS);
+      try {
+        const answer = await fetch(src.replace('.png', '.json'));
+        if (!answer.ok) throw new Error(String(answer.status));
+        const found = (await answer.json()) as PlaceName[];
+        // After the last wait: others have arrived meanwhile.
+        names.value = { ...names.value, [key]: found };
+      } catch {
+        // Asked again when the sheet moves.
+        setTimeout(() => asked.delete(key), AGAIN_MS);
+      }
     };
 
     /** The reader finds his cell, not his tile: an atlas has no needle. */
