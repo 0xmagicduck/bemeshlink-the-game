@@ -26,7 +26,11 @@ export function yieldOf(table: string): Map<string, number> {
 const MOB_EVERY = 60;
 const LAIR_EVERY = 4000;
 const supplies: Supply[] = [
-  ...SOURCES.map((s): Supply => ({ ...s, kind: 'gather', gives: yieldOf(s.key) })),
+  // Once its lot has placed an object, the figures of the object count, not the ones wished for here.
+  ...SOURCES.map(({ tool, tier, ...s }): Supply => {
+    const g = content.objects.get(s.key)?.gather ?? { ...s, ...(tool && { tool, tier: tier! }) };
+    return { ...s, seconds: g.seconds, hits: g.hits, ...(g.tool && { tool: g.tool, tier: g.tier ?? 1 }), kind: 'gather', gives: yieldOf(s.key) };
+  }),
   ...content.mobs.list.flatMap((m): Supply[] => {
     const homes = BIOME_MOBS.flatMap(({ biome, day = {}, night = {} }) => {
       const share = (t: Record<string, number>): number => (t[m.key] ?? 0) / Object.values(t).reduce((a, b) => a + b, 1e-9);
@@ -56,6 +60,8 @@ export function reachable(biomes?: readonly BiomeKey[]): { items: Set<string>; r
   for (let before = -1; before !== size(); ) {
     before = size();
     for (const s of here) if (!s.tool || holds(s.tool, s.tier ?? 1)) for (const item of s.gives.keys()) items.add(item);
+    // Crates left in houses and caves are opened by hand.
+    if (!biomes) for (const t of content.loot.list) if (t.key.startsWith('crate-')) for (const item of yieldOf(t.key).keys()) items.add(item);
     for (const [empty, full] of Object.entries(FILLS)) if (items.has(empty)) items.add(full);
     for (const s of content.structures.list) {
       if (!owns(s.cost) || (s.workshop?.drawW && !suppliers.some((p) => structures.has(p.key)))) continue;
@@ -99,6 +105,11 @@ export function climb(start: BiomeKey): Step[] {
   // Nobody goes down into the dark alone for what the daylight also gives.
   const usable = (s: Supply): boolean => s.biomes.some((b) => (allowed ? allowed.includes(b) : b !== 'underground'));
   const perObject = (s: Supply): number => s.every / WALK_SPEED + s.hits * (gatherSeconds({ seconds: s.seconds, ...(s.tier && { tier: s.tier }) }, s.tool && ((tools.get(s.tool) ?? 1) >= s.tier! ? tools.get(s.tool) ?? s.tier : s.tier), 0) ?? s.seconds);
+  /** Tools and workshops being made: nothing that needs one of them can go into it. */
+  const busy = new Set<string>();
+  const ready = (kind: ToolKind | undefined, tier: Tier): boolean => !kind || (tools.get(kind) ?? 0) >= tier || ![...Array(tier).keys()].some((t) => busy.has(`${kind} ${t + 1}`));
+  /** The tool for it is owned, or can be made. */
+  const workable = (s: Supply): boolean => !s.tool || (tools.get(s.tool) ?? 0) >= s.tier! || (ready(s.tool, s.tier!) && content.items.list.some((i) => i.tool?.kind === s.tool && (i.tier ?? 1) >= s.tier! && unit.has(i.key)));
   /** Seconds for one of each item, everything already learned and built: only to choose the quickest way. */
   let unit = new Map<string, number>();
   const price = (): void => {
@@ -111,9 +122,9 @@ export function climb(start: BiomeKey): Step[] {
           changed = true;
         }
       };
-      for (const s of supplies) if (usable(s)) for (const [item, n] of s.gives) offer(item, perObject(s) / (n * s.hits));
+      for (const s of supplies) if (usable(s) && workable(s)) for (const [item, n] of s.gives) offer(item, perObject(s) / (n * s.hits));
       for (const [empty, full] of Object.entries(FILLS)) offer(full, (unit.get(empty) ?? Infinity) + 20);
-      for (const r of content.recipes.list) for (const o of r.output) offer(o.item, recipeCost(r) / o.qty);
+      for (const r of content.recipes.list) if (ready(r.tool, 1) && !busy.has(r.station ?? '')) for (const o of r.output) offer(o.item, recipeCost(r) / o.qty);
     }
   };
   const recipeCost = (r: RecipeDef): number => r.input.reduce((sum, c) => sum + (unit.get(c.item) ?? Infinity) * c.qty, r.seconds);
@@ -123,15 +134,14 @@ export function climb(start: BiomeKey): Step[] {
     all[tier - 1]! += amount;
     xp.set(skill, all);
   };
-  /** Tools and workshops being made: nothing that needs one of them can go into it. */
-  const busy = new Set<string>();
-  const ready = (kind: ToolKind | undefined, tier: Tier): boolean => !kind || (tools.get(kind) ?? 0) >= tier || ![...Array(tier).keys()].some((t) => busy.has(`${kind} ${t + 1}`));
   const needTool = (kind: ToolKind, tier: Tier): void => {
     if ((tools.get(kind) ?? 0) >= tier) return;
     busy.add(`${kind} ${tier}`);
+    price();
     const best = content.items.list.filter((i) => i.tool?.kind === kind && (i.tier ?? 1) >= tier).toSorted((a, b) => (a.tier ?? 1) - (b.tier ?? 1))[0]!;
     obtain(best.key, 1);
     busy.delete(`${kind} ${tier}`);
+    price();
     bag.set(best.key, bag.get(best.key)! - 1);
     tools.set(kind, best.tier ?? 1);
     wear.set(kind, 0);
@@ -148,10 +158,12 @@ export function climb(start: BiomeKey): Step[] {
   const build = (s: StructureDef): void => {
     if (built.has(s.key)) return;
     busy.add(s.key);
+    price();
     for (const c of s.cost) obtain(c.item, c.qty);
     for (const c of s.cost) bag.set(c.item, bag.get(c.item)! - c.qty);
     craft += 20;
     busy.delete(s.key);
+    price();
     built.add(s.key);
   };
   const work = (r: RecipeDef, times: number): void => {
@@ -207,7 +219,7 @@ export function climb(start: BiomeKey): Step[] {
         gather += 20 * missing;
         continue;
       }
-      const from = supplies.filter((s) => usable(s) && s.gives.has(item) && ready(s.tool, s.tier ?? 1)).map((s) => ({ s, cost: perObject(s) / (s.gives.get(item)! * s.hits) + fetch(s.tool, s.tier ?? 1) / missing })).toSorted((a, b) => a.cost - b.cost)[0];
+      const from = supplies.filter((s) => usable(s) && s.gives.has(item) && workable(s)).map((s) => ({ s, cost: perObject(s) / (s.gives.get(item)! * s.hits) + fetch(s.tool, s.tier ?? 1) / missing })).toSorted((a, b) => a.cost - b.cost)[0];
       const made = content.recipes.list.filter((r) => r.output.some((o) => o.item === item) && ready(r.tool, 1) && !busy.has(r.station ?? '')).map((r) => ({ r, out: r.output.find((o) => o.item === item)!.qty })).map((m) => ({ ...m, cost: recipeCost(m.r) / m.out + (fetch(m.r.tool, 1) + fit(m.r.station)) / missing })).filter((m) => Number.isFinite(m.cost)).toSorted((a, b) => a.cost - b.cost)[0];
       if (!from && !made) throw new Error(`no way to get ${item} while making ${[...busy].join(", ")}`);
       if (made && made.cost < (from?.cost ?? Infinity)) {
