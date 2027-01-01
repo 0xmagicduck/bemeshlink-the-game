@@ -133,7 +133,7 @@ export const en: Dictionary = {
   'chronicle.herds.1': 'The animals are back near {city}. Stags on the motorway slip road, at dawn.',
   'chronicle.herds.2': 'Near {city}, boars in the gardens. Good news, unless you are a cabbage.',
   'chronicle.herds.3': 'Roe deer seen again near {city}. Traffic lights no longer scare them.',
-  'chronicle.event.solar-storm.1': 'The sky took on colours last night. The radios took on nothing at all.',
+  'chronicle.event.solar-storm.1': 'The sun has gone up a tone. The radios hear nothing at all.',
   'chronicle.event.solar-storm.2': 'Great solar storm. Everyone is outside looking up. Nobody is answering.',
   'chronicle.event.solar-storm.3': 'The sun is shouting louder than we can. Save your batteries for tomorrow.',
   'chronicle.event.blackout.1': 'The Veil is over {city}. Lamps lit at noon, and the panels asleep.',
