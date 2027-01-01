@@ -306,7 +306,8 @@ function registerCore(core: Core): void {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {
-        const host = session.player !== undefined && hostOf(core, session.player);
+        // The socket knows before the directory does: a test may hold the news back.
+        const host = session.player !== undefined && ((session as { host?: string }).host ?? hostOf(core, session.player));
         if (!host) throw new Error('no player');
         await bus.call(host, 'test.player', [session.player, name, args]);
       },
