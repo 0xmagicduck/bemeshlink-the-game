@@ -78,6 +78,7 @@ Say what happens, in the player's terms: "Émettre", "Miner", "Il manque un cris
 9. **Teach by need.** No tutorial text before the player has the problem it solves. One sentence, then the action.
 10. **Trade is earned like communication.** Money is an object, the charged cell: energy is the wealth of this world. No global auction house: stalls stand somewhere, offers travel by radio, goods travel by road. A good trader knows the relays and the roads.
 11. **No dark patterns.** No real money, no artificial waiting, no streak, no fear of missing out.
+12. **A quest is heard, found or asked, never marked.** The story of [STORY.md](STORY.md) advances with the network players build, for everybody at once. The notebook keeps what the character heard; finding the place is the game.
 
 ## Quality gate
 
