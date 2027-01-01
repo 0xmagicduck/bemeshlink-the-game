@@ -158,7 +158,7 @@ export class ClientWorld {
   /** The quickest snapshots give the time of the server: one that was held up on the way does not move anybody late. */
   #follow(began: number): void {
     const before = this.#began;
-    if (before !== undefined && Math.abs(began - before) < LATE_MS) this.#began = Math.min(began, before + 2);
+    if (before !== undefined && Math.abs(began - before) < LATE_MS) this.#began = Math.min(began, before + 0.5);
     else {
       this.#began = began;
       for (const e of this.entities.values()) for (const sample of e.trail) sample.at += (before ?? began) - began;

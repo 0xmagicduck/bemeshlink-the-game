@@ -36,15 +36,11 @@ button, input, select { font: inherit; color: inherit; }
 #world, #world canvas { position: fixed; inset: 0; display: block; touch-action: none; }
 
 .btn { min-height: 2.75rem; padding: 0.5rem 1rem; border: 0; border-radius: 2px; background: var(--raise); cursor: pointer; font-weight: 700; }
-.btn:hover { background: #27676c; }
 .btn:disabled { background: var(--ink); color: var(--muted); cursor: default; }
 .btn-primary { background: var(--lamp); color: var(--lamp-ink); box-shadow: inset 0 -3px var(--lamp-edge); }
-.btn-primary:hover { background: #f8c67a; }
 .btn:active { translate: 0 1px; }
-.btn-danger, .btn-danger:hover { background: var(--ink); color: var(--hurt); box-shadow: inset 0 -2px var(--hurt); }
-.btn-danger:hover { background: var(--deep); }
-.btn-quiet, .btn-quiet:hover { background: none; font-weight: 400; }
-.btn-quiet:hover { text-decoration: underline; }
+.btn-danger { background: var(--ink); color: var(--hurt); box-shadow: inset 0 -2px var(--hurt); }
+.btn-quiet { background: none; font-weight: 400; }
 .btn-icon { padding: 0.5rem; min-width: 2.75rem; display: grid; place-items: center; }
 .field > label { display: grid; gap: 0.25rem; }
 .field > label > span { color: var(--muted); font-size: 0.8125rem; }
@@ -76,7 +72,7 @@ input, select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-
 .bar-button, .main-action { border: 0; border-radius: 3px; cursor: pointer; }
 .bar-button { position: relative; width: 3.5rem; height: 3.5rem; padding: 0; background: color-mix(in srgb, var(--ink) 92%, transparent); box-shadow: inset 0 -2px var(--contour); display: grid; place-content: center; justify-items: center; }
 .bar-button span { font-size: 0.8125rem; line-height: 1.1; }
-.bar-button:hover, .bar-button[aria-expanded='true'] { background: var(--raise); }
+.bar-button[aria-expanded='true'] { background: var(--raise); }
 .badge { position: absolute; top: -0.375rem; right: -0.375rem; min-width: 1.25rem; padding: 0 0.25rem; border-radius: 2px; background: var(--radio); color: #fff; font-size: 0.8125rem; line-height: 1.25rem; text-align: center; }
 .main-action { position: relative; min-width: 4.75rem; max-width: 9rem; min-height: 4.75rem; padding: 0.5rem 0.75rem; touch-action: manipulation; background: var(--lamp); color: var(--lamp-ink); box-shadow: inset 0 -3px var(--lamp-edge); font-weight: 700; line-height: 1.2; }
 .main-action > * { display: block; }
@@ -106,11 +102,10 @@ input, select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-
 .modal-choice { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
 .modal-choice > * { flex: 1 1 9rem; }
 /* Full colour only where it is done. */
-.modal .btn-danger, .modal .btn-danger:hover { background: var(--hurt); color: var(--lamp-ink); box-shadow: inset 0 -3px #a04a2c; }
+.modal .btn-danger { background: var(--hurt); color: var(--lamp-ink); box-shadow: inset 0 -3px #a04a2c; }
 
 .tabs { display: flex; gap: 0.25rem; overflow-x: auto; margin: 0 -1rem; padding: 0 1rem; scrollbar-width: none; background: linear-gradient(transparent calc(100% - 2px), var(--raise) 0); }
 .tabs > button { flex: none; min-height: 2.75rem; padding: 0 0.75rem; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.tabs > button:hover { color: var(--text); }
 .tabs > button[aria-selected='true'] { color: var(--text); font-weight: 700; box-shadow: inset 0 -3px var(--lamp); }
 .tabs > button:focus-visible { outline-offset: -2px; }
 .tab-content { display: flex; flex-direction: column; gap: 1rem; }
@@ -118,7 +113,6 @@ input, select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-
 .list { list-style: none; margin: 0 -1rem; padding: 0; }
 .list-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; border: 0; background: none; text-align: start; }
 button.list-row { cursor: pointer; }
-button.list-row:hover { background: color-mix(in srgb, var(--raise) 45%, transparent); }
 button.list-row[aria-pressed='true'] { background: var(--raise); box-shadow: inset 3px 0 var(--lamp); }
 button.list-row:focus-visible { outline-offset: -2px; }
 .list-picture { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; }
@@ -145,7 +139,6 @@ button.list-row[aria-pressed='true'] small { color: var(--text); }
 
 .slots-grid { display: grid; grid-template-columns: repeat(var(--columns), minmax(2.75rem, 1fr)); gap: 0.25rem; }
 .slot-cell { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 2px; background: var(--ink); cursor: pointer; display: grid; place-items: center; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; }
-.slot-cell:hover { background: #10343c; }
 .slot-cell canvas { width: 75%; image-rendering: pixelated; pointer-events: none; }
 .slot-cell b { position: absolute; right: 0.25rem; bottom: 0.125rem; font-weight: 400; font-size: 0.8125rem; text-shadow: var(--relief); }
 .slot-cell[aria-pressed='true'] { background: var(--raise); box-shadow: inset 0 -3px var(--lamp); }
@@ -193,4 +186,16 @@ button.list-row[aria-pressed='true'] small { color: var(--text); }
   .away-dial > i { animation: tune 9s ease-in-out infinite alternate; }
   @keyframes tune { from { left: 12%; } to { left: 88%; } }
   @keyframes unfold { from { opacity: 0; transform: translateY(0.75rem); } }
+}
+/* A finger leaves no hover behind it. */
+@media (hover: hover) {
+  .btn:hover { background: #27676c; }
+  .btn-primary:hover { background: #f8c67a; }
+  .btn-danger:hover { background: var(--deep); }
+  .btn-quiet:hover { background: none; text-decoration: underline; }
+  .bar-button:hover { background: var(--raise); }
+  .modal .btn-danger:hover { background: #f09a7c; }
+  .tabs > button:hover { color: var(--text); }
+  button.list-row:hover { background: color-mix(in srgb, var(--raise) 45%, transparent); }
+  .slot-cell:hover { background: #10343c; }
 }

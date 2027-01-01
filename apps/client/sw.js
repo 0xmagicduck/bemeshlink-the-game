@@ -9,6 +9,8 @@ const VERSION = '__VERSION__';
 const FILES = /** @type {string[]} */ (['__FILES__']);
 const SHELL = '/index.html';
 const SLOW_MS = 4000;
+/** A server may say `Vary: Origin`, and a module asks with an origin: it is the same file. */
+const find = (request) => caches.match(request, { ignoreVary: true });
 
 addEventListener('install', (event) => {
   event.waitUntil(
@@ -31,7 +33,7 @@ addEventListener('activate', (event) => {
 
 /** The network first; the copy if it fails, or takes too long. */
 async function fresh(request, copy) {
-  const kept = caches.match(copy);
+  const kept = find(copy);
   const network = fetch(request);
   // A server that is down answers 502 through its proxy: the copy is better.
   const good = network.then((answer) => (answer.status < 500 ? answer : Promise.reject(new Error(String(answer.status)))));
@@ -49,6 +51,6 @@ addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== location.origin || url.pathname === '/ws' || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') return event.respondWith(fresh(request, SHELL));
   // Their name is their content: the copy is always right.
-  if (url.pathname.startsWith('/assets/')) return event.respondWith(caches.match(request).then((kept) => kept ?? fetch(request)));
+  if (url.pathname.startsWith('/assets/')) return event.respondWith(find(request).then((kept) => kept ?? fetch(request)));
   event.respondWith(fresh(request, request));
 });
