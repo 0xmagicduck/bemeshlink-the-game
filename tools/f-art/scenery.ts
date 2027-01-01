@@ -43,13 +43,14 @@ const snow = (g: Pic): void => {
 /** Leaves or not, a tree keeps its trunk and its boughs. Its foot is in the middle of the frame, 3 over the bottom. */
 type Tree = { w: number; h: number; trunk: readonly Point[]; boughs: readonly (readonly [x0: number, y0: number, x1: number, y1: number, w: number])[]; crowns: readonly (readonly [cx: number, cy: number, rx: number, ry: number])[] };
 const grow = ({ w, h, trunk, boughs, crowns }: Tree, bark: [Ramp, number], leaves: [Ramp, number] | undefined, seed: number): Piece =>
-  piece(w, h, (g) => {
+  // Room for the outline of the leaves on both sides.
+  piece(w + 8, h, (whole) => void whole.at(4, 0, 0, 1, (g) => {
     const roll = dice(seed);
     g.p(trunk, ...bark);
     for (const [x0, y0, x1, y1, w] of boughs) g.l(x0, y0, x1, y1, w, ...bark, w * 0.6);
     // The bark of a birch, before its leaves.
-    if (bark[0] === 'bone') for (let y = h - 7; y > 12; y -= 5) for (let x = 1; x < w; x++) if (g.get(x, y) && !g.get(x - 1, y)) g.f(x + roll(2), y, 2, 1, 'coal', 2);
-    if (leaves) return crowns.forEach(([cx, cy, rx, ry], i) => crown(g, cx, cy, rx, ry, leaves[0], seed + i, leaves[1]));
+    if (bark[0] === 'bone') for (let y = h - 7; y > 12; y -= 5) for (let x = 1; x < w; x++) if (whole.get(x + 4, y) && !whole.get(x + 3, y)) g.f(x + roll(2), y, 2, 1, 'coal', 2);
+    if (leaves) return void crowns.forEach(([cx, cy, rx, ry], i) => crown(g, cx, cy, rx, ry, leaves[0], seed + i, leaves[1]));
     for (const [cx, cy, rx, ry] of crowns) {
       for (const deg of [-176, -132, -88, -46, -4]) {
         const a = ((deg + roll(16) - 8) * Math.PI) / 180;
@@ -59,7 +60,7 @@ const grow = ({ w, h, trunk, boughs, crowns }: Tree, bark: [Ramp, number], leave
       }
     }
     snow(g);
-  }, [w / 2 + 2, h - 3.5, w * 0.34, 3.8]);
+  }), [w / 2 + 6, h - 3.5, w * 0.34, 3.8]);
 /** Wide with its fork in view; tall and narrow; leaning, with a hole in its leaves. */
 const OAKS: readonly Tree[] = [
   { w: 56, h: 54, trunk: [[25, 35], [31, 35], [32, 45], [37, 51], [19, 51], [24, 45]], boughs: [[27, 38, 14, 22, 4], [29, 38, 42, 21, 4], [28, 36, 28, 14, 3]], crowns: [[14, 22, 12.5, 10], [42, 21, 12, 10.5], [28, 13, 16, 11.5]] },
@@ -74,17 +75,17 @@ const BIRCHES: readonly Tree[] = [
   { w: 38, h: 52, trunk: [[16, 49], [21, 49], [25, 26], [21, 26]], boughs: [[22, 30, 25, 12, 2.4], [20, 34, 10, 26, 2]], crowns: [[10, 25, 7, 6], [25, 16, 11.5, 12]] },
 ];
 const birch = (season: Season, seed: number, n: number): Piece => grow(BIRCHES[n]!, ['bone', 4], season === 'winter' ? undefined : season === 'autumn' ? [n === 1 ? 'straw' : 'lamp', 1] : ['leaf', season === 'spring' ? 2 : 1], seed);
-/** Top, half width and height of each tier, from the lowest. The third has lost one. */
+/** Top, half width and height of each tier, from the lowest. The third is an old Scots pine: a bare trunk, and what the wind left at the top. */
 const PINES: readonly { h: number; tiers: readonly (readonly [top: number, half: number, deep: number])[] }[] = [
   { h: 62, tiers: [[34, 15, 20], [24, 13, 17], [14, 10.5, 15], [5, 7.5, 13]] },
   { h: 72, tiers: [[46, 14.5, 18], [37, 13, 16], [27, 11, 16], [17, 8.5, 15], [6, 6, 14]] },
-  { h: 54, tiers: [[31, 14, 15], [11, 9.5, 12], [3, 6.5, 11]] },
+  { h: 54, tiers: [[18, 12, 9], [10, 13.5, 11], [3, 9, 10]] },
 ];
 const pine = (season: Season, seed: number, n: number): Piece => {
   const { h, tiers } = PINES[n]!;
   return piece(36, h, (g) => {
     g.b(16, tiers.at(-1)![0] + 4, 5, h - 7 - tiers.at(-1)![0], 'wood', 2);
-    if (n === 2) g.l(18, 29, 26, 24, 1.6, 'wood', 3, 1).l(18, 27, 11, 24, 1.6, 'wood', 3, 1);
+    if (n === 2) g.p([[15, 50], [16, 26], [20, 26], [22, 50]], 'rust', 2).p([[15, 50], [16, 26], [17.6, 26], [17.4, 50]], 'rust', 3, 0).l(18, 38, 26, 33, 1.8, 'wood', 3, 1).l(17, 34, 10, 31, 1.6, 'wood', 3, 1);
     const roll = dice(seed);
     for (const [top, half, deep] of tiers) {
       g.over((g) => {
@@ -126,19 +127,21 @@ const willow = (season: Season): Piece =>
     }
   }, [27, 50, 17, 4]);
 const hazel = (season: Season): Piece =>
-  piece(38, 40, (g) => {
+  piece(44, 40, (whole) => void whole.at(3, 0, 0, 1, (g) => {
     for (const [x, y] of [[9, 8], [15, 4], [22, 5], [29, 10]] as const) g.l(19, 37, x, y, 2, 'wood', 3, 1);
-    if (season === 'winter') return g.d('straw', 4, [9, 11], [9, 12], [15, 8], [15, 9], [22, 9], [22, 10], [29, 13]), snow(g);
+    if (season === 'winter') return void (g.d('straw', 4, [9, 11], [9, 12], [15, 8], [15, 9], [22, 9], [22, 10], [29, 13]), snow(g));
     crown(g, 19, 18, 15.5, 14, season === 'autumn' ? 'lamp' : 'leaf', 9, season === 'autumn' ? 0 : 1);
     if (season !== 'spring') for (const [x, y] of [[11, 16], [18, 11], [26, 18], [16, 23], [23, 25]] as const) g.e(x, y, 2.2, 2.2, 'wood', 3, 5);
-  });
+  }));
 const APPLE: Tree = { w: 46, h: 50, trunk: [[21, 30], [26, 30], [27, 42], [31, 47], [17, 47], [20, 42]], boughs: [[23, 34, 12, 22, 3], [24, 34, 35, 21, 3], [23, 31, 24, 13, 2.4]], crowns: [[13, 22, 10.5, 9], [34, 21, 10.5, 9.5], [23, 13, 12, 10]] };
 const appleTree = (season: Season): Piece => {
   const tree = grow(APPLE, ['wood', 3], season === 'winter' ? undefined : [season === 'autumn' ? 'straw' : 'leaf', season === 'spring' ? 1 : 0], 12);
   return { ...tree, paint: (g) => {
     tree.paint(g);
-    if (season === 'spring') for (const [x, y] of [[8, 18], [15, 9], [22, 13], [30, 8], [37, 18], [13, 26], [26, 21], [34, 26], [20, 19]] as const) g.e(x, y, 2, 1.8, 'bone', 4, 5).d('flesh', 4, [x - 0.5, y - 0.5]);
-    else if (season !== 'winter') for (const [x, y] of [[9, 21], [17, 11], [27, 14], [37, 22], [15, 27], [30, 25], [22, 19]] as const) g.e(x, y, 2.4, 2.4, season === 'summer' ? 'leaf' : 'rust', 3, 5);
+    g.at(4, 0, 0, 1, (g) => {
+      if (season === 'spring') for (const [x, y] of [[8, 18], [15, 9], [22, 13], [30, 8], [37, 18], [13, 26], [26, 21], [34, 26], [20, 19]] as const) g.e(x, y, 2, 1.8, 'bone', 4, 5).d('flesh', 4, [x - 0.5, y - 0.5]);
+      else if (season !== 'winter') for (const [x, y] of [[9, 21], [17, 11], [27, 14], [37, 22], [15, 27], [30, 25], [22, 19]] as const) g.e(x, y, 2.4, 2.4, season === 'summer' ? 'leaf' : 'rust', 3, 5);
+    });
   } };
 };
 const grass = (g: Pic, ramp: Ramp, list: readonly (readonly [x: number, h: number, lean: number])[], foot: number, tone = 3): void => list.forEach(([x, h, lean], i) => void g.p([[x - 1.2, foot], [x + 1.2, foot], [x + lean * 0.5 + 0.6, foot - h * 0.6], [x + lean, foot - h]], ramp, tone + (i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : -1), 0));
@@ -383,7 +386,8 @@ const FX: Scenery = {
   'roof-edge': tile((g) => void g.f(0, 0, 1, 32, 'stone', 0).f(1, 0, 2, 32, 'stone', 4).f(3, 0, 1, 32, 'stone', 1)),
   // No line around a smoke: it has no edge.
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`smoke.${i}`, { ...piece(18, 18, (g) => void g.e(9, 10.5, 3.6 + i, 3 + i, 'stone', 3, 4).e(7.4 - i * 0.3, 8.6, 2.6 + i * 0.7, 2.2 + i * 0.7, 'stone', 4, 5).e(12 + i * 0.3, 8.8, 1.8 + i * 0.5, 1.6 + i * 0.5, 'stone', 4, 5), false), soft: true }])),
-  ...Object.fromEntries([0, 1, 2].map((i) => [`spark.${i}`, piece(12, 12, (g) => void (i < 2 ? g.d('lamp', 5, [6, 6]).l(6, 6 - 4 + i, 6, 10 - i, 1, 'lamp', 4).l(2 + i, 6, 10 - i, 6, 1, 'lamp', 4) : g.d('lamp', 3, [4, 4], [8, 7], [6, 9])), false)])),
+  // Embers that rise and go out.
+  ...Object.fromEntries([0, 1, 2].map((i) => [`spark.${i}`, piece(8, 12, (g) => void g.f(4 - (i % 2), 8 - i * 3, i ? 1 : 2, 2, 'lamp', 5 - i).f(2 + i, 9 - i * 2, 1, 1, 'lamp', 4 - i), false)])),
   ...Object.fromEntries([0, 1, 2].map((i) => [`splash.${i}`, piece(14, 8, (g) => void g.o(7, 5, 2 + i * 2, 1 + i * 0.8, 1, 'woad', 5 - i), false)])),
   // Near ones, and those that fall farther away.
   rain: piece(6, 14, (g) => void g.l(5, 0, 1, 13, 1, 'woad', 5), false), 'rain~1': piece(4, 8, (g) => void g.l(3, 0, 1, 7, 1, 'woad', 4), false),

@@ -215,10 +215,8 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
       show(smoke, get(`fx.smoke.${Math.min(Math.floor(t * 4), 3)}`));
       smoke.position.set(Math.round(body.x + vent.x + t * 5), Math.round(body.y - vent.up - t * 22));
       smoke.alpha = t < 0.75 ? 0.8 : 0.45;
-      // The mouth of a chimney spits none.
-      if (OPEN.has(def.key) && Math.random() < ms / 700) scene.burst({ x: e.shown.x + (body.x + vent.x + Math.random() * 14 - 7) / ART, y: e.shown.y + (body.y - vent.up - Math.random() * 12) / ART }, { color: 0xf2b65c, ms: 360, look: 'fx.spark' });
+      // Only an open fire.
+      if (def.key === 'campfire' && Math.random() < ms / 700) scene.burst({ x: e.shown.x + (body.x + vent.x + Math.random() * 14 - 7) / ART, y: e.shown.y + (body.y - vent.up - Math.random() * 12) / ART }, { color: 0xf2b65c, ms: 360, look: 'fx.spark' });
     },
   }, ready);
 }
-/** Fires one sees. */
-const OPEN = new Set(['campfire', 'forge']);

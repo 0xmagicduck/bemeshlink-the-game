@@ -181,3 +181,9 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Aucune option d'apparence ne dit qui l'on est** : deux carrures, et tout va avec tout.
 - **Ce qui n'a pas de dessin se voit** : une tuile violette à point d'interrogation dans le jeu, et un test qui nomme la clé.
 - **Le labour va d'ouest en est** et s'arrête avant le bord du champ : des sillons dans les deux sens montraient la grille.
+- **Les sols changent de couleur avec la saison** dans le client seulement : givre en hiver, paille et feuilles en automne. Entre les tropiques, toujours l'été. Routes, eau et sable ne changent pas.
+- **Une fumée part de la bouche de la cheminée dessinée** (`vent`, à côté du dessin), et non d'une table à part qui se trompait dès qu'on redessinait un four ou qu'on le tournait.
+- **Une porte qui n'est pas en façade montre un auvent sur le toit** : vue d'en haut, elle serait sinon cachée par le toit.
+- **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
+- **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
+- **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.

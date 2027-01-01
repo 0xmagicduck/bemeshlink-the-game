@@ -33,5 +33,13 @@ test('the atlas is loaded once, the bag shows it, and a neighbour sees the look 
   const look = { body: 1, skin: 4, hair: 3, hairTint: 5, top: 5, bottom: LOOKS.bottom.length - 1 };
   await a.send('look.set', { look });
   await expect.poll(() => b.page.evaluate((i) => bml.world.entities.get(i)?.comps.look, id)).toEqual(look);
+
+  // The same with the screen: a choice, and the other one sees it.
+  await a.page.keyboard.press('KeyP');
+  const panel = a.page.getByRole('dialog', { name: 'Allure' });
+  await expect(panel.getByRole('button', { name: 'Chignon' })).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('button', { name: 'Tresse' }).click();
+  await expect(panel.getByRole('button', { name: 'Tresse' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => b.page.evaluate((i) => bml.world.entities.get(i)?.comps.look, id)).toEqual({ ...look, hair: LOOKS.hair.findIndex((h) => h.key === 'braid') });
   await Promise.all(contexts.map((c) => c.close()));
 });
