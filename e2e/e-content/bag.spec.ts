@@ -26,10 +26,13 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['comput
         const def = content.items.need(key);
         const slot = page.getByRole('button', { name: `${def.name[lang]}, 1`, exact: true });
         await slot.click();
-        await expect(page.getByText(def.desc![lang])).toBeVisible();
+        // On a phone the line is under the slots: one has to scroll to it.
+        const line = page.getByText(def.desc![lang]);
+        await line.scrollIntoViewIfNeeded();
+        await expect(line).toBeInViewport();
         if (key === 'crystal-receiver' || key === ITEMS.at(-1)) await page.screenshot({ path: info.outputPath(`${name}-${lang}-${key}.png`) });
-        await slot.click();
         // Tapping the same slot lets go of it.
+        await slot.click();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     }

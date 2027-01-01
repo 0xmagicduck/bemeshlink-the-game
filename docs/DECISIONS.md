@@ -85,3 +85,25 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **L'histoire est commune à tous et avance avec le réseau** (lot O, `docs/STORY.md`) : relier des villes ouvre les chapitres. Les quêtes viennent d'une voix, d'un lieu ou d'une personne, sans marqueur ni quête quotidienne.
 - **Ordre de la phase 3, mis à jour** : G, H, I, J, puis N, L et O, puis K.
 - **Logo** : deux sommets en courbes de niveau, reliés par une liaison radio, forment un B (`docs/BRAND.md`). L'icône d'origine `assets/icon.svg` est conservée, mais le jeu utilise `assets/brand/`.
+
+## Contenu et équilibrage
+Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fonctions pures qui s'en servent ; `node tools/e-content/simulate.ts` donne les durées. On importe ces règles depuis `@bml/content/e-content/balance`, pour n'avoir qu'un endroit.
+
+- **Cinq paliers, chacun une demi-fois plus fort que le précédent** en dégâts et en vitesse d'outil : l'écart se sent, mais un débutant armé reste utile dans un groupe.
+- **Le temps de récolte est écrit pour l'outil minimal.** Un niveau de compétence enlève 2 % ; les vingt niveaux valent à peu près un palier, jamais plus : l'outil compte davantage que l'ancienneté.
+- **Une dizaine de travaux ouvre le palier suivant**, dans la même compétence. La recette apparaît avec le niveau ; seules celles qui changent le rapport aux autres (répéteur, salle, ondes courtes, brouilleur) demandent un cahier trouvé, acheté ou transmis.
+- **Une vie dure** : la faim vide la jauge en huit heures réelles au repos, la soif en cinq, la fatigue en sept. Travailler coûte la moitié de plus, courir le double. Le froid creuse la faim et la chaleur la soif, pour que les vêtements valent de la nourriture.
+- **Entre 3 et 34 °C ressentis, personne ne meurt du climat**, et la zone confortable va de 8 à 29 °C. Une tenue d'hiver complète vaut 30 °C : elle ouvre la neige, elle est une faute en été. Une chaleur négative rafraîchit.
+- **Les résistances s'additionnent et s'arrêtent à 75 %**, pièces, modules et bonus compris. Aucune tenue ne protège de tout : la tôle attire le courant, le grand froid ralentit.
+- **Une réparation coûte 40 % des matériaux perdus**, arrondis vers le haut : réparer vaut mieux que refaire, sans être gratuit.
+- **La valeur d'un objet se calcule** : les matières qu'il contient, fois une part de travail bornée à 1,8. Un marchand paie au plus la moitié de la valeur et vend au moins un quart au-dessus. Comme 1,8 × 0,5 < 1,25, acheter, fabriquer et revendre perd toujours, quel que soit le nombre d'étapes. Démonter ne rend jamais plus de matière qu'il n'en est entré : un test le vérifie pour chaque recette.
+- **Un marchand ne prend pas au détail ce qui vaut moins d'une pile** : le bois et la pierre ne fabriquent pas de monnaie.
+- **Le premier récepteur se fait partout en moins d'une heure** (13 à 40 minutes de jeu sans détour dans la simulation), avec ce qui borde les routes : poteau tombé, épave, branches. Sans galène à proximité, une lame bleuie et une mine de crayon la remplacent, comme dans les vrais postes de fortune.
+- **Ensuite, aucun paysage ne suffit** : le quartz est dans les hauteurs, la neige ou le désert, les cartes mortes en ville, la fibre de verre près de la mer ou des éoliennes, l'aluminium sous les lignes. Il faut marcher, ou échanger. Un test interdit à tout paysage seul de donner la parole.
+- **Durées pour une personne seule, qui sait déjà tout et ne se trompe pas** : portatif 4 h, compagnon 7 h, répéteur 10 h, salle 13 h, ondes courtes 18 h. C'est un plancher, pas une moyenne ; l'essentiel est du trajet, donc ce qu'un groupe partage. À affiner avec les vraies parties.
+- **Un atelier à moteur demande du courant** ; seul, on tourne la manivelle. C'est la première raison d'avoir des panneaux.
+- **Les figures radio sont réelles** : VHF de 144 à 146 MHz, LoRa de 869,4 à 869,65 MHz avec 27 dBm et 10 % du temps au plus, pertes de câble par bande. Le poste à galène ne consomme rien, puisque l'onde le fait marcher. Un brouilleur ne respecte aucune limite : on le trouve d'autant mieux.
+- **Antennes, câbles, filtres et modules d'armure ont leurs chiffres dans des tables par clé** (`RADIO_PARTS`, `MODULE_EFFECTS`), car `ItemDef` n'a pas de champ pour eux.
+- **Chaque boss demande autre chose que de frapper fort** : placer un obstacle, compter des rangs, émettre à tour de rôle, quitter l'acier, abattre la meute d'abord.
+- **Les objets à récolter sont proposés avec leurs chiffres** (`SOURCES`) : clé, paysages, outil, durée, distance entre deux. Le lot qui les pose reprend la clé ; le butin est déjà écrit.
+- **Prises laissées aux autres lots** : des étiquettes (`ore`, `ingot`, `fodder`, `seed`, `salvage`, `food`, `repair`), les paliers, et `charged-cell`, seul objet que rien ne produit ici. Les minerais profonds du lot P donneront les mêmes lingots que la récupération.
