@@ -144,5 +144,6 @@ export const MATERIAL_ALTS: AltRow[] = [
   [10, 'bark-tanning', 'Tanner à l’écorce', 'Tan with bark', 1, { leather: 1 }, { in: { 'raw-hide': 1, 'willow-bark': 2 }, s: 60, at: 'tanning-rack', skill: 'crafting' }],
   [11, 'straighten-nails', 'Redresser des clous', 'Straighten nails', 1, { nails: 2 }, { in: { 'scrap-iron': 1 }, s: 15, tool: 'hammer', skill: 'crafting' }],
   [13, 'pyrite-detector', 'Détecteur à pyrite', 'Pyrite detector', 1, { 'crystal-detector': 1 }, { in: { pyrite: 2, 'copper-wire': 1, 'scrap-iron': 1 }, s: 18, skill: 'electronics' }],
+  [14, 'wooden-coil', 'Bobine sur bois', 'Coil wound on wood', 1, { 'tuning-coil': 1 }, { in: { 'copper-wire': 3, stick: 1 }, s: 35, skill: 'electronics' }],
   [12, 'split-planks', 'Fendre des planches', 'Split planks', 1, { plank: 1 }, { in: { wood: 1 }, s: 10, skill: 'woodcutting' }],
 ];

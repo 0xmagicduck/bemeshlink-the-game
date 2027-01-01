@@ -5,7 +5,7 @@ import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, hash, zoneOrigi
 /** Tiles seen on both sides of the way: with `every`, the distance walked between two, it gives how many a chunk holds. */
 const VIEW = 24;
 /** One tile out of so many along the walls of a house holds a piece of furniture. */
-const FURNISHED = 12;
+const FURNISHED = 30;
 
 const mine = new Set(LOT_CONTENT['e-content'].objects?.map((o) => o.key));
 type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; share: number };

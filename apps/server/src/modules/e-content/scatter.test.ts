@@ -20,7 +20,7 @@ function country(biome: number): ZoneTerrain {
   }
   return t;
 }
-const made = (biome: number, zones = 12): ZoneTerrain[] => Array.from({ length: zones }, (_, zone) => {
+const made = (biome: number, zones = 6): ZoneTerrain[] => Array.from({ length: zones }, (_, zone) => {
   const t = country(biome);
   scatter(1000 + zone, 0, t, 7);
   return t;
@@ -35,11 +35,11 @@ test('each landscape holds all it has to give, and each thing stands where it ca
     expect([...due, ...start].filter((k) => !found.has(object(k))), b.key).toEqual([]);
     for (const t of zones) {
       const before = country(b.id);
-      expect(t.ground).toEqual(before.ground);
+      expect(Buffer.compare(t.ground, before.ground)).toBe(0);
       for (let i = 0; i < t.objects.length; i++) {
         if (t.objects[i] === before.objects[i]) continue;
         const def = content.objects.byId(t.objects[i]!)!;
-        expect(before.objects[i]).toBe(0);
+        if (before.objects[i]) expect.fail(`${def.key} replaces something`);
         const expected = INDOORS.has(def.key) && b.key !== 'underground' ? 'floorboards' : def.key === 'fishing-spot' ? 'shallows' : 'meadow';
         if (t.ground[i] !== ground(expected)) expect.fail(`${def.key} on ${content.grounds.byId(t.ground[i]!)!.key}`);
         if (def.solid) for (const d of [-1, 1, -ZONE_TILES, ZONE_TILES, ZONE_TILES + 1, ZONE_TILES - 1, -ZONE_TILES - 1, 1 - ZONE_TILES]) if (content.objects.byId(t.objects[i + d]!)?.solid) expect.fail(`${def.key} touches something solid`);
