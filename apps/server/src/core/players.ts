@@ -308,11 +308,17 @@ export class Players {
     }
     // Taken with the copy that goes to PostgreSQL: the target receives exactly what is saved, in one transaction.
     let states: Travel[] = [];
-    const tx = await persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
+    const saved = persistence.commit(group.map((entity) => ({ entity, owner: target })), () => {
       states = group.map((e) => ({
         id: e.id, kind: e.kind, def: e.def, comps: structuredClone(e.comps), data: structuredClone(e.data), containers: structuredClone(e.containers), speeds: [...e.speeds], waiting: [],
         ...(e instanceof PlayerEnt && { player: { name: e.name, account: e.account, epoch: e.epoch + 1, gateway: e.gateway, moves: [], moveBudget: e.moveBudget, seq: e.seq, detachedAt: e.detachedAt, lingerUntil: e.lingerUntil } }),
       }));
+    });
+    const tx = await saved.catch((e: unknown) => {
+      // Somebody has taken over, and the memory was dropped: nobody else knows of those on their way.
+      for (const m of group) this.#waiting.delete(m.id);
+      this.sendBack(group.filter((m) => m instanceof PlayerEnt));
+      throw e;
     });
     const gateways: [number, string][] = [];
     group.forEach((e, i) => {
@@ -552,12 +558,11 @@ export class Players {
     this.#core.send(p.id, 'weather', w);
   }
 
-  /** The gateways must load their players again from PostgreSQL. */
+  /** The gateways must load them again from PostgreSQL. Those on their way out are the business of their `#handoff`. */
   dropAll(): { player: number; gateway: string }[] {
-    const out = [...this.#core.world.players.values()].flatMap((p) => (p.gateway ? [{ player: p.id, gateway: p.gateway }] : []));
-    for (const p of this.#core.world.players.values()) this.#announceGone(p.id);
-    this.#waiting.clear();
-    return out;
+    const staying = [...this.#core.world.players.values()].filter((p) => !p.frozen);
+    for (const p of staying) this.#announceGone(p.id);
+    return staying.flatMap((p) => (p.gateway ? [{ player: p.id, gateway: p.gateway }] : []));
   }
   /** Processes that died: their gateways hold no socket any more, their players are in PostgreSQL. */
   forgetDead(peers: readonly string[]): void {

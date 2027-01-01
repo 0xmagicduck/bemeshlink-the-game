@@ -270,14 +270,24 @@ export class Zones {
    * stop would otherwise stay empty until the players of the others go home. One zone at a time: its players wait for a moment.
    */
   #balance(now: number): void {
-    const { bus, world, config } = this.#core;
+    const { bus, world, config, persistence } = this.#core;
     if (bus.peers.join() !== this.#peers.join()) this.#settledAt = now + config.rebalanceMs;
     if (now < this.#settledAt) return;
-    const zone = [...world.zones.values()].find((z) => this.assigned(z.id) !== config.id);
+    // While PostgreSQL is away, those inside would be frozen for as long.
+    if (persistence.pending) return;
+    // Somebody has just cut his connection there: he must stay as exposed as anywhere else. The zone goes when he has left.
+    const ready = (z: OwnedZone): boolean => ![...world.players.values()].some((p) => p.zone === z.id && !p.online);
+    const zone = [...world.zones.values()].find((z) => this.assigned(z.id) !== config.id && ready(z));
     if (!zone) return;
     this.#settledAt = now + BALANCE_PAUSE_MS;
-    this.#core.log('info', 'zone given', { players: [...world.players.values()].filter((p) => p.zone === zone.id).length });
-    this.#core.detached('balance', this.#unload([zone]));
+    const give = async (): Promise<void> => {
+      // Proof that PostgreSQL answers, before anybody is frozen.
+      await persistence.flush();
+      if (this.#core.leaving || world.zones.get(zone.id) !== zone || !ready(zone)) return;
+      this.#core.log('info', 'zone given', { players: [...world.players.values()].filter((p) => p.zone === zone.id).length });
+      await this.#unload([zone]);
+    };
+    this.#core.detached('balance', give());
   }
 
   async #maintain(): Promise<void> {
@@ -360,7 +370,7 @@ export class Zones {
     if (entry?.proc !== proc) {
       // A new owner: everything the former one told us may be out of date.
       if (entry) this.#dropForeign(zone);
-      entry = { proc, levels: new Map(), changes: new Map(), generated: new Map() };
+      entry = { id: zone, proc, levels: new Map(), changes: new Map(), generated: new Map() };
       world.foreign.set(zone, entry);
     }
     const current = entry;

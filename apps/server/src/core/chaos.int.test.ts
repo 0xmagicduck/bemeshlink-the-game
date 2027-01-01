@@ -4,14 +4,15 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, onTestFailed, test } from 'vitest';
 import { freshDatabase, valkeyUrl } from '../../../../tools/ports.ts';
 import { migrate, openDb } from './db.ts';
 import { TestClient } from './testing.ts';
 
 /**
  * Real processes, killed, frozen and restarted under players who never stop handling items. `BML_CHAOS_SEED` draws the
- * same plan again; the network and the scheduler keep their own share of chance.
+ * same disturbances at the same intervals, and the same dice for each player. It is not a replay: the network and the
+ * scheduler decide what these fall on. A failure is read in the journal printed with it, a green run of its seed proves nothing.
  */
 const SEED = Number(process.env.BML_CHAOS_SEED ?? Date.now() % 1_000_000);
 const CHAOS_MS = Number(process.env.BML_CHAOS_MS ?? 30_000);
@@ -19,10 +20,16 @@ const PROCESSES = 3;
 const PLAYERS = 10;
 const ITEMS = ['stone', 'wood'].map((k) => content.items.need(k).id);
 const EACH = 60;
-const r = rng(SEED);
-const pick = <T>(list: readonly T[]): T => list[Math.floor(r.next() * list.length)]!;
+type Dice = ReturnType<typeof rng>;
+const pick = <T>(r: Dice, list: readonly T[]): T => list[Math.floor(r.next() * list.length)]!;
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-const say = (what: string): void => void process.stdout.write(`chaos ${SEED}: ${what}\n`);
+const began = Date.now();
+const journal: string[] = [];
+const note = (what: string): void => void journal.push(`${((Date.now() - began) / 1000).toFixed(2)} s ${what}`);
+const say = (what: string): void => {
+  note(what);
+  process.stdout.write(`chaos ${SEED}: ${what}\n`);
+};
 
 const liege = lonLatToTile({ lon: 5.57, lat: 50.63 });
 const corner = zoneOf(zoneIdAt(liege.x, liege.y));
@@ -39,26 +46,28 @@ const players: TestClient[] = [];
 const done = { crossings: 0, reconnections: 0, changes: 0, rides: 0 };
 
 async function start(index: number): Promise<void> {
-  const child = spawn(process.execPath, [join(import.meta.dirname, '../main.ts')], { env: { ...env, BML_PROCESS_INDEX: String(index) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [join(import.meta.dirname, '../main.ts')], { env: { ...env, BML_PROCESS_INDEX: String(index) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  createInterface({ input: child.stderr }).on('line', (line) => (process.env.BML_CHAOS_LOG ? say : note)(`[${index}] ${line}`));
   const port = await new Promise<number>((resolve, reject) => {
     child.once('exit', () => reject(new Error(`server ${index} stopped`)));
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (!line.startsWith('{')) return;
       const entry = JSON.parse(line) as { message?: string; msg?: string; port?: number; level: string };
       if (entry.port) resolve(entry.port);
-      if (entry.level !== 'info' && process.env.BML_CHAOS_LOG) say(`[${index}] ${line}`);
+      (entry.level !== 'info' && process.env.BML_CHAOS_LOG ? say : note)(`[${index}] ${line}`);
     });
   });
   servers[index] = { child, port };
 }
-async function end(index: number, signal: NodeJS.Signals): Promise<void> {
+async function end(index: number, signal: 'SIGKILL' | 'SIGTERM'): Promise<void> {
   const { child } = servers[index]!;
   servers[index] = undefined;
   const gone = new Promise((done) => child.once('exit', done));
   child.kill(signal);
-  await gone;
+  // Anything else would tell whoever restarts the processes that something was not saved.
+  expect(await gone).toBe(signal === 'SIGTERM' ? 0 : null);
 }
-const port = (): number => pick(servers.filter((s) => s !== undefined)).port;
+const port = (r: Dice): number => pick(r, servers.filter((s) => s !== undefined)).port;
 
 /** Everything that exists, wherever it is, in one look at the database. */
 async function totals(): Promise<number[]> {
@@ -79,10 +88,10 @@ async function build(kind: string, def: number, at: Pos, container: string, slot
 }
 
 /** Opens a socket again until it works: the process behind a port may have just died. */
-async function connect(token: string): Promise<TestClient> {
+async function connect(r: Dice, token: string): Promise<TestClient> {
   done.reconnections++;
   for (const until = Date.now() + 40_000; ; ) {
-    const c = new TestClient(port());
+    const c = new TestClient(port(r));
     try {
       await Promise.race([c.hello(), pause(2000).then(() => Promise.reject(new Error('no answer')))]);
       c.token = token;
@@ -97,28 +106,29 @@ async function connect(token: string): Promise<TestClient> {
   }
 }
 const own = (c: TestClient) => [...c.containers].filter(([, b]) => b.kind === 'bag' || b.kind === 'hotbar');
-function full(c: TestClient): { container: number; slot: number; qty: number } | undefined {
+function full(r: Dice, c: TestClient): { container: number; slot: number; qty: number } | undefined {
   const all = own(c).flatMap(([container, b]) => b.slots.flatMap((s, slot) => (s ? [{ container, slot, qty: 1 + Math.floor(r.next() * s.qty) }] : [])));
-  return all.length ? pick(all) : undefined;
+  return all.length ? pick(r, all) : undefined;
 }
 const near = (c: TestClient, kind: string, tiles: number): number[] =>
   [...c.entities].filter(([, e]) => e.kind === kind && e.comps.pos && distance(e.comps.pos, c.pos) < tiles).map(([id]) => id);
 
 /** One player. Every gesture is sent without waiting for its effect, like a real client on a bad network. */
 async function play(n: number, until: number): Promise<void> {
+  const r = rng(SEED + n + 1);
   let dx = 127;
   let steps = 0;
   let side = 0;
   const gestures: (() => void | Promise<unknown>)[] = [
-    () => { const from = full(players[n]!); if (from) players[n]!.send('inv.drop', from); },
+    () => { const from = full(r, players[n]!); if (from) players[n]!.send('inv.drop', from); },
     () => { for (const entity of near(players[n]!, 'item', 3).slice(0, 3)) players[n]!.send('inv.pickup', { entity }); },
-    () => { const c = players[n]!; const id = near(c, pick(['structure', 'vehicle', 'animal', 'corpse', 'corpse']), 3)[0]; if (id) c.send('container.open', { entity: id }); },
+    () => { const c = players[n]!; const id = near(c, pick(r, ['structure', 'vehicle', 'animal', 'corpse', 'corpse']), 3)[0]; if (id) c.send('container.open', { entity: id }); },
     () => {
       const c = players[n]!;
       const chests = [...c.containers].filter(([, b]) => b.kind !== 'bag' && b.kind !== 'hotbar' && b.kind !== 'gear');
-      const from = full(c);
+      const from = full(r, c);
       if (!chests.length || !from) return;
-      const [chest, b] = pick(chests);
+      const [chest, b] = pick(r, chests);
       const slot = Math.floor(r.next() * b.slots.length);
       if (r.next() < 0.5) c.send('inv.move', { from, to: { container: chest, slot }, qty: from.qty });
       else if (b.slots[slot]) c.send('inv.move', { from: { container: chest, slot }, to: { container: from.container, slot: Math.floor(r.next() * 8) }, qty: b.slots[slot].qty });
@@ -126,22 +136,22 @@ async function play(n: number, until: number): Promise<void> {
     () => { const c = players[n]!; const id = near(c, 'animal', 3)[0]; if (id) c.send('ride.mount', { entity: id }); },
     () => { const c = players[n]!; const [carrier, cart] = [near(c, 'animal', 3)[0], near(c, 'vehicle', 3)[0]]; if (carrier && cart) c.send('ride.hitch', { carrier, cart }); },
     () => players[n]!.send('ride.dismount', {}),
-    () => { const from = full(players[n]!); if (from) players[n]!.send('admin.command', { name: 'mail', args: [String(pick(players).id), String(pick(ITEMS)), String(from.qty)] }); },
-    () => { const c = players[n]!; const other = near(c, 'player', 20).find((id) => id !== c.id); if (other) c.send('admin.command', { name: 'trade', args: [String(other), String(pick(ITEMS)), String(1 + Math.floor(r.next() * 20))] }); },
+    () => { const from = full(r, players[n]!); if (from) players[n]!.send('admin.command', { name: 'mail', args: [String(pick(r, players).id), String(pick(r, ITEMS)), String(from.qty)] }); },
+    () => { const c = players[n]!; const other = near(c, 'player', 20).find((id) => id !== c.id); if (other) c.send('admin.command', { name: 'trade', args: [String(other), String(pick(r, ITEMS)), String(1 + Math.floor(r.next() * 20))] }); },
     () => { if (r.next() < 0.3) players[n]!.send('admin.command', { name: 'die', args: [] }); },
-    () => { const at = pick(SITES); if (r.next() < 0.3) players[n]!.send('admin.command', { name: 'tp', args: [String(at.x + r.next() * 12 - 6), String(at.y), String(at.level)] }); },
+    () => { const at = pick(r, SITES); if (r.next() < 0.3) players[n]!.send('admin.command', { name: 'tp', args: [String(at.x + r.next() * 12 - 6), String(at.y), String(at.level)] }); },
     async () => {
       if (r.next() > 0.25) return;
       const c = players[n]!;
       // A reload: the old socket closes before, or after the new one has come.
       if (r.next() < 0.5) c.ws.close();
-      players[n] = await connect(c.token);
+      players[n] = await connect(r, c.token);
       c.ws.close();
     },
   ];
   while (Date.now() < until) {
     const c = players[n]!;
-    if (c.closed) players[n] = await connect(c.token);
+    if (c.closed) players[n] = await connect(r, c.token);
     if (--steps < 0) [steps, dx] = [10 + Math.floor(r.next() * 60), r.next() < 0.5 ? 127 : -127];
     // Around the border of the site, back and forth.
     const site = SITES.reduce((a, b) => (distance(a, c.pos) < distance(b, c.pos) ? a : b));
@@ -149,7 +159,7 @@ async function play(n: number, until: number): Promise<void> {
     side = Math.sign(c.pos.x - site.x);
     if (Math.abs(c.pos.x - site.x) > 12) dx = c.pos.x > site.x ? -127 : 127;
     players[n]!.step(dx, 0);
-    if (r.next() < 0.2) await pick(gestures)();
+    if (r.next() < 0.2) await pick(r, gestures)();
     if (c.entities.get(c.id)?.comps.ride) done.rides++;
     if (c.log.length > 100) {
       done.changes += c.log.filter((m) => m.name === 'inv.slots').length;
@@ -160,10 +170,11 @@ async function play(n: number, until: number): Promise<void> {
 }
 /** Kills, freezes and restarts, one process at a time: two others always answer. */
 async function disturb(until: number): Promise<void> {
+  const r = rng(SEED);
   while (Date.now() < until) {
     await pause(1500 + r.next() * 2500);
     const index = Math.floor(r.next() * PROCESSES);
-    const how = pick(['SIGKILL', 'SIGKILL', 'SIGKILL', 'SIGTERM', 'SIGSTOP'] as const);
+    const how = pick(r, ['SIGKILL', 'SIGKILL', 'SIGKILL', 'SIGTERM', 'SIGSTOP'] as const);
     say(`${how} ${index}`);
     if (how === 'SIGSTOP') {
       // Longer than its leases: it wakes up believing it still owns everything.
@@ -201,10 +212,10 @@ afterAll(async () => {
 });
 
 test('kills, freezes, handoffs and reconnections: nobody stays frozen, and not one item is lost or copied', { timeout: CHAOS_MS + 150_000 }, async () => {
-  say('seed, replay with BML_CHAOS_SEED');
+  onTestFailed(() => void process.stdout.write(`chaos ${SEED}, the journal:\n${journal.join('\n')}\n`));
   for (let n = 0; n < PLAYERS; n++) {
     const site = SITES[n % SITES.length]!;
-    const c = await TestClient.guest(port(), site);
+    const c = await TestClient.guest(servers[n % PROCESSES]!.port, site);
     for (const item of ITEMS) await c.command('give', item, EACH);
     await c.command('tp', site.x + n - 4.5, site.y, site.level);
     players.push(c);
@@ -229,7 +240,7 @@ test('kills, freezes, handoffs and reconnections: nobody stays frozen, and not o
 
   // Sockets left open must come back by themselves.
   await Promise.all(players.map(async (c, n) => {
-    if (c.closed) c = players[n] = await connect(c.token);
+    if (c.closed) c = players[n] = await connect(rng(SEED), c.token);
     await c.alive(30_000).catch((e: Error) => Promise.reject(new Error(`player ${n} is frozen: ${e.message}`)));
   }));
   await pause(1000);

@@ -1,5 +1,6 @@
 import type { Mail, MailTarget, TileChange } from '@bml/shared';
 import { tileKey, zoneIdAt } from '@bml/shared';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Persist } from './api.ts';
 import { transaction } from './db.ts';
@@ -16,6 +17,8 @@ const PASSING = /^(25|40|53|55|57|58|XX)/;
 type MailRow = { id: number; target: string; type: string; payload: unknown };
 type PlayerRow = { id: number; x: number; y: number; level: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
 type Copy = {
+  /** Row of `flushes` that tells whether it was written. */
+  token: string;
   state: 'pending' | 'written' | 'dropped';
   /** Transaction that wrote it: see `inSnapshot`. */
   tx: number;
@@ -51,6 +54,8 @@ export class Persistence {
   #log: Log;
   #now: () => number;
   #backlog: Copy[] = [];
+  /** Written for sure: PostgreSQL may forget them. */
+  #settled: string[] = [];
   #running: Promise<void> = Promise.resolve();
   // oxlint-disable-next-line typescript/no-explicit-any
   hooks: { hook: Persist<any>; active: () => boolean }[] = [];
@@ -82,6 +87,7 @@ export class Persistence {
     const owners = new Map(leaving.map((l) => [l.entity, l.owner]));
     for (const { entity } of leaving) w.dirtyEntities.add(entity);
     const copy: Copy = {
+      token: randomUUID(),
       state: 'pending',
       tx: 0,
       now: this.#now(),
@@ -183,25 +189,7 @@ export class Persistence {
     this.mailDone = [];
   }
 
-  /**
-   * The connection was cut while PostgreSQL was committing, so it alone knows. Writing again what is already there would
-   * send a mail a second time, after the first has been delivered and erased.
-   */
-  async #settle(): Promise<void> {
-    const unsure = this.#backlog.filter((c) => c.tx);
-    if (!unsure.length) return;
-    const { rows } = await this.#pool.query<{ tx: number; status: string | null }>('SELECT t AS tx, pg_xact_status(t::text::xid8) AS status FROM unnest($1::bigint[]) AS t', [[...new Set(unsure.map((c) => c.tx))]]);
-    const status = new Map(rows.map((r) => [r.tx, r.status]));
-    for (const copy of unsure) {
-      if (status.get(copy.tx) === 'in progress') throw new Error('the last transaction is not over');
-      if (status.get(copy.tx) !== 'committed') copy.tx = 0;
-      else if (copy.state === 'pending') copy.state = 'written';
-    }
-    this.#backlog = this.#backlog.filter((c) => c.state === 'pending');
-  }
-
   async #drain(): Promise<void> {
-    await this.#settle();
     // Several flushes may have been asked while one was running: one transaction takes them all.
     const copies = [...this.#backlog];
     if (!copies.length) return;
@@ -210,9 +198,13 @@ export class Persistence {
     try {
       await transaction(this.#pool, async (tx) => {
         try {
-          for (const copy of copies) await write(tx, copy);
-          const { rows } = await tx.query<{ id: number }>('SELECT pg_current_xact_id()::text::bigint AS id');
-          for (const copy of copies) copy.tx = rows[0]?.id ?? 0;
+          const written = await sign(tx, copies.map((c) => c.token));
+          for (const copy of copies) {
+            const { id, fresh } = written.get(copy.token)!;
+            copy.tx = id;
+            if (fresh) await write(tx, copy);
+          }
+          if (this.#settled.length) await tx.query('DELETE FROM flushes WHERE id = ANY($1)', [this.#settled]);
         } catch (e) {
           // The connection still answers: the failure comes from what we write, not from the network.
           refused = await tx.query('ROLLBACK').then(() => true, () => false);
@@ -231,6 +223,7 @@ export class Persistence {
     // Not the first ones: the backlog may have been dropped, and filled again, while this was running.
     this.#backlog = this.#backlog.filter((c) => !copies.includes(c));
     for (const copy of copies) copy.state = 'written';
+    this.#settled = copies.map((c) => c.token);
     this.lastMs = performance.now() - started;
   }
 }
@@ -244,6 +237,20 @@ export function inSnapshot(tx: number, snapshot: string): boolean {
 function containerRow(world: World, c: Box): Copy['containers'][number] {
   const owner = world.entities.get(c.owner);
   return { id: c.id, owner_kind: owner?.kind === 'player' ? 'player' : 'entity', owner_id: String(c.owner), kind: c.kind, slots: c.slots.map((s) => (s ? { ...s } : null)) };
+}
+
+/**
+ * A connection cut during a commit leaves us in doubt, and writing again what is there would send a mail a second time, after
+ * the first has been delivered and erased. So each copy leaves its token in the same transaction: one that is already there was written.
+ * Waits for the end of that first transaction if it still runs. Its number proves nothing: after a crash PostgreSQL gives it to another.
+ */
+async function sign(tx: PoolClient, tokens: string[]): Promise<Map<string, { /** Transaction that wrote the copy */ id: number; fresh: boolean }>> {
+  const { rows } = await tx.query<{ token: string; id: number; fresh: boolean }>(
+    `INSERT INTO flushes (id) SELECT unnest($1::uuid[]) ON CONFLICT (id) DO UPDATE SET id = excluded.id
+     RETURNING id AS token, tx::text::bigint AS id, tx = pg_current_xact_id() AS fresh`,
+    [tokens],
+  );
+  return new Map(rows.map((r) => [r.token, r]));
 }
 
 /** Each statement handles a whole table at once. The first ones check the epochs and lock the rows. */

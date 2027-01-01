@@ -2,9 +2,12 @@ import { content } from '@bml/content';
 import { type Effects, type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { afterEach, expect, test } from 'vitest';
 import { createContext } from './context.ts';
+import type { ServiceHandle } from './api.ts';
 import type { Core } from './core.ts';
+import { freshDatabase, valkeyUrl } from '../../../../tools/ports.ts';
 import { type Game, TestClient, startGame } from './testing.ts';
 
 /** What must survive borders, restarts and cuts. The players of a game that fails are closed by `afterEach`. */
@@ -38,6 +41,19 @@ async function saved(core: Core, item: number): Promise<number> {
     [item],
   );
   return rows[0]!.qty ?? 0;
+}
+const root = join(import.meta.dirname, '../../../..');
+/** Docker, on the services of the tests. Not `spawnSync`: the game must run meanwhile. */
+async function infra(...args: string[]): Promise<void> {
+  const child = spawn(process.execPath, [join(root, 'tools/infra.ts'), ...args], { cwd: root, stdio: 'ignore' });
+  expect(await new Promise((done) => child.once('exit', done))).toBe(0);
+}
+type Tx = { query: (sql: string, ...args: unknown[]) => Promise<unknown> };
+/** Goes through `wrap` for each transaction of a process; its simple queries are left alone. Returns how to stop. */
+function onTransaction(core: Core, wrap: (tx: Tx) => Tx, away = (): boolean => false): () => void {
+  const connect = core.db.connect.bind(core.db) as (...args: unknown[]) => Promise<Tx>;
+  core.db.connect = ((...args: unknown[]) => (args.length ? connect(...args) : away() ? Promise.reject(new Error('PostgreSQL is away')) : connect().then(wrap))) as unknown as typeof core.db.connect;
+  return () => void (core.db.connect = connect as unknown as typeof core.db.connect);
 }
 afterEach(async () => {
   await Promise.all(open.clients.splice(0).map((c) => c.close()));
@@ -206,6 +222,11 @@ test('health says no as soon as the process stops, and the figures name nobody',
   for (const name of ['tick_ms_p50', 'tick_ms_p95', 'tick_ms_p99', 'loop_delay_ms_p95', 'rss_bytes', 'sent_bytes_total', 'flush_pending']) expect(text).toMatch(new RegExp(`^bml_${name} [0-9.e+-]+$`, 'm'));
   expect(text.trim().split('\n').every((line) => /^bml_[a-z0-9_]+ -?[0-9.e+-]+$/.test(line))).toBe(true);
   const { rows } = await core.db.query<{ name: string }>('SELECT name FROM players WHERE id = $1', [c.id]);
+  // Between two ticks: none of them is late, and yet everybody waits.
+  await pause(30);
+  for (const end = performance.now() + 60; performance.now() < end; );
+  await pause(200);
+  expect(Math.max(...core.ticks.blocked.slice(-5))).toBeGreaterThan(50);
   for (const secret of [String(c.id), rows[0]!.name, c.token]) expect(text).not.toContain(secret);
   const stopped = core.stop();
   expect((await fetch(`${url}/healthz`)).status).toBe(503);
@@ -219,9 +240,8 @@ test('a commit whose answer is lost is not written twice: the mail it sent may a
   await from.command('give', stone, 9);
   await Promise.all([core, east].map((c) => c.persistence.flush()));
   const total = await saved(core, stone);
-  const connect = core.db.connect.bind(core.db) as (...args: unknown[]) => Promise<{ query: (sql: string, ...args: unknown[]) => Promise<unknown> }>;
   let cut = false;
-  core.db.connect = ((...args: unknown[]) => args.length ? connect(...args) : connect().then((tx) => {
+  const restore = onTransaction(core, (tx) => {
     const { query } = tx;
     let mail = false;
     tx.query = async (sql, ...rest) => {
@@ -239,14 +259,136 @@ test('a commit whose answer is lost is not written twice: the mail it sent may a
       throw new Error('connection cut');
     };
     return tx;
-  })) as unknown as typeof core.db.connect;
+  });
   await from.command('mail', to.id, stone, 9);
   await to.until('received', () => to.count(stone) === 9);
-  core.db.connect = connect as unknown as typeof core.db.connect;
+  restore();
   expect(cut).toBe(true);
   await pause(2000);
   await Promise.all([core, east].map((c) => c.persistence.flush()));
   expect([await saved(core, stone), (await core.db.query('SELECT 1 FROM mail')).rowCount]).toEqual([total, 0]);
+});
+
+test('PostgreSQL killed before the end of a commit: what it forgot is written again', async () => {
+  const game = await start('crash', 1);
+  const core = game.cores[0]!;
+  const c = await enter(game, 0, off(-3));
+  await core.persistence.flush();
+  const total = await saved(core, stone);
+  let killed = 0;
+  const restore = onTransaction(core, (tx) => {
+    const { query } = tx;
+    tx.query = async (sql, ...rest) => {
+      if (sql !== 'COMMIT' || killed++) return query.call(tx, sql, ...rest);
+      await infra('kill', '-s', 'SIGKILL', 'postgres');
+      await infra('up', '-d', '--wait', 'postgres');
+      // Somebody else writes first, and gets the numbers of the transactions that were lost.
+      for (let i = 0; i < 50; i++) await core.db.query('INSERT INTO zones (id, epoch) VALUES ($1, 0)', [-1 - i]);
+      throw new Error('connection cut');
+    };
+    return tx;
+  });
+  c.send('admin.command', { name: 'give', args: [String(stone), '9'] });
+  await c.until('given', () => c.count(stone) === 9);
+  await c.until('killed', () => killed, 30_000);
+  await c.until('written', () => killed > 1 && !core.persistence.pending, 30_000);
+  restore();
+  expect(await saved(core, stone)).toBe(total + 9);
+  // Only the last save leaves a trace.
+  await core.persistence.flush();
+  expect((await core.db.query('SELECT 1 FROM flushes')).rowCount).toBe(1);
+});
+
+test('a process that lost its leases while a player was crossing brings him back', async () => {
+  const game = await start('overtaken');
+  const [west] = game.cores as [Core, Core];
+  const c = await enter(game, 1, off(-2));
+  await west.persistence.flush();
+  // Somebody takes the zone: his transaction is not over, and the save of the crossing waits behind it.
+  const other = await west.db.connect();
+  try {
+    await other.query('BEGIN');
+    await other.query('UPDATE zones SET epoch = epoch + 1');
+    for (let i = 0; i < 100 && !west.world.players.get(c.id)?.frozen; i++) {
+      c.step(127, 0);
+      await pause(50);
+    }
+    expect(west.world.players.get(c.id)?.frozen).toBe(true);
+    const restarted = west.restart('leases lost');
+    await other.query('COMMIT');
+    await restarted;
+  } finally {
+    other.release();
+  }
+  await c.alive(10_000);
+  expect(c.closed).toBe(false);
+});
+
+test('a process that was cut from the others forgets what is gone, and learns what was published', async () => {
+  const game = await start('deaf');
+  const [west, east] = game.cores as [Core, Core];
+  const c = await enter(game, 1, off(-8));
+  const horse = west.spawn({ kind: 'animal', def: content.animals.need('horse').id, pos: off(-8) }, 'r-animals')!;
+  await c.until('seen', () => c.entities.has(horse.id));
+  let publish: ((key: number, value: never) => void) | undefined;
+  createContext(west, 'j-director').defineService('probe' as never, { methods: {}, stop: () => undefined, start: async (handle: ServiceHandle) => {
+    handle.reset('clan', []);
+    publish = (key, value) => handle.publish('clan', key, value);
+  } } as never);
+  await c.until('elected', () => publish && west.services.held().includes('probe'));
+  const { valkey } = west.bus;
+  const send = valkey.publish;
+  valkey.publish = (() => Promise.resolve(1)) as unknown as typeof send;
+  west.world.remove(horse);
+  publish!(7, { name: 'late' } as never);
+  await pause(500);
+  valkey.publish = send;
+  expect([c.entities.has(horse.id), east.services.topic('clan').has('7')]).toEqual([true, false]);
+  await east.restart('messages lost');
+  await c.until('gone', () => !c.entities.has(horse.id));
+  await c.until('known', () => east.services.topic('clan').has('7'));
+  await c.alive();
+});
+
+test('an occupied zone does not move while PostgreSQL is away, nor while somebody who left is still exposed in it', async () => {
+  const game = await start('wait', 1, { BML_REBALANCE_MS: '300', BML_LINGER_MS: '3000' });
+  const first = game.cores[0]!;
+  const c = await enter(game, 0, off(4));
+  const restore = onTransaction(first, (tx) => tx, () => true);
+  await c.until('a save failed', () => first.persistence.pending);
+  const second = await game.start(1);
+  await c.until('known', () => first.bus.peers.length === 2);
+  await pause(1500);
+  expect(hosts(game, c.id)).toEqual([first]);
+  await c.alive(1000);
+  // He cuts as PostgreSQL comes back.
+  await c.close();
+  await c.until('offline', () => first.world.players.get(c.id)?.online === false);
+  restore();
+  const left = performance.now();
+  await c.until('avatar gone', () => !first.world.players.has(c.id));
+  expect(performance.now() - left).toBeGreaterThan(2000);
+  const back = await TestClient.resume(game.ports[0]!, c.token);
+  open.clients.push(back);
+  await back.until('the zone has moved', () => hosts(game, c.id)[0] === second);
+  await back.alive();
+});
+
+test('a process says with its exit code whether all was saved', async () => {
+  const game = await start('exit', 1);
+  const core = game.cores[0]!;
+  await enter(game, 0, off(-3));
+  await core.db.query('UPDATE zones SET epoch = epoch + 1');
+  await expect(core.stop()).rejects.toThrow('belong to another process');
+
+  // Stopped as soon as it speaks, before it listens; then once it does.
+  const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0' };
+  for (const word of ['migrations applied', 'listening']) {
+    const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    const code = new Promise((done) => child.once('exit', done));
+    createInterface({ input: child.stdout }).on('line', (line) => line.includes(word) && child.kill('SIGTERM'));
+    expect(await code).toBe(0);
+  }
 });
 
 test('PostgreSQL then Valkey restart under players who exchange items: none is lost, none is copied', { timeout: 120_000 }, async () => {
@@ -269,12 +411,9 @@ test('PostgreSQL then Valkey restart under players who exchange items: none is l
       await pause(50);
     }
   });
-  const root = join(import.meta.dirname, '../../../..');
   for (const service of ['postgres', 'valkey']) {
     await pause(1500);
-    // Not `spawnSync`: the game must run meanwhile.
-    const child = spawn(process.execPath, [join(root, 'tools/infra.ts'), 'restart', '-t', '1', service], { cwd: root, stdio: 'ignore' });
-    expect(await new Promise((done) => child.once('exit', done))).toBe(0);
+    await infra('restart', '-t', '1', service);
     await pause(2500);
     for (const c of players) await c.alive(40_000);
   }

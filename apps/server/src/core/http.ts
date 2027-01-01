@@ -94,7 +94,7 @@ export class Http {
     const memory = process.memoryUsage();
     const cpu = process.cpuUsage();
     const values: Record<string, number> = {
-      ...spread('tick_ms', ticks.ms), ...spread('loop_delay_ms', ticks.late), ticks_total: tick, cpu_seconds_total: (cpu.user + cpu.system) / 1e6, rss_bytes: memory.rss, heap_bytes: memory.heapUsed,
+      ...spread('tick_ms', ticks.ms), ...spread('loop_delay_ms', ticks.blocked), ticks_total: tick, cpu_seconds_total: (cpu.user + cpu.system) / 1e6, rss_bytes: memory.rss, heap_bytes: memory.heapUsed,
       players: world.players.size, sessions: gateway.sessions.size, zones: world.zones.size, entities: world.entities.size, processes: bus.peers.length, sent_bytes_total: gateway.sent, flush_ms: persistence.lastMs, flush_pending: persistence.pending,
     };
     for (const [name, read] of hooks.gauges) values[name] = read();

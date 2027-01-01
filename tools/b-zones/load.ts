@@ -184,7 +184,7 @@ const ms = (v: number): string => v.toFixed(1);
 const after = await Promise.all(servers.map(async (s, i) => metrics(s, (await metrics(s)).ticks_total! - before[i]!.ticks_total!)));
 const table = Object.fromEntries(after.map((m, i) => [`process ${i}`, {
   players: m.players, zones: m.zones, entities: m.entities, 'tick p50': ms(m.tick_ms_p50!), 'tick p95': ms(m.tick_ms_p95!), 'tick p99': ms(m.tick_ms_p99!), 'tick max': ms(m.tick_ms_max!),
-  'loop p50': ms(m.loop_delay_ms_p50!), 'loop p95': ms(m.loop_delay_ms_p95!), 'loop p99': ms(m.loop_delay_ms_p99!), 'cpu %': Math.round(((m.cpu_seconds_total! - before[i]!.cpu_seconds_total!) / seconds) * 100),
+  'blocked p50': ms(m.loop_delay_ms_p50!), 'blocked p95': ms(m.loop_delay_ms_p95!), 'blocked p99': ms(m.loop_delay_ms_p99!), 'blocked max': ms(m.loop_delay_ms_max!), 'cpu %': Math.round(((m.cpu_seconds_total! - before[i]!.cpu_seconds_total!) / seconds) * 100),
   'ticks/s': ms((m.ticks_total! - before[i]!.ticks_total!) / seconds), 'rss MB': Math.round(m.rss_bytes! / 1e6), 'heap MB': Math.round(m.heap_bytes! / 1e6), 'flush ms': ms(m.flush_ms!),
 }]));
 console.table(table);

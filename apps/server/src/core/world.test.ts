@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Pos, type StructureDef, ZONE_TILES, type ZoneTerrain, rng, zoneIdAt } from '@bml/shared';
+import { type Pos, type StructureDef, ZONE_TILES, type ZoneTerrain, chunkIdAt, rng, zoneIdAt } from '@bml/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Ent, type OwnedZone, World } from './world.ts';
 
@@ -143,11 +143,38 @@ test('what is kept after a change is what one would find by looking again', () =
       }
     }
     const kept = look();
-    world.knowChunk(1, true);
+    // Every eye and every wall is in this chunk: all starts again from nothing.
+    world.knowChunk(chunkIdAt(0, 0, 0), n % 2 === 0);
     expect(look()).toBe(kept);
     answers.add(kept);
   }
   expect(answers.size).toBeGreaterThan(100);
+});
+
+test('what loads far away, or a tower that falls there, does not make anybody look again here', () => {
+  const door = house();
+  world.set(door, { open: true });
+  const rug = build(RUG, 2, 2);
+  const sight = vi.spyOn(world, 'sight');
+  const look = (): boolean => world.canPerceive(at(2, 8), rug);
+  expect([look(), sight.mock.calls.length]).toEqual([true, 1]);
+  const room = world.roomOf(at(1, 1));
+  const tower = Array.from({ length: 100 }, (_, i) => build(WALL, 420 + (i % 10), 420 + Math.floor(i / 10)));
+  const far = { ...[...world.zones.values()][0]!, id: zoneIdAt(3 * ZONE_TILES, 0), levels: new Map() };
+  const area = ZONE_TILES * ZONE_TILES;
+  for (const change of [
+    () => undefined,
+    () => tower.forEach((e) => world.remove(e)),
+    () => world.knowChunk(chunkIdAt(600, 600, 0), true),
+    () => world.knowChunk(chunkIdAt(600, 600, 0), false),
+    () => world.addLevel(far, 0, { ground: new Uint8Array(area), objects: new Uint16Array(area), biomes: new Uint8Array(256), pois: [] }),
+  ]) {
+    change();
+    expect([look(), sight.mock.calls.length, world.roomOf(at(1, 1))]).toEqual([true, 1, room]);
+  }
+  // Near, a hundred changes at once are seen.
+  for (let i = 0; i < 100; i++) build(WALL, i % 10, 6 + Math.floor(i / 10));
+  expect(look()).toBe(false);
 });
 
 test('an entity the protocol cannot carry never enters the world, and one that has left is not written again', () => {

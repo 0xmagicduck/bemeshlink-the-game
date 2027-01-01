@@ -1,8 +1,8 @@
 import { content, tileSolid } from '@bml/content';
 import {
   COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type StructureDef, type TileChange, type Vec, type ZoneTerrain,
-  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, WORLD_TILES, Writer, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, tileKey, tileOf, wrapX,
-  entityFull, writeComponents, zoneIdAt,
+  CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, WORLD_TILES, Writer, ZONE_TILES, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, tileKey, tileOf, wrapX,
+  entityFull, writeComponents, zoneIdAt, zoneOrigin,
 } from '@bml/shared';
 import type { Container, Entity, Player, Zone } from './api.ts';
 
@@ -77,16 +77,18 @@ export class PlayerEnt extends Ent implements Player {
 }
 
 export type OwnedZone = Zone & { epoch: number; /** By level; the ground is always there, the others when somebody is near */ levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; data: Record<string, object>; dataDirty: boolean; generated: Generated; wantedAt: number; /** What PostgreSQL showed when its entities were last read: see `inSnapshot` */ read: string };
-type ForeignZone = { proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; generated: Generated };
+type ForeignZone = { id: number; proc: string; levels: Map<number, ZoneTerrain>; changes: Map<number, TileChange>; generated: Generated };
 /** What the generator had put where something changed since. */
 type Generated = Map<number, { ground: number; object: number }>;
+/** A rectangle of tiles of one level, its last ones included. */
+type Area = { level: number; left: number; top: number; right: number; bottom: number };
 
 const scratch = new Writer();
 /** Tiles one may look from before the oldest is forgotten. */
 const MAX_VIEWS = 2048;
 /** Further than any client is told about: beyond, an answer is not kept. */
 const VIEW_TILES = 64;
-/** Changes sorted out one by one. A whole zone that loads, or a tower that falls, starts again from nothing. */
+/** Changes sorted out one by one. Beyond, when a base loads or a tower falls, all that is known around them is forgotten. */
 const MAX_CHANGED = 32;
 
 /** Everything this process knows of the world: what it owns, and ghosts of what its neighbours own near the border. */
@@ -107,16 +109,19 @@ export class World {
   #openings = new Map<number, Vec[]>();
   /** Same life: a ray asks for the same tiles at every tick. */
   #opaque = new Map<number, boolean>();
-  /** Same life: what one sees of other rooms, by tile of the observer, then by tile of the target. */
-  #views = new Map<number, { asOf: number; seen: Map<number, boolean> }>();
+  /**
+   * Same life: what one sees of other rooms, by tile of the observer, then by tile of the target. Nearly all of it is the
+   * answer of a ray, and stays true when rooms change; `walls` lists the targets for which the rooms count too.
+   */
+  #views = new Map<number, { asOf: number; rooms: number; seen: Map<number, boolean>; walls: Set<number> }>();
   #roomVersion = 0;
   /** Tiles changed since those answers were given, with what may differ: the walls of a room, or only what one sees through. */
   #changed = new Map<number, { at: Pos; walls: boolean }>();
   /** The last changes, the first being number `#passed`: what was seen from a tile is sorted out when somebody looks from there again. */
-  #past: { tiles: { key: number; at: Pos }[]; /** Tiles that are perhaps in another room */ moved: Set<number> }[] = [];
+  #past: Pos[][] = [];
   #passed = 0;
-  /** So much has changed that nothing is worth keeping. */
-  #changedAll = false;
+  /** Where everything may have changed: a zone that loads, a chunk that a neighbour tells us about. */
+  #areas: Area[] = [];
   #nextRoom = 1;
   /** Tile changes since the last tick, by chunk. */
   tileEvents = new Map<number, TileChange[]>();
@@ -134,8 +139,9 @@ export class World {
   /** Forgets everything without saving: the truth is in PostgreSQL. */
   clear(): void {
     const all = [this.entities, this.players, this.zones, this.foreign, this.foreignChunks, this.#chunks, this.#structures, this.#roofs, this.tileEvents, this.#touched, this.dirtyEntities, this.dirtyContainers, this.removedEntities, this.removedContainers, this.dirtyTiles];
-    for (const c of all) c.clear();
-    this.#changedAll = true;
+    for (const c of [...all, this.#rooms, this.#openings, this.#opaque, this.#views, this.#changed]) c.clear();
+    this.#areas = [];
+    this.#roomVersion++;
   }
 
   // ---- Entities ----------------------------------------------------------------------------------------------
@@ -272,34 +278,48 @@ export class World {
   // ---- Rooms -------------------------------------------------------------------------------------------------
   /** A neighbour has told us about this chunk, or we stop following it. */
   knowChunk(chunk: number, known: boolean): void {
+    if (known === this.foreignChunks.has(chunk)) return;
     if (known) this.foreignChunks.add(chunk);
-    else if (!this.foreignChunks.delete(chunk)) return;
-    this.#changedAll = true;
+    else this.foreignChunks.delete(chunk);
+    this.#changeArea(chunkOrigin(chunk), CHUNK_TILES);
   }
   #change(at: Pos, walls: boolean): void {
     const key = tileKey(at.x, at.y, at.level);
     this.#changed.set(key, { at, walls: walls || !!this.#changed.get(key)?.walls });
   }
+  /** What is less than a zone apart makes one area: each of them costs a look at all that is known. */
+  #changeArea({ x, y, level }: Pos, tiles: number): void {
+    const fresh: Area = { level, left: x, top: y, right: x + tiles - 1, bottom: y + tiles - 1 };
+    for (const a of this.#areas) {
+      const both: Area = { level, left: Math.min(a.left, fresh.left), top: Math.min(a.top, fresh.top), right: Math.max(a.right, fresh.right), bottom: Math.max(a.bottom, fresh.bottom) };
+      if (a.level === level && Math.max(both.right - both.left, both.bottom - both.top) < ZONE_TILES) return void Object.assign(a, both);
+    }
+    this.#areas.push(fresh);
+  }
   /**
-   * Forgets what the changes may have altered, and only that: a door that moves in a glass house must not cost the view of
-   * everyone on everything. Called before each answer.
+   * Forgets what the changes may have altered, and only that: neither a door that moves in a glass house nor a zone that
+   * loads far away must cost the view of everyone on everything. Called before each answer.
    */
   #refresh(): void {
-    if (!this.#changedAll && !this.#changed.size) return;
+    if (!this.#changed.size && !this.#areas.length) return;
+    if (this.#changed.size > MAX_CHANGED) {
+      for (const { at } of this.#changed.values()) this.#changeArea(at, 1);
+      this.#changed.clear();
+    }
+    const areas = this.#areas;
     const changes = [...this.#changed].map(([key, { at, walls }]) => ({ key, at, walls }));
-    const all = this.#changedAll || changes.length > MAX_CHANGED;
+    this.#areas = [];
     this.#changed.clear();
-    this.#changedAll = false;
-    if (all) {
-      for (const c of [this.#rooms, this.#openings, this.#opaque, this.#views]) c.clear();
-      this.#past = [];
-      this.#roomVersion++;
-      return;
+    const around = (key: number, tiles: number): boolean => areas.some((a) => within(a, tileOf(key), tiles));
+    if (areas.length) {
+      for (const key of this.#opaque.keys()) if (around(key, 0)) this.#opaque.delete(key);
+      for (const eye of this.#views.keys()) if (around(eye, VIEW_TILES + 1)) this.#views.delete(eye);
     }
     for (const { key } of changes) this.#opaque.delete(key);
     const walls = changes.filter((c) => c.walls);
     const beside = ({ x, y, level }: Pos): number[] => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].flatMap((dx) => this.#rooms.get(tileKey(wrapX(x + dx), clampY(y + dy), level)) || []));
     const redone = new Set(walls.flatMap((c) => beside(c.at)));
+    if (areas.length) for (const [key, room] of this.#rooms) if (room && !redone.has(room) && around(key, 1)) redone.add(room);
     for (const { at, key } of changes) {
       for (const room of new Set(beside(at))) {
         if (redone.has(room) || this.#rooms.get(key) === room) continue;
@@ -307,46 +327,47 @@ export class World {
         this.#openings.set(room, this.opaque(at.x, at.y, at.level) ? others : [...others, { x: at.x, y: at.y }]);
       }
     }
-    const moved = new Set(walls.map((c) => c.key));
-    if (walls.length) {
+    if (walls.length || areas.length) {
       for (const [key, room] of this.#rooms) {
         // Where there was no room, one may have just been closed: it holds the tile that changed, hence is not far.
-        if (room ? redone.has(room) : walls.some(({ at }) => near(at, tileOf(key), ROOM_TILES))) {
-          this.#rooms.delete(key);
-          moved.add(key);
-        }
+        if (room ? redone.has(room) : around(key, ROOM_TILES) || walls.some(({ at }) => near(at, tileOf(key), ROOM_TILES))) this.#rooms.delete(key);
       }
       for (const room of redone) this.#openings.delete(room);
       this.#roomVersion++;
     }
-    this.#past.push({ tiles: changes, moved });
+    if (!changes.length) return;
+    this.#past.push(changes.map((c) => c.at));
     if (this.#past.length > MAX_CHANGED) {
       this.#past.shift();
       this.#passed++;
     }
   }
   /** What one has already seen from a tile, and that nothing has changed since. */
-  #viewsFrom(eye: number, from: Pos): Map<number, boolean> {
+  #viewsFrom(eye: number, from: Pos): { seen: Map<number, boolean>; walls: Set<number> } {
     const now = this.#passed + this.#past.length;
     const known = this.#views.get(eye);
-    if (known?.asOf === now) return known.seen;
-    const missed = known && known.asOf >= this.#passed ? this.#past.slice(known.asOf - this.#passed) : undefined;
-    if (!known || !missed || missed.some((p) => p.moved.has(eye))) {
+    if (!known || known.asOf < this.#passed) {
       if (!known && this.#views.size >= MAX_VIEWS) this.#views.delete(this.#views.keys().next().value!);
-      const seen = new Map<number, boolean>();
-      this.#views.set(eye, { asOf: now, seen });
-      return seen;
+      const fresh = { asOf: now, rooms: this.#roomVersion, seen: new Map<number, boolean>(), walls: new Set<number>() };
+      this.#views.set(eye, fresh);
+      return fresh;
     }
+    if (known.rooms !== this.#roomVersion) {
+      for (const target of known.walls) known.seen.delete(target);
+      known.walls.clear();
+      known.rooms = this.#roomVersion;
+    }
+    if (known.asOf === now) return known;
+    const tiles = this.#past.slice(known.asOf - this.#passed).flat().filter((t) => near(t, from, VIEW_TILES + 1));
     known.asOf = now;
-    const tiles = missed.flatMap((p) => p.tiles).filter((t) => near(t.at, from, VIEW_TILES + 1));
     if (tiles.length) {
       for (const target of known.seen.keys()) {
         const to = tileOf(target);
         // One tile more on each side: a ray also looks at the corners it brushes.
-        if (missed.some((p) => p.moved.has(target)) || tiles.some((t) => crosses(from, { x: to.x + 0.5, y: to.y + 0.5 }, t.at, 1.5))) known.seen.delete(target);
+        if (tiles.some((t) => crosses(from, { x: to.x + 0.5, y: to.y + 0.5 }, t, 1.5))) known.seen.delete(target);
       }
     }
-    return known.seen;
+    return known;
   }
   #covered(x: number, y: number, level: number): boolean {
     if (level < 0) return true;
@@ -426,13 +447,17 @@ export class World {
     const [eye, target] = [tileKey(fx, fy, from.level), tileKey(tx, ty, to.level)];
     const [p, q] = [{ x: fx + 0.5, y: fy + 0.5, level: from.level }, { x: tx + 0.5, y: ty + 0.5, level: to.level }];
     const views = this.#viewsFrom(eye, p);
-    let seen = views.get(target);
+    let seen = views.seen.get(target);
     if (seen === undefined) {
       // A wall is in no room: what hangs on it is seen from all those it closes, and without any opening.
       const hung = this.#encloses(tx, ty, to.level);
       const onWall = hung || this.#encloses(fx, fy, from.level);
       seen = (hung && !!a && this.#borders(q, a)) || ((onWall || (this.#opens(a, p, q) && this.#opens(b, p, q))) && this.sight(p, q));
-      if (near(from, to, VIEW_TILES)) views.set(target, seen);
+      if (near(from, to, VIEW_TILES)) {
+        views.seen.set(target, seen);
+        // From any other tile, a ray that goes through a wall goes through an opening: the rooms only spare it.
+        if (onWall || this.opaque(fx, fy, from.level) || this.opaque(tx, ty, to.level)) views.walls.add(target);
+      }
     }
     return seen;
   }
@@ -598,7 +623,7 @@ export class World {
       applyChange(terrain, change);
     }
     zone.levels.set(level, terrain);
-    this.#changedAll = true;
+    this.#changeArea({ ...zoneOrigin(zone.id), level }, ZONE_TILES);
   }
 
   // ---- Encoding ------------------------------------------------------------------------------------------------
@@ -642,6 +667,8 @@ const offset = (a: number, b: number): number => (Math.abs(b - a) < WORLD_TILES 
 
 /** Same level, and within so many tiles along each axis. */
 const near = (a: Pos, b: Pos, tiles: number): boolean => a.level === b.level && Math.abs(a.y - b.y) <= tiles && Math.abs(offset(a.x, b.x)) <= tiles;
+
+const within = (a: Area, at: Pos, tiles: number): boolean => a.level === at.level && at.y >= a.top - tiles && at.y <= a.bottom + tiles && Math.abs(offset((a.left + a.right) / 2, at.x)) <= (a.right - a.left) / 2 + tiles;
 
 /** Whether the line between two places touches a tile, or a square of `half` tiles around its centre. */
 function crosses(from: Vec, to: Vec, tile: Vec, half = 0.5): boolean {

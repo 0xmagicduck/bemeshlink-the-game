@@ -20,7 +20,7 @@ content.structures.byId = (id) => defs[id - 1];
 const SIDE = 12;
 const TICKS = 300;
 
-function measure(what: string, glass: (x: number, y: number) => boolean, running: boolean, door = false, works = false): void {
+function measure(what: string, glass: (x: number, y: number) => boolean, running: boolean, door = false, works = false, travels = false): void {
   const world = new World();
   const area = ZONE_TILES * ZONE_TILES;
   const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), generated: new Map(), wantedAt: 0, read: '' };
@@ -66,6 +66,8 @@ function measure(what: string, glass: (x: number, y: number) => boolean, running
       if (pane) world.remove(pane);
       pane = tick % 2 ? undefined : build(WINDOW, 40, 40);
     }
+    // Somebody else walks along a border of another zone: new chunks every second.
+    if (travels && tick % 10 === 0) for (let y = 0; y < 5; y++) world.knowChunk(chunkIdAt(4 * ZONE_TILES + tick * 3.2, 4 * ZONE_TILES + y * 32, 0), true);
     const from = performance.now();
     for (const p of players) writeSnapshot(world, tick, { known: p.known, chunks: chunksAround(p.pos, 1), reset: false, ghosts: true, eye: p });
     times.push(performance.now() - from);
@@ -87,3 +89,5 @@ for (const running of [false, true]) {
 measure('windows, a door moves every tick', middle, true, true);
 measure('all glass, a door moves every tick', () => true, true, true);
 measure('all glass, a wall moves every tick', () => true, true, false, true);
+measure('all glass, a trip far away', () => true, true, false, false, true);
+measure('same, and a door every tick', () => true, true, true, false, true);

@@ -3,6 +3,7 @@ import {
   Writer, container, rngFrom, serverProtocol, weatherAt, zoneIdAt,
 } from '@bml/shared';
 import { randomInt } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
@@ -30,6 +31,8 @@ const READ_CACHE = 16;
 const RESTART_PAUSE_MS = 1000;
 /** Ten minutes. */
 const TICKS_KEPT = 6000;
+/** Node counts it in every delay it reports. */
+const LOOP_SAMPLE_MS = 1;
 
 type AnyHandler<A extends unknown[]> = (...args: A) => unknown;
 /** What the modules registered. */
@@ -86,8 +89,9 @@ export class Core {
     return this.stopping || this.#restarting;
   }
   tick = 0;
-  /** Of the last ticks: what each took, and how late it began, which is what anything else waits for the event loop. */
-  readonly ticks = { ms: [] as number[], late: [] as number[] };
+  /** Of the last ticks: what each took, and the longest time anything had to wait for the event loop since the one before. */
+  readonly ticks = { ms: [] as number[], blocked: [] as number[] };
+  #loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
   #forcedWeather: Weather | null = null;
   #frames = new Map<string, [number, Uint8Array, boolean][]>();
   #framesScheduled = false;
@@ -132,21 +136,25 @@ export class Core {
     await setup(this);
     this.hooks.systems.sort((a, b) => a.order - b.order);
     await this.services.start();
+    // `stop` came first, and found nothing to save.
+    if (this.stopping) throw new Error('stopped before it was ready');
     this.bus.broadcast('player.presence?', null);
     this.zones.start();
     this.gateway.start();
     this.#flushedAt = performance.now();
+    this.#loopDelay.enable();
     this.#schedule(performance.now() + TICK_MS);
     const port = await this.http.listen();
     this.log('info', 'listening', { port });
     return port;
   }
 
-  /** Saves everything and gives every lease back: another process can take over at once. */
+  /** Saves everything and gives every lease back: another process can take over at once. Rejects, at the very end, if the last seconds could not be saved. */
   async stop(): Promise<void> {
     if (this.stopping) return;
     this.stopping = true;
     clearTimeout(this.#loop);
+    this.#loopDelay.disable();
     this.gateway.stop();
     this.zones.stop();
     for (const z of this.world.zones.values()) for (const hook of this.hooks.zoneUnload) this.guarded('zone unload', () => hook(z));
@@ -156,15 +164,19 @@ export class Core {
       this.services.halt();
     };
     // With the last copy: nothing that still arrives may act on what is already saved.
-    const saved = this.persistence.commit(leaving.map((entity) => ({ entity, owner: null })), close);
-    await Promise.race([saved, new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).catch((e: Error) => this.log('error', 'last flush failed', { error: e.message }));
+    const saved = this.#loop ? this.persistence.commit(leaving.map((entity) => ({ entity, owner: null })), close) : Promise.resolve(close());
+    const failure = await Promise.race([saved, new Promise((_, reject) => setTimeout(() => reject(new Error('shutdown flush timed out')), 10_000).unref())]).then(() => undefined, (e: Error) => e);
+    if (failure) this.log('error', 'last flush failed', { error: failure.message });
     await this.bus.leave();
     await Promise.all([this.services.stop(), this.zones.releaseAll()]);
     // Those connected through another process play on, without waiting for it to notice.
     this.players.sendBack(leaving);
     await this.bus.stop();
     await this.http.close();
-    await this.db.end();
+    const closed = this.db.end();
+    // The last transaction may still hold its connection: no use waiting for it.
+    if (failure) throw failure;
+    await closed;
   }
 
   /**
@@ -225,7 +237,8 @@ export class Core {
       const started = performance.now();
       this.#step();
       this.ticks.ms.push(performance.now() - started);
-      this.ticks.late.push(Math.max(started - next, 0));
+      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, 0));
+      this.#loopDelay.reset();
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
       if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));
