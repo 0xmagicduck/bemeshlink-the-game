@@ -60,7 +60,8 @@ const rod = (pole: Ramp, tone: number, reel: boolean): Draw => (g) => {
   g.c([[0, -22], [6, -16], [8, -8], [8, -3]], 1, 'bone', 5).o(8, -1, 1.6, 2, 1, 'steel', 5, 0, 200).e(8, -6, 1.8, 1.8, 'lamp', 3, 4);
   if (reel) g.over((g) => g.e(3.5, -4, 3, 3, 'steel', 2, 5));
 };
-const bow: Draw = (g) => void g.over((g) => g.c([[1, -19], [5, -14], [3, -6], [1, 0], [3, 6], [5, 14], [1, 19]], 2.6, 'wood', 4)).l(1, -18, 1, 18, 1, 'bone', 5).over((g) => g.b(-0.4, -3, 4, 6, 'rust', 3));
+/** A D: the wood in the hand, the string a hand's breadth behind. */
+const bow: Draw = (g) => void g.l(-8, -18, -8, 18, 1, 'bone', 5).over((g) => g.c([[-9, -20], [-4, -16], [-0.6, -9], [0, 0], [-0.6, 9], [-4, 16], [-9, 20]], 2.8, 'wood', 4)).over((g) => g.b(-2.4, -4, 5, 8, 'rust', 3)).d('bone', 5, [-9, -19], [-9, 18]);
 /** Long arms: pointing up, the trigger on the right. */
 const gun = (stock: Ramp, barrel: Ramp, long: number, extra?: Draw): Draw => (g) => {
   g.over((g) => g.p([[-2, -2], [3, -2], [5.5, 9], [0, 11]], stock, 3));
@@ -128,7 +129,7 @@ export const TOOLS: Record<string, { draw: Draw; low?: true }> = {
   'bolt-rifle': { draw: gun('leaf', 'coal', 24, (g) => g.over((g) => g.l(3.4, -17, 3.4, -7, 3.4, 'coal', 4)).d('woad', 5, [3, -18])) },
   'coil-gun': { draw: (g) => void (g.over((g) => g.l(0, 0, 0, -23, 3, 'steel', 4)), [-19, -14, -9].forEach((y) => g.over((g) => g.b(-3.5, y - 1.5, 7, 3.4, 'rust', 4).f(-3.5, y, 7, 1, 'rust', 2))), g.over((g) => g.p([[-3, -5], [3, -5], [5, 9], [-1, 10]], 'plum', 3)), g.over((g) => g.b(2.6, -6, 4, 7, 'verdi', 3)), g.d('woad', 5, [-1, -24], [0, -24])) },
 };
-const held = (key: string): Draw => key === 'hunting-bow' ? (g) => void g.at(14, 17, 45, 0.82, bow) : key === 'spanner-set' ? (g) => void g.at(16, 20, 0, 1.05, TOOLS[key]!.draw) : TOOLS[key]!.low ? (g) => void g.at(16, 6, 0, 1, TOOLS[key]!.draw) : (g) => void g.at(10.5, 21.5, 45, 1, TOOLS[key]!.draw);
+const held = (key: string): Draw => key === 'hunting-bow' ? (g) => void g.at(20, 12, -45, 0.74, bow) : key === 'spanner-set' ? (g) => void g.at(16, 20, 0, 1.05, TOOLS[key]!.draw) : TOOLS[key]!.low ? (g) => void g.at(16, 6, 0, 1, TOOLS[key]!.draw) : (g) => void g.at(10.5, 21.5, 45, 1, TOOLS[key]!.draw);
 
 const arrow = (head: Ramp, tone: number, feather: Ramp): Draw => (g) => void g.at(16, 16, 45, 1, (g) => g.over((g) => g.l(0, -12, 0, 13, 1.8, 'wood', 4)).over((g) => g.p([[-3.4, -10], [0, -17], [3.4, -10], [0, -11.5]], head, tone)).over((g) => g.p([[0, 7], [-3.4, 10], [-3.4, 15], [0, 12], [3.4, 15], [3.4, 10]], feather, 4)));
 const round = (g: Pic, x: number, y: number, r: number, ramp: Ramp): Pic => g.over((g) => g.e(x, y, r, r, ramp, 1, 5));

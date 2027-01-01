@@ -65,8 +65,8 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
     const foot = w.way === 'side' ? { x: at.x, y: at.y + side * 0.6 } : { x: at.x + side, y: at.y };
     const print = PRINTS[material];
     if (print !== undefined) scene.print(foot, w.way !== 'side', print);
-    if (def?.water) scene.burst(foot, { color: 0x8fc4cc, count: 5, speed: 30 });
-    else if (['rain', 'storm'].includes(world.weather.peek()?.kind ?? '') && world.predicted.level >= 0 && !def?.cover) scene.burst(foot, { color: 0x8fc4cc, count: 2, speed: 22, ms: 260, size: 1 });
+    if (def?.water) scene.burst(foot, { color: 0x8fc4cc, count: 5, speed: 30, look: 'fx.splash' });
+    else if (['rain', 'storm'].includes(world.weather.peek()?.kind ?? '') && world.predicted.level >= 0 && !def?.cover) scene.burst(foot, { color: 0x8fc4cc, count: 2, speed: 22, ms: 260, size: 1, look: 'fx.splash' });
     else if (material === 'sand' || material === 'dirt') scene.burst(foot, { color: def!.color, count: 2, speed: 14, ms: 320 });
     scene.onStep(at, material);
   }

@@ -118,13 +118,17 @@ export type ClientContext = {
      * Never fails: an unknown key gives a placeholder. One tile is 32 pixels; a drawing may be larger, it stands on the
      * bottom of its frame. Keys: `<collection>.<key>` of the content; `<key>.top` for a wall that goes on towards the
      * viewer; `player.<down|up|side>.<0-3>`, side looking right, 1 and 3 a foot forward; `fx.roof`, `fx.roof-ridge`,
-     * `fx.roof-edge` (left) and `fx.roof-eave` (over the front wall).
+     * `fx.roof-edge` (left) and `fx.roof-eave` (over the front wall); `<door>.back` and `<door>.side` (left), its porch over the
+     * roof; `fx.rain`, `fx.snow`, and `~1` for the far ones; `fx.footprint`, `fx.footprint.side`, light, for they take the
+     * colour of the ground.
      */
     get(key: string): Texture;
     /** Lot F gives its atlas here; the last one to answer wins. Call it again with the same function when its drawings change. */
     provide(find: (key: string) => Texture | undefined): void;
     /** Lot F: a player with what he wears and holds, at each image; `step` is one of four, 0 standing. */
     people(draw: (entity: ClientEntity, way: 'down' | 'up' | 'left' | 'right', step: number, ms: number) => Texture): void;
+    /** The colour of a ground at this time of the year, from its key and its own colour. Call `provide` again when it changes. */
+    grounds(color: (key: string, color: number) => number): void;
     /** The same drawing in the interface: `<canvas ref={(c) => c && ctx.sprites.paint(c, 'items.wood')} />`. */
     paint(canvas: HTMLCanvasElement, key: string): void;
   };

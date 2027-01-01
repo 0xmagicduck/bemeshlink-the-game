@@ -1,6 +1,6 @@
 import type { Ramp } from '@bml/shared/rules/f-art/index';
 import { type Draw, type Pic, type Point } from './draw.ts';
-import { type Scenery, mast, piece } from './scenery.ts';
+import { type Scenery, mast, piece, tyre } from './scenery.ts';
 
 /**
  * What lives and what rolls, from the side, looking right. Every drawing is made twice, the second time turned round: the light
@@ -45,7 +45,7 @@ const beast = (o: Beast): Creature => {
       if (dead) {
         // On its side, its legs towards us, its head on the ground.
         const back = -leg * 0.5;
-        g.at(long / 2 + neck[0] * 0.6 + head * 0.4, back - head * 0.5, 28, 1, (g) => skull(g, o, false));
+        g.at(long / 2 + neck[0] * 0.6 + head * 0.4, back - head * 0.5, 28, 1, (g) => skull(g, o, false, true));
         g.over((g) => g.m([[-long / 2 + rump, back - rump * 0.5, rump * 1.1, rump * 0.85], [0, back - rump * 0.5, long * 0.36, rump * 0.75], [long / 2 - chest * 0.8, back - chest * 0.5, chest * 1.1, chest * 0.85]], coat, tone - 2, tone + 1));
         g.at(0, back - chest * 0.5, 0, [1, 0.8], (g) => o.over?.(g, true));
         for (const [x, y] of [[-long * 0.36, -2], [-long * 0.24, 0], [long * 0.2, -2], [long * 0.32, 0]] as const) g.over((g) => g.c([[x, back - 1], [x + leg * 0.35, back * 0.45 + y * 0.5], [x + leg * 0.75, y]], thick, coat, tone - 1).e(x + leg * 0.75, y, thick * 0.6, thick * 0.45, ...feet));
@@ -79,17 +79,21 @@ const beast = (o: Beast): Creature => {
       limb(back, 1, true, false);
       limb(front, -1, false, false);
       const drop = act === 0 ? [1, head * 0.9] : act === 1 ? [head * 0.35, chest * 0.3] : rest ? [0.6, 1] : [0, 0];
-      g.at(bx + front + neck[0] + drop[0]!, by + neck[1] + drop[1]!, act === 1 ? 6 : act === 0 ? 14 : 0, 1, (g) => skull(g, o, act === 1));
+      g.at(bx + front + neck[0] + drop[0]!, by + neck[1] + drop[1]!, act === 1 ? 6 : act === 0 ? 14 : 0, 1, (g) => skull(g, o, act === 1, !!hop && (step > 0 || act !== undefined)));
     },
   };
 };
 const ramp = (r: Ramp, tone: number): [Ramp, number, number] => [r, tone - 2, tone + 1];
-function skull(g: Pic, { mask, coat: fur, tone: fair = 3, head: r, snout, snoutRamp, ears = 'point', eye = ['coal', 0], crown }: Beast, open: boolean): void {
+function skull(g: Pic, { mask, coat: fur, tone: fair = 3, head: r, snout, snoutRamp, ears = 'point', eye = ['coal', 0], crown }: Beast, open: boolean, back = false): void {
   const [coat, tone] = mask ?? [fur, fair];
   const ear = (dx: number, far: boolean): void => {
     const t = tone - (far ? 1 : 0);
     if (ears === 'point') g.over((g) => g.p([[dx - r * 0.45, -r * 0.5], [dx - r * 0.1, -r * 1.7], [dx + r * 0.4, -r * 0.6]], coat, t));
-    if (ears === 'long') g.over((g) => g.c([[dx, -r * 0.6], [dx - r * 0.5, -r * 1.7], [dx - r * 1.1, -r * 2.5]], r * 0.62, coat, t));
+    // Up when it listens, laid back when it runs, with the dark of their hollow.
+    if (ears === 'long') {
+      const tip: Point = back ? [dx - r * 2.1, -r * 1.2] : [dx - r * 0.5, -r * 2.8];
+      g.over((g) => g.c([[dx, -r * 0.5], [(dx + tip[0]) / 2 - r * 0.1, (tip[1] - r * 0.5) / 2], tip], r * 0.64, coat, t)).c([[dx - r * 0.1, -r * 0.9], [(dx + tip[0]) / 2, (tip[1] - r * 0.6) / 2]], 1, coat, t - 2);
+    }
     if (ears === 'round') g.over((g) => g.e(dx - r * 0.1, -r * 0.85, r * 0.4, r * 0.4, coat, t - 1, t + 1));
     if (ears === 'tuft') g.over((g) => g.p([[dx - r * 0.45, -r * 0.5], [dx - r * 0.1, -r * 1.5], [dx + r * 0.4, -r * 0.6]], coat, t)).l(dx - r * 0.1, -r * 1.4, dx - r * 0.15, -r * 2, 1, 'coal', 1);
     if (ears === 'drop') g.over((g) => g.p([[dx - r * 0.5, -r * 0.6], [dx + r * 0.1, -r * 0.7], [dx - r * 0.1, r * 0.5], [dx - r * 0.7, r * 0.3]], coat, t - 1));
@@ -124,14 +128,14 @@ const antlers = (ramp: Ramp, s: number): Draw => (g) => {
 const fur = (ramp: Ramp, tone: number, ...at: readonly (readonly [number, number, number])[]): Draw => (g) => at.forEach(([x, y, l]) => void g.l(x, y, x - l, y + 1, 1, ramp, tone));
 const tusks: Draw = (g) => void g.over((g) => g.c([[5, 3.4], [7.5, 2], [8, -1.5]], 1.4, 'bone', 5));
 const BEASTS: Record<string, Creature> = {
-  hare: beast({ coat: 'wood', tone: 4, belly: ['bone', 4], long: 15, leg: 4.5, rump: 5, chest: 3.8, neck: [4, -4], head: 3.4, snout: 1.8, ears: 'long', tail: 'scut', thick: 2, feet: ['wood', 3], hop: true, size: [38, 30] }),
-  rabbit: beast({ coat: 'stone', tone: 3, belly: ['bone', 3], long: 12, leg: 3, rump: 5, chest: 4, neck: [3, -3], head: 3.6, snout: 1.2, ears: 'long', tail: 'scut', thick: 2, feet: ['stone', 3], hop: true, size: [34, 27] }),
-  'roe-deer': beast({ coat: 'rust', tone: 4, belly: ['bone', 4], long: 24, leg: 13, rump: 6, chest: 5.5, neck: [6, -9], head: 4, snout: 3.4, ears: 'side', tail: 'scut', thick: 2.2, crown: (g) => void g.over((g) => g.l(1, -3.5, 2, -9, 1.2, 'bone', 3).l(-1, -3.5, -1.4, -9, 1.2, 'bone', 4)) }),
+  hare: beast({ coat: 'wood', tone: 4, belly: ['bone', 4], long: 15, leg: 4.5, rump: 5, chest: 3.8, neck: [4, -4], head: 3.4, snout: 1.8, ears: 'long', tail: 'scut', thick: 2, feet: ['wood', 3], hop: true, size: [38, 36] }),
+  rabbit: beast({ coat: 'stone', tone: 3, belly: ['bone', 3], long: 12, leg: 3, rump: 5, chest: 4, neck: [3, -3], head: 3.6, snout: 1.2, ears: 'long', tail: 'scut', thick: 2, feet: ['stone', 3], hop: true, size: [34, 33] }),
+  'roe-deer': beast({ coat: 'rust', tone: 3, belly: ['straw', 4], long: 24, leg: 13, rump: 6, chest: 5.5, neck: [6, -9], head: 4, snout: 3.4, ears: 'side', tail: 'scut', thick: 2.2, crown: (g) => void g.over((g) => g.l(1, -3.5, 2, -9, 1.2, 'bone', 3).l(-1, -3.5, -1.4, -9, 1.2, 'bone', 4)) }),
   'feral-sheep': beast({ coat: 'bone', tone: 4, mask: ['coal', 3], eye: ['lamp', 5], long: 27, leg: 7, rump: 9, chest: 9, neck: [7, -3], head: 4.4, snout: 3, ears: 'side', tail: 'none', thick: 2.6, feet: ['coal', 2], over: (g) => { for (const [x, y] of [[-9, -5], [-3, -7], [4, -6], [9, -3], [-11, 1], [-5, 0], [1, 1], [7, 3], [-7, 5], [0, 6]] as const) g.o(x, y, 3, 2.6, 1, 'bone', 2, 20, 200); }, crown: (g) => void g.over((g) => g.m([[-1, -3.4, 4, 2.8], [2, -3, 2.6, 2.2]], 'bone', 3, 5)) }),
   'red-stag': beast({ coat: 'wood', tone: 3, belly: ['straw', 3], long: 33, leg: 17, rump: 8, chest: 8.5, neck: [8, -12], head: 5, snout: 5, ears: 'side', tail: 'scut', thick: 2.8, crown: antlers('bone', 1), size: [88, 72], over: fur('wood', 1, [13, -5, 3], [15, -2, 3], [14, 2, 3], [11, 5, 3]) }),
   ibex: beast({ coat: 'straw', tone: 3, belly: ['bone', 4], long: 27, leg: 11, rump: 7.5, chest: 8, neck: [6, -7], head: 4.4, snout: 3.6, ears: 'side', tail: 'scut', thick: 3, size: [66, 58], crown: (g) => { for (const [dx, t] of [[2, 1], [-0.6, 3]] as const) g.over((g) => g.c([[dx, -3], [dx - 1, -11], [dx - 6, -17], [dx - 13, -17]], 2.6, 'bone', t)); for (const [x, y] of [[-3, -8], [-5, -12], [-9, -15]] as const) g.f(x, y, 2, 1, 'bone', 1); g.over((g) => g.p([[3, 3.4], [6, 4], [4, 8]], 'wood', 2)); } }),
   rat: beast({ coat: 'stone', tone: 2, long: 14, leg: 2.4, rump: 4.4, chest: 3.4, neck: [3.4, 0], head: 3, snout: 2.8, snoutRamp: ['flesh', 4], ears: 'round', tail: 'thin', thick: 1.6, feet: ['flesh', 4], eye: ['lamp', 4], size: [38, 20] }),
-  fox: beast({ coat: 'rust', tone: 4, belly: ['bone', 5], long: 21, leg: 7.5, rump: 5, chest: 5, neck: [5, -5], head: 4.2, snout: 3.8, snoutRamp: ['bone', 5], ears: 'point', tail: 'brush', thick: 2.2, feet: ['coal', 2], size: [60, 36] }),
+  fox: beast({ coat: 'rust', tone: 3, belly: ['bone', 4], long: 21, leg: 7.5, rump: 5, chest: 5, neck: [5, -5], head: 4.2, snout: 3.8, snoutRamp: ['bone', 5], ears: 'point', tail: 'brush', thick: 2.2, feet: ['coal', 2], size: [60, 36] }),
   'feral-dog': beast({ coat: 'straw', tone: 3, belly: ['bone', 4], long: 24, leg: 9, rump: 5.6, chest: 6.4, neck: [5.5, -6.5], head: 5, snout: 4, ears: 'drop', tail: 'hang', thick: 2.8, feet: ['straw', 4], over: (g) => void g.m([[-4, -3, 7, 3.4], [-9, -1, 4, 4]], 'wood', 2, 3).over((g) => g.l(13.4, -5.4, 12, 1, 2, 'woad', 4)).d('lamp', 5, [13, 1]) }),
   wolf: beast({ coat: 'steel', tone: 3, belly: ['bone', 4], long: 29, leg: 11, rump: 6.6, chest: 8, neck: [6.5, -6], head: 5.4, snout: 5, snoutRamp: ['bone', 4], ears: 'point', tail: 'brush', thick: 3, feet: ['steel', 3], eye: ['lamp', 5], over: fur('steel', 1, [-3, -6, 4], [3, -7, 4], [9, -6, 4], [7, -3, 3], [1, -3, 3], [-8, -3, 3]) }),
   'white-wolf': beast({ coat: 'bone', tone: 4, belly: ['bone', 5], long: 30, leg: 11.5, rump: 7, chest: 8.4, neck: [6.5, -6], head: 5.6, snout: 5, ears: 'point', tail: 'brush', thick: 3.2, feet: ['bone', 3], eye: ['woad', 3], over: fur('steel', 4, [-3, -6, 4], [3, -7, 4], [9, -6, 4], [7, -3, 3], [1, -3, 3], [-8, -3, 3]) }),
@@ -145,12 +149,19 @@ type Bird = { body: [Ramp, number]; wing: [Ramp, number]; head: [Ramp, number]; 
 const bird = ({ body, wing, head, beak, flat, tail: t, r, neck, extra, legs = ['lamp', 2] }: Bird): Creature => ({
   w: Math.ceil(r * 4 + t + 12), h: Math.ceil(r * 3 + neck + 14), wide: r * 1.2, flies: false,
   paint: (g, { step, act, rest, dead }) => {
-    // On its breast, a wing open.
-    if (dead) return void (g.over((g) => g.p([[-r - t * 0.6, -3], [-r * 0.5, -4], [-r * 0.5, -1], [-r - t * 0.6, 0]], wing[0], wing[1] - 1)), g.over((g) => g.m([[0, -r * 0.7, r * 1.4, r * 0.8]], body[0], body[1] - 2, body[1] + 1)), g.over((g) => g.p([[r * 1.9, -3], [r * 2.6, -0.6], [r * 1.8, -0.6]], ...beak)), g.over((g) => g.e(r * 1.5, -2, r * 0.5, r * 0.45, head[0], head[1] - 1, head[1] + 1)), g.over((g) => g.p([[r * 0.7, -r], [-r * 0.2, -r * 2.1], [-r * 1.5, -r * 1.7], [-r * 0.9, -r * 0.5]], wing[0], wing[1])).l(r * 0.2, -r * 1.1, -r * 1, -r * 1.3, 1, wing[0], wing[1] - 2));
+    // On its back, its feet in the air, a wing open on the ground.
+    if (dead) {
+      g.over((g) => g.p([[-r * 1.2, -2], [-r - t, -3], [-r - t, 0], [-r * 1.2, 0]], wing[0], wing[1] - 1)).over((g) => g.p([[-r * 0.6, -r * 0.5], [-r * 1.3, -r * 1.6], [-r * 0.1, -r * 1.3], [r * 0.5, -r * 0.5]], wing[0], wing[1]).l(-r * 0.3, -r * 0.7, -r * 0.9, -r * 1.3, 1, wing[0], wing[1] - 2));
+      for (const x of [-r * 0.3, r * 0.4]) g.l(x, -r * 1.2, x - 1, -r * 2.1, 1, ...legs).c([[x - 2.5, -r * 2.1 - 1], [x - 1, -r * 2.1], [x + 1, -r * 2.1 - 1.4]], 1, ...legs);
+      g.over((g) => g.m([[0, -r * 0.75, r * 1.4, r * 0.8], [r * 1.1, -r * 0.5, r * 0.7, r * 0.5]], body[0], body[1] - 2, body[1] + 1));
+      return void (g.over((g) => g.p([[r * 2.2, -2.6], [r * 3, -1.4], [r * 2.2, -0.4]], ...beak)), g.over((g) => g.e(r * 1.9, -r * 0.45, r * 0.52, r * 0.45, head[0], head[1] - 1, head[1] + 1)).d(head[0] === 'coal' ? 'bone' : 'coal', head[0] === 'coal' ? 5 : 0, [r * 1.9, -r * 0.45 - 1]));
+    }
     const air = act !== undefined || step % 2 === 1;
     const y = act !== undefined ? -r - 9 : -r - 4 - (step % 2);
     if (act === undefined) for (const s of [-1, 1]) g.l(s * 1.4, y + r * 0.7, s * 1.4 + (step ? s * (step - 2) * 2 : 0), -1, 1, ...legs).f(s * 1.4 + (step ? s * (step - 2) * 2 : 0), -1, 3, 1, ...legs);
-    g.over((g) => g.p([[-r * 0.8, y - r * 0.3], [-r * 0.8, y + r * 0.5], [-r - t, y + (t > 8 ? 4 : 0)], [-r - t, y - 2]], wing[0], wing[1] - 1));
+    // A few long feathers, barred; or a short fan.
+    if (t > 8) for (const [lift, k, far] of [[1, 0.72, 1], [-4, 0.86, 1], [-2, 1, 0]] as const) g.over((g) => { g.l(-r * 0.7, y, -r - t * k, y + lift, 4, wing[0], wing[1] - far, 1.2); for (let i = 1; i < 4; i++) g.f(-r * 0.9 - t * k * i * 0.24, y + lift * i * 0.24 - 1, 1, 3, wing[0], 1); });
+    else g.over((g) => g.p([[-r * 0.8, y - r * 0.3], [-r * 0.8, y + r * 0.5], [-r - t, y], [-r - t, y - 2]], wing[0], wing[1] - 1));
     g.over((g) => g.m([[0, y, r * 1.3, r], [r * 0.8, y - neck * 0.3, r * 0.6, r * 0.7], [r * 1.1, y - neck * 0.7, r * 0.42, r * 0.6]], body[0], body[1] - 2, body[1] + 1));
     if (act === undefined) g.over((g) => g.p([[r * 0.5, y - r * 0.5], [r * 0.6, y + r * 0.3], [-r * 0.6, y + r * 0.6], [-r * 1.5, y]], wing[0], wing[1]).l(r * 0.1, y + r * 0.2, -r * 1.1, y + r * 0.2, 1, wing[0], wing[1] - 2));
     else g.over((g) => g.p(act === 0 ? [[r * 0.6, y - r * 0.4], [-r * 0.6, y - r * 2.6], [-r * 1.4, y - r * 2.2], [-r * 0.8, y]] : [[r * 0.6, y - r * 0.4], [r * 0.2, y + r * 1.7], [-r * 1.2, y + r * 1.4], [-r * 0.8, y - r * 0.4]], wing[0], wing[1]).l(0, y - r * 0.2, -r * 0.8, y + (act === 0 ? -r * 1.8 : r), 1, wing[0], wing[1] - 2));
@@ -166,15 +177,15 @@ const CRAWLERS: Record<string, Creature> = {
   crow: bird({ body: ['coal', 3], wing: ['coal', 2], head: ['coal', 3], beak: ['coal', 4], tail: 6, r: 5, neck: 5, legs: ['coal', 4] }),
   'cave-bat': {
     w: 48, h: 44, wide: 10, flies: true,
-    paint(g, { step, act, dead }) {
-      const y = dead ? -4 : -22 - (act === 1 ? -5 : 0);
-      const lift = dead ? 3 : act === 0 ? -9 : act === 1 ? 7 : [-7, 0, 6, 0][step]!;
+    paint(g, { step, act, rest, dead }) {
+      const y = dead ? -4 : rest ? -20 : -22 - (act === 1 ? -5 : 0);
+      const lift = dead ? 3 : act === 0 ? -9 : act === 1 ? 7 : rest ? 4 : [-7, 0, 6, 0][step]!;
       for (const s of [1, -1]) g.over((g) => g.p([[s * 2, y - 2], [s * 10, y + lift - 3], [s * 20, y + lift], [s * 17, y + lift * 0.4 + 6], [s * 12, y + lift * 0.4 + 3], [s * 8, y + 7], [s * 2, y + 4]], 'plum', s > 0 ? 1 : 2)).l(s * 2, y - 1, s * 10, y + lift - 2, 1, 'plum', 3).l(s * 10, y + lift - 2, s * 12, y + lift * 0.4 + 3, 1, 'plum', 3);
       g.over((g) => g.p([[-4, y - 4], [-3, y - 9], [0, y - 5], [3, y - 9], [4, y - 4]], 'plum', 2)).over((g) => g.m([[0, y - 2, 4.4, 4], [0, y + 2, 3.6, 5]], 'coal', 2, 4)).d('lamp', 5, [-2, y - 3], [1, y - 3]).d('bone', 5, [-1, y], [1, y]);
     },
   },
   'shore-crab': {
-    w: 46, h: 30, wide: 15,
+    w: 46, h: 38, wide: 15,
     paint(g, { step, act, rest, dead }) {
       const y = -8 + (rest ? 1 : 0) + (dead ? 3 : 0);
       for (const s of [1, -1]) for (let i = 0; i < 3; i++) g.over((g) => g.c([[s * 6, y + 1], [s * (10 + i * 2), y - 1 + i * 2], [s * (11 + i * 2.6) + [0, 1, 0, -1][(step + i) % 4]!, dead ? -2 : 0]], 1.6, 'verdi', s > 0 ? 2 : 3));
@@ -202,17 +213,17 @@ const CRAWLERS: Record<string, Creature> = {
     },
   },
   scorpion: {
-    w: 46, h: 36, wide: 14,
-    paint(g, { step, act, dead }) {
+    w: 46, h: 40, wide: 14,
+    paint(g, { step, act, rest, dead }) {
       const k = [0, 1, 0, -1];
       for (const d of [3, 0]) for (let i = 0; i < 4; i++) g.over((g) => g.c([[-5 + i * 4 + d * 0.4, -4 - d * 0.3], [-9 + i * 6 + d * 0.4, -4 - d * 0.6], [-13 + i * 8 + k[(step + i) % 4]!, 1 - d * 0.5]], 1.4, 'lamp', d ? 1 : 2));
-      const end: Point = dead ? [-20, -2] : act === 1 ? [13, -19] : act === 0 ? [-8, -28] : [-1, -24];
-      const tail: Point[] = dead ? [[-7, -5], [-13, -4], end] : [[-7, -6], [-14, -10], [-15, -18], [-9, act === 1 ? -25 : -24], end];
+      const end: Point = dead ? [-20, -2] : act === 1 ? [13, -19] : act === 0 ? [-8, -28] : rest ? [-3, -20] : [-1, -24];
+      const tail: Point[] = dead ? [[-7, -5], [-13, -4], end] : [[-7, -6], [-14, -10], [-15, rest ? -16 : -18], [-9, act === 1 ? -25 : rest ? -21 : -24], end];
       for (let i = 1; i < tail.length; i++) g.over((g) => g.l(...tail[i - 1]!, ...tail[i]!, 4 - i * 0.5, 'lamp', 2, 3.6 - i * 0.5));
       g.over((g) => g.e(end[0], end[1], 2.6, 2.4, 'lamp', 2, 4)).over((g) => g.p([[end[0] + 1, end[1] - 1.4], [end[0] + 5, end[1] + 3], [end[0] + 1, end[1] + 1.6]], 'coal', 3));
       g.over((g) => g.m([[-4, -5, 6, 3.6], [3, -5, 6, 4]], 'lamp', 0, 3)).f(-6, -7, 1, 4, 'lamp', 0).f(-3, -8, 1, 5, 'lamp', 0).f(0, -8, 1, 5, 'lamp', 0).d('coal', 0, [7, -7]);
-      const reach = act === 1 ? 3 : 0;
-      for (const [dy, t] of [[-3, 1], [0, 3]] as const) g.over((g) => g.c([[7, -5 + dy], [12 + reach, -8 + dy]], 2, 'lamp', t)).over((g) => g.p([[11 + reach, -9 + dy], [15 + reach, -12 + dy], [20 + reach, -10 + dy], [16 + reach, -8.6 + dy], [20 + reach, -6 + dy], [14 + reach, -5 + dy]], 'lamp', t));
+      const [reach, wide] = [act === 1 ? 3 : 0, rest ? 1.6 : 0];
+      for (const [dy, t] of [[-3, 1], [0, 3]] as const) g.over((g) => g.c([[7, -5 + dy], [12 + reach, -8 + dy]], 2, 'lamp', t)).over((g) => g.p([[11 + reach, -9 + dy], [15 + reach, -12 + dy], [20 + reach - wide, -10 + dy - wide], [16 + reach, -8.6 + dy], [20 + reach - wide, -6 + dy + wide], [14 + reach, -5 + dy]], 'lamp', t));
     },
   },
   'blind-salamander': {
@@ -246,63 +257,68 @@ const CRAWLERS: Record<string, Creature> = {
 };
 
 // ---- Machines -----------------------------------------------------------------------------------------------------------------------------------
-const tyre = (g: Pic, x: number, r: number, turn = 0, hub: Ramp = 'steel'): Pic => g.over((g) => g.e(x, -r, r, r, 'coal', 1, 3)).over((g) => g.e(x, -r, r * 0.5, r * 0.5, hub, 2, 5)).at(x, -r, turn * 30, 1, (g) => g.l(-r * 0.4, 0, r * 0.4, 0, 1, hub, 1));
-const eye = (g: Pic, x: number, y: number, act?: number): Pic => g.f(x, y, 2, 2, 'lamp', act === 1 ? 5 : 4);
+const eye = (g: Pic, x: number, y: number, act?: number, rest = false): Pic => g.f(x, y, 2, 2, 'lamp', rest ? 2 : act === 1 ? 5 : 4);
 const MACHINES: Record<string, Creature> = {
   'lawn-robot': {
     w: 46, h: 30, wide: 17, steps: 2,
-    paint(g, { step, act, dead }) {
+    paint(g, { step, act, rest, dead }) {
       if (act !== undefined) g.over((g) => g.p([[14, -2], [22, -4], [22, -1]], 'steel', 5)).over((g) => g.p([[10, -1], [18, 1], [10, 1]], 'steel', 4));
-      g.over((g) => g.p([[-17, -4], [-16, -11], [-8, -16], [6, -16], [15, -10], [17, -4]], 'leaf', 3)).p([[-14, -11], [-7, -15], [5, -15], [10, -12]], 'leaf', 5, 0).f(-17, -5, 34, 1, 'coal', 2);
-      g.over((g) => g.b(-5, -19, 10, 5, 'coal', 3)).f(-3, -17, 6, 1, dead ? 'coal' : 'verdi', dead ? 1 : 5);
-      eye(g, 12, -9, act);
+      // It jolts over the tufts it cuts.
+      g.at(0, -(step % 2), 0, 1, (g) => {
+        g.over((g) => g.p([[-17, -4], [-16, -11], [-8, -16], [6, -16], [15, -10], [17, -4]], 'leaf', 3)).p([[-14, -11], [-7, -15], [5, -15], [10, -12]], 'leaf', 5, 0).f(-17, -5, 34, 1, 'coal', 2);
+        g.over((g) => g.b(-5, -19, 10, 5, 'coal', 3))
+          .f(-3, -18, 6, 3, dead ? 'coal' : rest ? 'lamp' : 'verdi', dead ? 1 : rest ? 2 : 4).f(-2, -17, rest ? 2 : 4, 1, dead ? 'coal' : rest ? 'lamp' : 'verdi', dead ? 1 : 5);
+        eye(g, 12, -9, act, rest);
+      });
       tyre(g, -9, 6, step);
       tyre(g, 11, 3.6, step);
-      for (const [x, y] of [[16, -2], [19, -1], [-18, -1]] as const) g.p([[x, y + 1], [x + 1, y - 3], [x + 2, y + 1]], 'leaf', 4, 0);
+      for (const [x, y] of step % 2 ? ([[15, -1], [18, -3], [-20, -2]] as const) : ([[16, -2], [19, -1], [-18, -1]] as const)) g.p([[x, y + 1], [x + 1, y - 3], [x + 2, y + 1]], 'leaf', 4, 0);
     },
   },
   'parcel-drone': {
     w: 56, h: 52, wide: 15, flies: true,
-    paint(g, { step, act, dead }) {
-      const y = dead ? -9 : -32 + (step % 2) + (act === 1 ? 6 : act === 0 ? -3 : 0);
+    paint(g, { step, act, rest, dead }) {
+      const y = dead ? -9 : -32 + (step % 2) + (rest ? 2 : 0) + (act === 1 ? 6 : act === 0 ? -3 : 0);
       for (const x of [-20, 20]) {
         g.over((g) => g.l(x * 0.4, y, x, y - 4, 2.4, 'steel', 3)).over((g) => g.b(x - 2, y - 8, 4, 5, 'coal', 3));
-        if (step % 2) g.f(x - 8, y - 9, 16, 1, 'steel', 5).f(x - 4, y - 10, 8, 1, 'steel', 4);
+        // One sees them stop, or nearly.
+        if (rest) g.f(x - 3, y - 9, 7, 1, 'steel', 5).f(x - 1, y - 10, 2, 1, 'steel', 4);
+        else if (step % 2) g.f(x - 8, y - 9, 16, 1, 'steel', 5).f(x - 4, y - 10, 8, 1, 'steel', 4);
         else g.f(x - 6, y - 10, 12, 1, 'steel', 5).f(x - 9, y - 9, 6, 1, 'steel', 4).f(x + 3, y - 9, 6, 1, 'steel', 4);
       }
       g.over((g) => g.m([[0, y, 12, 6.4], [4, y - 1, 9, 5.4]], 'steel', 2, 5)).f(-8, y + 1, 15, 1, 'woad', 3);
       g.over((g) => g.e(10, y + 1, 3, 3, 'coal', 1, 3));
-      eye(g, 10, y, act);
+      eye(g, 10, y, act, rest);
       g.l(-6, y + 6, -6, y + 10, 1, 'coal', 4).l(6, y + 6, 6, y + 10, 1, 'coal', 4).over((g) => g.b(-8, y + 9, 16, 11, 'wood', 4)).f(-1, y + 9, 3, 11, 'straw', 4).f(-6, y + 15, 4, 2, 'bone', 5);
     },
   },
   'street-sweeper': {
     w: 74, h: 54, wide: 30, steps: 2,
-    paint(g, { step, act, dead }) {
+    paint(g, { step, act, rest, dead }) {
       g.over((g) => g.p([[-28, -8], [-28, -33], [-4, -38], [6, -38], [6, -8]], 'lamp', 3)).f(-25, -18, 28, 3, 'coal', 2).f(-24, -30, 1, 9, 'lamp', 1).f(-19, -31, 1, 10, 'lamp', 1).f(-14, -32, 1, 11, 'lamp', 1);
       g.over((g) => g.p([[6, -8], [6, -40], [20, -40], [27, -22], [27, -8]], 'bone', 4)).p([[10, -24], [10, -37], [18, -37], [23, -24]], dead ? 'coal' : 'woad', dead ? 1 : 2, 0);
       if (!dead) g.p([[10, -24], [10, -37], [14, -37], [12, -24]], 'woad', 4, 0);
-      g.over((g) => g.b(9, -44, 7, 4, 'lamp', dead ? 1 : 5));
-      eye(g, 24, -16, act);
+      g.over((g) => g.b(9, -44, 7, 4, 'lamp', dead || rest ? 1 : 5));
+      eye(g, 24, -16, act, rest);
       g.f(-28, -9, 55, 3, 'coal', 2);
       tyre(g, -18, 7, step);
       tyre(g, 10, 6, step);
-      const bx = 27 + (act === 1 ? 4 : act === 0 ? -2 : 0);
+      const bx = 27 + (act === 1 ? 4 : act === 0 ? -2 : rest ? -1 : 0);
       g.over((g) => g.l(20, -10, bx, -7, 2.4, 'steel', 3)).over((g) => g.p([[bx - 7, 0], [bx - 4, -7], [bx + 4, -7], [bx + 7, 0]], 'straw', 3));
       for (let i = 0; i < 4; i++) g.l(bx - 3 + i * 2, -6, bx - 5 + i * 3 + (step ? 1 : 0), 0, 1, 'straw', i % 2 ? 5 : 1);
     },
   },
   'watch-unit': {
-    w: 66, h: 44, wide: 19,
+    w: 66, h: 50, wide: 19,
     paint(g, { step, act, rest, dead }) {
       const y = dead ? -8 : -22 - (step % 2) + (act === 0 ? 3 : 0);
       const fwd = act === 1 ? 5 : act === 0 ? -2 : 0;
       const leg = (x: number, s: number, far: boolean): void => {
         const r = [0, 1, 0, -1][step]! * s * 4;
-        g.over((g) => g.l(x, y + 3, x - 4 + r * 0.4, dead ? -3 : y / 2, 3.4, 'steel', far ? 2 : 3)).over((g) => g.l(x - 4 + r * 0.4, dead ? -3 : y / 2, x + r, -1.4, 2.4, 'coal', far ? 2 : 4)).over((g) => g.b(x + r - 2, -2, 5, 2, 'coal', 3));
+        g.over((g) => g.l(x + fwd, y + 3, x - 4 + r * 0.4, dead ? -3 : y / 2, 3.4, 'steel', far ? 2 : 3)).over((g) => g.l(x - 4 + r * 0.4, dead ? -3 : y / 2, x + r, -1.4, 2.4, 'coal', far ? 2 : 4)).over((g) => g.b(x + r - 2, -2, 5, 2, 'coal', 3));
       };
       leg(-9, -1, true); leg(13, 1, true);
-      g.over((g) => g.l(-14, y - 2, -21, y - 9, 1.6, 'coal', 4));
+      g.over((g) => g.l(-14 + fwd, y - 2, -21 + fwd, y - 9, 1.6, 'coal', 4));
       g.over((g) => g.p([[-15 + fwd, y - 4], [-11 + fwd, y - 8], [12 + fwd, y - 8], [16 + fwd, y - 3], [13 + fwd, y + 5], [-12 + fwd, y + 5]], 'steel', 3)).f(-10 + fwd, y - 5, 12, 1, 'steel', 5).b(-9 + fwd, y - 2, 13, 5, 'lamp', 3).f(-6 + fwd, y - 2, 2, 5, 'coal', 1).f(-1 + fwd, y - 2, 2, 5, 'coal', 1);
       leg(-12, 1, false); leg(10, -1, false);
       const hy = y - 9 + (rest ? 2 : 0) + (act === 1 ? 4 : 0);
@@ -326,13 +342,13 @@ const BOSSES: Record<string, Creature> = {
     } }),
   'night-harvester': {
     w: 168, h: 116, wide: 70, steps: 2,
-    paint(g, { step, act, dead }) {
+    paint(g, { step, act, rest, dead }) {
       // Its back full of grain, its cab empty.
       g.over((g) => g.p([[-62, -22], [-66, -66], [-58, -74], [10, -74], [14, -22]], 'lamp', 2)).f(-60, -64, 68, 2, 'lamp', 4).f(-60, -46, 70, 7, 'pine', 2).f(-60, -46, 70, 1, 'pine', 4);
       g.p([[-54, -74], [-44, -82], [-16, -84], [2, -74]], 'straw', 4);
       for (let x = -56; x < 6; x += 9) g.f(x, -34, 5, 9, 'lamp', 1).f(x, -34, 5, 1, 'lamp', 0);
       g.over((g) => g.p([[10, -26], [10, -96], [34, -96], [44, -58], [44, -26]], 'lamp', 3)).p([[15, -58], [15, -91], [31, -91], [39, -58]], 'coal', 1, 0).p([[15, -58], [15, -91], [20, -91], [17, -58]], 'woad', 2, 0);
-      if (!dead) for (const x of [14, 22, 30]) g.over((g) => g.b(x, -102, 6, 6, 'lamp', act === 1 ? 5 : 4)).f(x + 1, -100, 4, 3, 'lamp', 5);
+      if (!dead) for (const x of [14, 22, 30]) g.over((g) => g.b(x, -102, 6, 6, 'lamp', act === 1 ? 5 : rest ? 3 : 4)).f(x + 1, -100, 4, 3, 'lamp', rest ? 4 : 5);
       g.over((g) => g.c([[-30, -74], [-34, -98], [-62, -104], [-74, -98]], 7, 'lamp', 3)).over((g) => g.p([[-80, -101], [-70, -101], [-69, -92], [-79, -92]], 'coal', 2));
       g.over((g) => g.l(-6, -74, -6, -90, 5, 'coal', 3)).f(-62, -24, 106, 5, 'coal', 2).f(20, -38, 1, 12, 'lamp', 1).f(23, -52, 14, 1, 'lamp', 1);
       tyre(g, -42, 17, step, 'straw').over((g) => g.o(-42, -17, 13, 13, 1.4, 'coal', 4));
@@ -340,7 +356,7 @@ const BOSSES: Record<string, Creature> = {
       // The reel, low to sweep, high to threaten.
       const ry = act === 0 ? -34 : act === 1 ? -15 : -20;
       g.over((g) => g.l(40, -30, 62, ry, 6, 'lamp', 2)).over((g) => g.p([[48, -4], [54, -18], [80, -8], [81, 0], [50, 0]], 'rust', 3));
-      for (let i = 0; i < 6; i++) g.at(62, ry, i * 60 + step * 30 + (act === 1 ? 15 : 0), 1, (g) => g.l(0, 0, 15, 0, 2, 'rust', 4).over((g) => g.b(13, -5, 3, 10, 'straw', 4)));
+      for (let i = 0; i < 6; i++) g.at(62, ry, i * 60 + (rest ? 30 : step * 30) + (act === 1 ? 15 : 0), 1, (g) => g.l(0, 0, 15, 0, 2, 'rust', 4).over((g) => g.b(13, -5, 3, 10, 'straw', 4)));
       g.over((g) => g.e(62, ry, 4, 4, 'coal', 2, 4));
       for (let x = 50; x < 82; x += 4) g.p([[x, 0], [x + 1.6, -5], [x + 3, 0]], 'steel', 5, 0);
     },
@@ -372,7 +388,7 @@ const BOSSES: Record<string, Creature> = {
   },
   'harbour-crane': {
     w: 176, h: 172, wide: 62, steps: 2,
-    paint(g, { step, act, dead }) {
+    paint(g, { step, act, rest, dead }) {
       g.over((g) => g.b(-52, -12, 30, 11, 'coal', 2)).over((g) => g.b(16, -12, 30, 11, 'coal', 2));
       for (const x of [-46, -37, -28, 22, 31, 40]) g.over((g) => g.e(x, -4, 4, 4, 'steel', 1, 4));
       for (const x of [-46, -28, 22, 40]) g.over((g) => g.l(x, -12, x * 0.72, -68, 5, 'lamp', x < 0 ? 3 : 2));
@@ -380,12 +396,14 @@ const BOSSES: Record<string, Creature> = {
       g.over((g) => g.b(-42, -78, 76, 12, 'lamp', 3)).f(-42, -72, 76, 3, 'coal', 1);
       for (let x = -40; x < 32; x += 8) g.p([[x, -69], [x + 4, -72], [x + 8, -72], [x + 4, -69]], 'lamp', 4, 0);
       g.over((g) => g.b(-34, -108, 38, 30, 'bone', 3)).f(-30, -84, 30, 1, 'bone', 1).f(-28, -99, 9, 7, 'coal', 2).f(-15, -99, 9, 7, 'coal', 2).p([[-30, -108], [-24, -98], [-27, -88], [-32, -92]], 'rust', 3, 0);
-      g.over((g) => g.b(2, -102, 18, 22, 'steel', 3)).f(5, -99, 12, 10, dead ? 'coal' : 'lamp', dead ? 1 : act === 1 ? 5 : 4).f(10.5, -99, 1, 10, 'coal', 2);
+      g.over((g) => g.b(2, -102, 18, 22, 'steel', 3)).f(5, -99, 12, 10, dead ? 'coal' : 'lamp', dead ? 1 : act === 1 ? 5 : rest ? 2 : 4).f(10.5, -99, 1, 10, 'coal', 2);
       // The arm, its cable and the magnet, which falls when it strikes.
       const [ax, ay] = [68, dead ? -60 : -152 + step];
       g.over((g) => mast2(g, 4, -106, ax, ay)).over((g) => g.l(-20, -108, -16, -138, 3, 'lamp', 3)).l(-16, -138, ax, ay, 1, 'coal', 4).l(-16, -138, -32, -108, 1, 'coal', 4);
       const my = dead ? -12 : act === 1 ? -14 : act === 0 ? -116 : -88;
-      g.l(ax - 1, ay, ax - 1, my - 8, 1, 'coal', 4).l(ax + 2, ay, ax + 2, my - 8, 1, 'coal', 4).over((g) => g.p([[ax - 6, my - 2], [ax - 2, my - 9], [ax + 3, my - 9], [ax + 7, my - 2]], 'steel', 4)).over((g) => g.b(ax - 11, my - 3, 23, 9, 'coal', 3)).f(ax - 11, my + 4, 23, 2, 'steel', 5);
+      // It swings in the wind when nothing calls it.
+      const mx = ax + (rest ? 3 : 0);
+      g.l(mx - 1, ay, mx - 1, my - 8, 1, 'coal', 4).l(ax + 2, ay, mx + 2, my - 8, 1, 'coal', 4).over((g) => g.p([[mx - 6, my - 2], [mx - 2, my - 9], [mx + 3, my - 9], [mx + 7, my - 2]], 'steel', 4)).over((g) => g.b(mx - 11, my - 3, 23, 9, 'coal', 3)).f(mx - 11, my + 4, 23, 2, 'steel', 5);
       if (act !== undefined) g.c([[ax - 9, my + 8], [ax - 5, my + 12], [ax - 8, my + 15]], 1.2, 'woad', 5).c([[ax + 7, my + 8], [ax + 3, my + 11], [ax + 6, my + 15]], 1.2, 'woad', 5);
     },
   },

@@ -3,11 +3,15 @@ import { type Draw, type Pic, type Point, dice } from './draw.ts';
 
 /**
  * Small things lying on a ground, set down here and there by the client: the ground itself is a colour and its relief. Four for
- * each ground, never with an outline: they belong to the map. A whole tile that follows its neighbours ends in `.h` or `.v`.
+ * each ground or up to eight, the quiet ones twice; never with an outline: they belong to the map. A whole tile that follows its
+ * neighbours ends in `.h` or `.v`, a find is `.rare`, and `@winter` takes the place of the plain one in that season.
  */
 const W = 20;
 const H = 14;
 type Mark = Draw;
+/** Longer than a tuft: a joint, a seam. */
+type Long = { w: number; h: number; paint: Draw };
+const long = (w: number, h: number, paint: Draw): Long => ({ w, h, paint });
 const grass = (ramp: Ramp, tone: number, ...at: (readonly [x: number, y: number, h: number])[]): Mark => (g) => at.forEach(([x, y, h], i) => void g.p([[x - 1, y], [x + 1, y], [x + (i % 2 ? 2 : -2), y - h]], ramp, tone + (i % 2), 0).p([[x, y], [x + 1.6, y], [x + (i % 2 ? 0 : 2), y - h * 0.8]], ramp, tone, 0));
 const specks = (ramp: Ramp, tone: number, ...at: Point[]): Mark => (g) => g.d(ramp, tone, ...at);
 const pebble = (g: Pic, x: number, y: number, r: number, ramp: Ramp, tone: number): Pic => g.e(x, y + 0.7, r, r * 0.7, ramp, tone - 2, tone - 2).e(x, y, r, r * 0.7, ramp, tone - 1, tone);
@@ -18,7 +22,20 @@ const wave = (ramp: Ramp, tone: number, ...at: (readonly [x: number, y: number, 
 const mix = (...marks: Mark[]): Mark => (g) => marks.forEach((m) => m(g));
 const leaf = (g: Pic, x: number, y: number, ramp: Ramp, tone: number): Pic => g.p([[x - 2, y], [x, y - 1.6], [x + 2.4, y], [x, y + 1.6]], ramp, tone, 0);
 
-const MARKS: Record<string, readonly Mark[]> = {
+// ---- Made by people: joints, slabs, seams ------------------------------------------------------------------------------------------------------
+const kerb = long(64, 3, (g) => void g.f(0, 1, 64, 1, 'stone', 2).f(0, 2, 40, 1, 'stone', 4).f(25, 1, 2, 1, 'stone', 3).f(50, 1, 3, 1, 'stone', 3));
+const across = long(3, 50, (g) => void g.f(1, 0, 1, 50, 'stone', 2).f(2, 6, 1, 30, 'stone', 4).f(1, 19, 1, 3, 'stone', 3));
+const slab = long(30, 20, (g) => void g.f(0, 0, 30, 20, 'stone', 2).f(1, 1, 28, 18, 'stone', 4).d('stone', 3, [5, 5], [6, 5], [19, 13], [22, 8], [11, 15]).d('stone', 5, [1, 1], [2, 1], [1, 2]));
+const weeds = long(40, 8, (g) => void g.f(0, 5, 40, 1, 'stone', 2).p([[6, 6], [8, 6], [5, 1]], 'leaf', 3, 0).p([[8, 6], [10, 6], [11, 2]], 'leaf', 2, 0).p([[24, 6], [26, 6], [24, 2]], 'leaf', 3, 0).p([[27, 6], [28, 6], [30, 3]], 'leaf', 2, 0).d('leaf', 3, [14, 4], [33, 4], [34, 4]));
+const worn: Mark = specks('steel', 4, [4, 5], [9, 9], [14, 4], [16, 10]);
+const grit: Mark = specks('steel', 2, [3, 9], [8, 4], [12, 8], [17, 6]);
+/** A plate in its rim, hatched so that no foot slips. */
+const manhole: Mark = (g) => {
+  g.e(10, 7.5, 9.5, 6.5, 'steel', 0, 0).e(10, 7, 9, 6, 'steel', 3, 4).e(10, 7, 7.4, 4.8, 'steel', 0, 0).over((g) => g.e(10, 7, 6.6, 4.1, 'steel', 2, 2).clip((x, y) => (Math.floor(x) + Math.floor(y)) % 3 > 0), false);
+  g.d('steel', 1, [5, 7], [14, 6]);
+};
+
+const MARKS: Record<string, readonly (Mark | Long)[]> = {
   grass: [grass('pine', 3, [5, 10, 5], [8, 11, 6], [11, 10, 5]), grass('leaf', 2, [4, 9, 4], [13, 12, 5], [16, 11, 4]), mix(grass('pine', 3, [6, 11, 4]), flower('bone', 5, [12, 6])), (g) => void [[6, 6], [9, 8], [12, 5]].forEach(([x, y]) => g.d('pine', 4, [x!, y!], [x! + 1, y!], [x!, y! + 1], [x! - 1, y!]))],
   meadow: [mix(grass('leaf', 2, [4, 11, 6], [8, 12, 5]), flower('lamp', 3, [13, 6])), mix(grass('leaf', 2, [5, 11, 5], [15, 12, 6]), flower('plum', 3, [9, 5])), flower('bone', 3, [6, 5], [13, 8]), grass('leaf', 2, [4, 12, 7], [7, 11, 5], [12, 12, 7], [15, 11, 5])],
   dirt: [pebbles('stone', 3, [5, 6, 2], [10, 9, 1.6]), crack('wood', 1, [3, 5], [8, 7], [12, 5], [17, 8]), mix(grass('leaf', 2, [8, 10, 4]), pebbles('bone', 2, [14, 8, 1.6])), specks('wood', 4, [4, 5], [9, 8], [14, 4], [12, 10])],
@@ -36,18 +53,41 @@ const MARKS: Record<string, readonly Mark[]> = {
   snow: [(g) => void g.c([[3, 9], [8, 7], [14, 8]], 1, 'steel', 4).f(5, 6, 5, 1, 'bone', 5), specks('bone', 5, [5, 5], [11, 8], [15, 4]), (g) => void g.e(9, 8, 5, 2, 'steel', 4, 5).f(6, 6, 5, 1, 'bone', 5), mix(grass('straw', 3, [8, 10, 4]), specks('bone', 5, [13, 6]))],
   ice: [crack('bone', 5, [2, 4], [7, 7], [11, 5], [17, 9]), crack('bone', 5, [5, 11], [8, 7], [14, 4]), (g) => void g.l(5, 9, 10, 4, 1, 'bone', 5).l(8, 10, 13, 5, 1, 'bone', 5), specks('bone', 5, [8, 6], [9, 6], [8, 7])],
   dune: [(g) => void g.c([[1, 9], [6, 6], [12, 6], [18, 9]], 1, 'straw', 5).c([[3, 11], [9, 8], [15, 10]], 1, 'straw', 3), wave('straw', 4, [3, 5, 9], [7, 9, 8]), wave('straw', 5, [4, 7, 10]), specks('straw', 5, [5, 6], [11, 8], [14, 5])],
-  asphalt: [crack('steel', 1, [2, 4], [6, 6], [8, 10], [13, 9], [17, 12]), (g) => void g.p([[4, 4], [14, 3], [16, 9], [5, 11]], 'steel', 2, 0), mix(crack('steel', 1, [4, 9], [9, 7], [15, 8]), grass('leaf', 2, [9, 8, 4])), (g) => void g.o(10, 7, 5, 3.6, 1, 'steel', 1).f(7, 6, 6, 1, 'steel', 2).f(7, 8, 6, 1, 'steel', 2)],
-  pavement: [(g) => void g.f(3, 6, 14, 1, 'stone', 3), mix((g) => void g.f(2, 8, 15, 1, 'stone', 3), grass('leaf', 2, [7, 8, 4], [13, 8, 3])), crack('stone', 2, [4, 2], [8, 6], [7, 11]), (g) => void g.o(10, 7, 5, 3.4, 1, 'stone', 3).f(8, 6, 5, 1, 'stone', 3)],
+  asphalt: [worn, grit, long(26, 24, crack('steel', 2, [2, 3], [7, 8], [11, 9], [15, 15], [23, 21])), worn, long(26, 24, mix(crack('steel', 2, [3, 22], [8, 16], [13, 14], [18, 6], [24, 2]), crack('steel', 2, [13, 14], [18, 17]))), grit, long(34, 20, (g) => void g.p([[2, 2], [30, 1], [32, 16], [18, 18], [4, 17]], 'steel', 2, 0).p([[3, 3], [29, 2], [31, 15], [18, 17], [5, 16]], 'stone', 2, 0).d('stone', 3, [9, 7], [16, 11], [24, 6])), long(20, 30, mix(crack('steel', 2, [9, 1], [7, 9], [11, 16], [9, 28]), grass('leaf', 2, [8, 11, 4], [12, 18, 4])))],
+  pavement: [kerb, across, slab, kerb, across, weeds, long(22, 24, crack('stone', 2, [3, 2], [9, 7], [10, 14], [18, 21])), slab],
   track: [pebbles('bone', 3, [5, 6, 1.8], [13, 8, 2]), grass('leaf', 3, [6, 10, 4], [10, 9, 5], [14, 10, 4]), (g) => void g.c([[1, 7], [9, 6], [18, 7]], 1.6, 'wood', 3), specks('straw', 4, [4, 5], [9, 8], [15, 6])],
   ballast: [pebbles('stone', 4, [4, 5, 1.8], [8, 9, 1.8], [12, 5, 1.8], [16, 9, 1.8]), pebbles('stone', 3, [5, 8, 2], [10, 5, 1.6], [14, 8, 2]), pebbles('rust', 2, [7, 7, 1.6], [13, 6, 1.6]), pebbles('stone', 4, [6, 5, 1.6], [11, 9, 2])],
   deck: [(g) => void g.f(0, 6, 20, 1, 'steel', 3).d('steel', 5, [3, 5], [16, 5]), (g) => void g.p([[5, 5], [12, 4], [14, 8], [7, 9]], 'rust', 3, 0), crack('steel', 2, [3, 8], [9, 6], [16, 7]), specks('steel', 5, [6, 6], [13, 8])],
-  concrete: [crack('stone', 1, [2, 5], [8, 8], [13, 6], [18, 9]), (g) => void g.e(9, 7, 6, 3.4, 'stone', 2, 2), (g) => void g.f(0, 6, 20, 1, 'stone', 2), mix(crack('stone', 2, [5, 4], [9, 8], [12, 12]), grass('leaf', 2, [9, 9, 4]))],
+  concrete: [(g) => void g.e(9, 7, 7, 3.6, 'stone', 2, 3), across, kerb, long(28, 20, crack('stone', 2, [2, 4], [9, 7], [14, 13], [25, 16])), across, long(28, 20, mix(crack('stone', 2, [25, 2], [18, 8], [9, 10], [3, 18]), grass('leaf', 2, [13, 10, 4])))],
   gravel: [pebbles('stone', 4, [4, 6, 1.6], [8, 9, 1.4], [12, 5, 1.6], [16, 8, 1.4]), pebbles('bone', 3, [6, 7, 1.5], [13, 9, 1.5]), pebbles('stone', 3, [5, 5, 1.5], [10, 8, 1.8], [15, 5, 1.4]), grass('leaf', 2, [9, 10, 4])],
   'rubble-floor': [(g) => void g.b(4, 5, 7, 3, 'rust', 3).b(11, 8, 5, 3, 'rust', 2), pebbles('stone', 4, [6, 6, 2.4], [12, 9, 2]), (g) => void g.at(9, 7, 20, 1, (g) => g.b(-4, -2, 8, 4, 'rust', 3)), (g) => void g.l(4, 9, 15, 5, 1.6, 'wood', 3)],
   'bunker-floor': [(g) => void g.b(5, 3, 10, 7, 'coal', 2).f(7, 4, 1, 5, 'coal', 4).f(9, 4, 1, 5, 'coal', 4).f(11, 4, 1, 5, 'coal', 4), (g) => void g.e(9, 7, 6, 3, 'pine', 1, 1), crack('coal', 1, [3, 5], [9, 7], [15, 6]), (g) => void g.f(0, 7, 20, 1, 'coal', 2)],
   gallery: [pebbles('stone', 2, [5, 7, 2], [11, 5, 1.6], [14, 9, 2]), crack('coal', 1, [3, 5], [8, 7], [13, 6], [17, 9]), specks('stone', 3, [5, 6], [9, 9], [14, 5]), (g) => void g.e(9, 8, 5, 2.4, 'coal', 1, 1).e(8.6, 7.4, 3, 1.2, 'steel', 2, 2)],
   floorboards: [(g) => void g.e(8, 7, 1.6, 1, 'wood', 1, 1), (g) => void g.d('steel', 3, [4, 4], [15, 4]), specks('wood', 4, [5, 6], [6, 6], [7, 6], [13, 9], [14, 9]), (g) => void g.e(10, 7, 5, 3, 'wood', 1, 1)],
+  'asphalt.rare': [manhole],
+  'pavement.rare': [manhole],
   bedrock: [crack('stone', 2, [3, 4], [8, 7], [13, 6]), specks('steel', 4, [7, 6], [12, 8]), crack('stone', 1, [4, 9], [10, 6], [16, 8]), specks('verdi', 2, [8, 7], [9, 7])],
+};
+const frost = (...at: (readonly [x: number, y: number, h: number])[]): Mark => mix(grass('steel', 4, ...at), (g) => at.forEach(([x, y, h], i) => void g.d('bone', 5, [x + (i % 2 ? 2 : -2), y - h], [x, y - 1])));
+const rime = (x: number, y: number, r: number): Mark => (g) => g.e(x, y, r, r * 0.45, 'steel', 4, 5).f(x - r + 2, y + 1, r * 1.4, 1, 'steel', 4);
+const fallen = (...at: (readonly [x: number, y: number, ramp: Ramp, tone: number])[]): Mark => (g) => at.forEach(([x, y, ramp, tone]) => leaf(g, x, y, ramp, tone));
+/** What a season changes. The numbers go on after those of the whole year only when they need to. */
+const SEASONS: Record<string, Record<string, readonly Mark[]>> = {
+  spring: {
+    grass: [grass('leaf', 3, [5, 10, 5], [8, 11, 6], [11, 10, 5]), mix(grass('leaf', 3, [6, 11, 4]), flower('bone', 4, [12, 6], [15, 9])), mix(grass('leaf', 3, [13, 12, 4]), flower('lamp', 4, [6, 6])), grass('leaf', 3, [4, 9, 4], [13, 12, 5])],
+    meadow: [flower('bone', 4, [4, 5], [9, 8], [15, 5]), mix(grass('leaf', 3, [5, 11, 5], [15, 12, 5]), flower('plum', 4, [9, 5])), flower('lamp', 4, [6, 5], [13, 8]), grass('leaf', 3, [4, 12, 7], [7, 11, 5], [12, 12, 7], [15, 11, 5])],
+  },
+  autumn: {
+    grass: [grass('straw', 2, [5, 10, 5], [8, 11, 6], [11, 10, 5]), fallen([5, 6, 'rust', 3], [13, 9, 'lamp', 2]), mix(grass('straw', 2, [6, 11, 4]), fallen([13, 7, 'rust', 3])), grass('leaf', 2, [4, 9, 4], [13, 12, 5])],
+    meadow: [grass('straw', 3, [4, 11, 7], [8, 12, 6]), mix(grass('straw', 2, [5, 11, 6], [15, 12, 7]), specks('straw', 4, [3, 5], [13, 5])), grass('straw', 2, [6, 12, 5], [13, 11, 6]), grass('straw', 3, [4, 12, 7], [7, 11, 5], [12, 12, 7], [15, 11, 5])],
+    litter: [fallen([5, 6, 'rust', 4], [11, 9, 'lamp', 2], [14, 5, 'rust', 3], [8, 11, 'straw', 3]), fallen([4, 8, 'lamp', 2], [9, 5, 'rust', 3], [15, 9, 'rust', 4]), fallen([6, 9, 'straw', 3], [12, 5, 'rust', 4], [16, 10, 'lamp', 2]), mix((g) => void g.l(3, 9, 15, 6, 1.4, 'wood', 3), fallen([8, 11, 'rust', 4], [13, 4, 'lamp', 2]))],
+  },
+  winter: {
+    grass: [frost([5, 10, 4], [8, 11, 5]), rime(9, 8, 6), frost([12, 11, 4]), rime(8, 7, 4)],
+    meadow: [frost([4, 11, 6], [8, 12, 5]), rime(9, 8, 7), frost([5, 11, 5], [15, 12, 6]), mix(rime(7, 9, 5), frost([14, 9, 5]))],
+    litter: [rime(8, 8, 6), mix((g) => void g.l(3, 9, 15, 6, 1.4, 'wood', 3).l(4, 7.6, 12, 5.6, 1, 'bone', 5)), fallen([6, 9, 'wood', 3], [12, 5, 'rust', 2]), rime(10, 7, 5)],
+    heath: [(g) => void [[5, 8], [9, 6], [13, 9]].forEach(([x, y]) => g.e(x!, y! + 1, 2.6, 1.6, 'pine', 1, 2).d('bone', 5, [x!, y! - 1], [x! - 1, y!])), frost([6, 11, 5], [13, 10, 4]), rime(9, 8, 5), rime(7, 7, 4)],
+  },
 };
 /** One tile after the other, both ways. */
 const rails = (g: Pic, across: boolean): void => {
@@ -58,12 +98,14 @@ const rails = (g: Pic, across: boolean): void => {
 const furrows = (g: Pic): void => {
   const roll = dice(4);
   for (let y = 0; y < 32; y += 8) {
-    g.f(0, y + 2, 32, 2, 'straw', 1);
-    for (let k = 0; k < 3; k++) g.f(roll(28), y + 1, 2 + roll(3), 1, 'straw', 2);
+    g.f(0, y + 2, 32, 2, 'straw', 1).f(0, y + 1, 32, 1, 'straw', 2);
+    for (let k = 0; k < 3; k++) g.f(roll(26), y, 3 + roll(4), 1, 'straw', 2).f(roll(28), y + 4, 2 + roll(3), 1, 'wood', 1);
   }
 };
-export const GROUNDS: Record<string, { w: number; h: number; paint: Draw }> = {
-  ...Object.fromEntries(Object.entries(MARKS).flatMap(([key, marks]) => marks.map((paint, i) => [i ? `${key}~${i}` : key, { w: W, h: H, paint }] as const))),
+const numbered = (all: Record<string, readonly (Mark | Long)[]>, season = ''): [string, Long][] =>
+  Object.entries(all).flatMap(([key, marks]) => marks.map((m, i) => [`${key}${i ? `~${i}` : ''}${season}`, typeof m === 'function' ? long(W, H, m) : m] as [string, Long]));
+export const GROUNDS: Record<string, Long> = {
+  ...Object.fromEntries([...numbered(MARKS), ...Object.entries(SEASONS).flatMap(([season, marks]) => numbered(marks, `@${season}`))]),
   'rails.h': { w: 32, h: 32, paint: (g) => rails(g, true) }, 'rails.v': { w: 32, h: 32, paint: (g) => rails(g, false) },
   'furrows.h': { w: 32, h: 32, paint: furrows },
 };

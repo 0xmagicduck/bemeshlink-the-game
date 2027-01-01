@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { content } from '@bml/content';
-import { LOOKS, RADIO_RED, TINTS, validLook } from '@bml/shared/rules/f-art/index';
+import { LOOKS, PATTERNS, RADIO_RED, RAMPS, TINTS, validLook } from '@bml/shared/rules/f-art/index';
 import { beforeAll, expect, test } from 'vitest';
 import { isPerson, who } from '../../apps/client/src/features/f-art/cast.ts';
 import type { Dress } from '../../apps/client/src/features/f-art/compose.ts';
+import { patterned } from '../../apps/client/src/features/f-art/dye.ts';
 import { WAYS } from '../../apps/client/src/features/f-art/figure.ts';
-import { FOLDER, pack } from './atlas.ts';
-import { book } from './book.ts';
-import { LOOK, id, person } from './crowd.ts';
-import { PALETTE, type Pic, RADIO } from './draw.ts';
+import { FOLDER, pack, trimmed } from './atlas.ts';
+import { book, built } from './book.ts';
+import { LOOK, id, person, repainted } from './crowd.ts';
+import { PALETTE, Pic, RADIO, SHADOW } from './draw.ts';
 import { pixels } from './png.ts';
 
 const PNG = readFileSync(new URL('atlas.png', FOLDER));
@@ -21,7 +22,13 @@ const keysOf = (c: (typeof COLLECTIONS)[number]): string[] => content[c].list.fi
 /** What stands for a key: a drawing, or somebody put together. */
 const drawingOf = (key: string): Pic | undefined => (isPerson(key) ? person(all, who(key), 'down', 'stand') : (all[key] ?? all[`${key}.h`]));
 const pictures = (pictures: (Pic | undefined)[]): string[] => pictures.map((p) => `${p!.w}x${p!.h}:${Buffer.from(p!.px).toString('base64')}`);
-const changed = (a: Pic, b: Pic): number => (a.w === b.w && a.h === b.h ? a.px.reduce((n, v, i) => n + (v === b.px[i] ? 0 : 1), 0) : Infinity);
+/** Without its empty sides, standing in the middle of the bottom of a frame that holds anything: two frames of different sizes hide nothing. */
+const standing = (p: Pic): Pic => {
+  const { left, top, w, h } = trimmed('', p);
+  return new Pic(200, 200).blit(p, 100 - Math.floor(w / 2) - left, 200 - h - top);
+};
+const differ = (a: Pic, b: Pic): number => a.px.reduce((n, v, i) => n + (v === b.px[i] ? 0 : 1), 0);
+const changed = (a: Pic, b: Pic): number => (a.w === b.w && a.h === b.h ? differ(a, b) : differ(standing(a), standing(b)));
 
 test('the committed atlas is what the script draws, twice the same bytes, and under a megabyte', () => {
   const [once, again] = [pack(all), pack(all)];
@@ -42,13 +49,70 @@ test('every key of the content has its drawing', () => {
   expect(missing, 'draw them in tools/<lot>/sprites.ts: see tools/f-art/README.md').toEqual([]);
 });
 
+const ofAll = (...collections: (typeof COLLECTIONS)[number][]): string[] => collections.flatMap(keysOf).filter((key) => !isPerson(key));
+test('what moves has its steps, its other side, and its blows; what is worn on the back is seen from the front too', () => {
+  const needed = [
+    ...ofAll('mobs', 'bosses', 'animals', 'vehicles').flatMap((key) => ['.l', '.walk.1', '.walk.1.l'].map((s) => key + s)),
+    ...ofAll('mobs', 'bosses').flatMap((key) => ['.rest', '.attack.0', '.attack.1', '.dead'].flatMap((s) => (s === '.dead' ? [key + s] : [key + s, `${key}${s}.l`]))),
+    ...ofAll('animals').map((key) => `${key}.dead`),
+    ...content.items.list.filter((i) => i.bagSlots).flatMap((i) => WAYS.map((way) => `p.back.${i.key}.${way}`)),
+  ];
+  expect(needed.filter((key) => !all[key])).toEqual([]);
+});
+
+test('a creature at rest, walking or striking is not the same picture', () => {
+  const frozen = ofAll('mobs', 'bosses').flatMap((key) => ['.rest', '.walk.1', '.attack.0', '.attack.1'].filter((s) => changed(all[key]!, all[key + s]!) < 12).map((s) => key + s));
+  expect(frozen).toEqual([]);
+});
+
+test('no creature is cut by the top of its frame', () => {
+  const cut = Object.entries(all).filter(([key, p]) => /^(mobs|bosses|animals|vehicles)\./.test(key) && p.px.subarray(0, p.w).filter((v) => v > SHADOW).length > 1);
+  expect(cut.map(([key]) => key)).toEqual([]);
+});
+
+test('smoke leaves from a chimney: there is a drawing just under it', () => {
+  const vents = Object.entries(all).filter(([, p]) => p.vent);
+  expect(vents.length).toBeGreaterThan(8);
+  const adrift = vents.filter(([, p]) => {
+    const [x, y] = p.vent!;
+    return ![0, 1, 2, 3, 4].some((d) => p.get(x, y + d) > SHADOW);
+  });
+  expect(adrift.map(([key]) => key)).toEqual([]);
+});
+
+test('a tile that fills its frame goes on around it in the atlas, the others have nothing around them', () => {
+  const tile = new Pic(4, 4).f(0, 0, 4, 4, 'wood', 3).f(0, 0, 1, 4, 'lamp', 5);
+  const { image, manifest, size } = pack({ tile, dot: new Pic(4, 4).f(1, 1, 2, 2, 'coal', 2) });
+  const px = pixels(Buffer.from(image));
+  const { frames } = JSON.parse(manifest) as { frames: Record<string, number[]> };
+  const at = (key: string, dx: number, dy: number): number => px[(frames[key]![1]! + dy) * size[0] + frames[key]![0]! + dx]!;
+  for (const y of [-1, 0, 3, 4]) expect([at('tile', -1, y), at('tile', 4, y)]).toEqual([at('tile', 0, 0), at('tile', 3, 0)]);
+  expect([at('dot', -1, 0), at('dot', 2, 0), at('dot', 0, -1), at('dot', 0, 2)]).toEqual([0, 0, 0, 0]);
+});
+
+test('the icon and the ground of another lot are made as ours', () => {
+  const fill = { w: 32, h: 32, paint: (g: Pic) => void g.f(4, 4, 8, 8, 'wood', 3) };
+  expect(built('grounds.moss', fill).get(3, 5)).toBe(0);
+  expect(built('items.peg', { ...fill, shadow: false }).get(3, 5)).toBeGreaterThan(SHADOW);
+  expect(built('objects.peg', fill).px.includes(SHADOW)).toBe(true);
+  expect(built('items.peg', fill).px.includes(SHADOW)).toBe(false);
+});
+
+test('each pattern of paint shows on a wall', () => {
+  const wall = all['structures.plank-wall'] ?? all[Object.keys(all).find((k) => /^structures\..*wall$/.test(k))!]!;
+  const painted = PATTERNS.map(({ key }) => repainted(wall, (data) => patterned({ data, width: wall.w }, 0, 0, RAMPS.woad, key)));
+  painted.forEach((p, i) => [wall, ...painted.slice(0, i)].forEach((other) => expect(changed(p, other), PATTERNS[i]!.key).toBeGreaterThan(40)));
+});
+
 test('no two keys look alike', () => {
   const pairs: string[] = [];
   const groups = [['items'], ['objects', 'structures'], ['mobs', 'bosses', 'vehicles', 'animals', 'merchants', 'characters'], ['skills'], ['grounds']] as const;
   for (const group of groups) {
     const drawn = group.flatMap(keysOf).map((key) => [key, drawingOf(key)!] as const);
-    drawn.forEach(([a, pa], i) => {
-      for (const [b, pb] of drawn.slice(i + 1)) if (changed(pa, pb) < (group[0] === 'grounds' ? 6 : 24)) pairs.push(`${a} = ${b}`);
+    const stood = drawn.map(([key, p]) => [key, standing(p), p.px.filter((v) => v).length] as const);
+    stood.forEach(([a, pa, na], i) => {
+      // Pixels that one has more than the other are as many that differ: most pairs stop there.
+      for (const [b, pb, nb] of stood.slice(i + 1)) if (Math.abs(na - nb) < 24 && differ(pa, pb) < (group[0] === 'grounds' ? 6 : 24)) pairs.push(`${a} = ${b}`);
     });
   }
   expect(pairs).toEqual([]);

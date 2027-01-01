@@ -7,7 +7,7 @@ import { GROUNDS } from './grounds.ts';
 import { ICONS } from './icons.ts';
 import { ITEMS } from './items.ts';
 import { people } from './people.ts';
-import { EFFECTS, OBJECTS, type Scenery, stand } from './scenery.ts';
+import { EFFECTS, OBJECTS, type Piece, type Scenery, stand } from './scenery.ts';
 import { STRUCTURES } from './structures.ts';
 
 /** On the ground or in a hand: the same shapes, smaller, never a shrunk picture. */
@@ -21,6 +21,14 @@ async function others(): Promise<[lot: string, Sprites][]> {
   return Promise.all(lots.map(async (lot) => [lot, ((await import(new URL(`${lot}/sprites.ts`, TOOLS).href)) as { SPRITES: Sprites }).SPRITES] as const)) as Promise<[string, Sprites][]>;
 }
 
+/** A drawing of another lot, made as ours of the same kind are: an icon has its outline at the edge of its slot too, a mark on a ground has none. */
+export function built(key: string, p: Piece): Pic {
+  if (key.startsWith('items.')) return draw(p.w, p.h, p.paint);
+  if (!key.startsWith('grounds.')) return stand(new Pic(p.w, p.h), p);
+  const g = new Pic(p.w, p.h);
+  p.paint(g);
+  return g;
+}
 /** Every drawing of the game by its key, in the order of the atlas. */
 export async function book(): Promise<Record<string, Pic>> {
   const out: Record<string, Pic> = {};
@@ -35,18 +43,14 @@ export async function book(): Promise<Record<string, Pic>> {
   put('vehicles', CARRIERS);
   put('animals', ANIMALS);
   put('fx', EFFECTS);
-  for (const [key, { w, h, paint }] of Object.entries(GROUNDS)) {
-    const g = new Pic(w, h);
-    paint(g);
-    out[`grounds.${key}`] = g;
-  }
+  for (const [key, p] of Object.entries(GROUNDS)) out[`grounds.${key}`] = built(`grounds.${key}`, p);
   for (const [key, paint] of Object.entries(ICONS)) out[key] = draw(24, 24, paint);
   Object.assign(out, people());
   for (const [key, paint] of Object.entries({ ...ITEMS, ...GEAR_ITEMS, ...clothes(content.armorSets.list) })) out[`small.${key}`] = small(paint);
   for (const [lot, sprites] of await others()) {
     for (const [key, p] of Object.entries(sprites)) {
       if (out[key]) throw new Error(`${lot} draws ${key} again`);
-      out[key] = stand(new Pic(p.w, p.h), p);
+      out[key] = built(key, p);
       if (/^items\.[^.]+$/.test(key)) out[key.replace('items', 'small')] = small(p.paint);
     }
   }

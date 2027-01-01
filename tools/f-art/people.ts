@@ -45,7 +45,13 @@ const plait = (g: Pic, way: Side): void => {
   for (const [x, y] of at) g.over((g) => g.e(x, y, 2.3, 2.6, 'hair', 2, 4));
   g.f(at[2]![0] - 1.5, at[2]![1] + 1.6, 3, 1, 'rust', 4);
 };
-const beard = (g: Pic, way: Side): void => void (way === 'up' ? g : way === 'right' ? mane(g, [[3, 3.6, 5, 4.6]], (x, y) => y > 1.6 && x > -2.6 && !(x > 2.5 && y < 4.4 && y > 3)) : mane(g, [[0, 3, 7, 5.6]], (x, y) => y > 1.6 + (Math.abs(x) < 3.4 ? 1 : -1) && !(Math.abs(x) < 1.6 && y > 3.4 && y < 4.6)));
+/** From the jaw to under the mouth, without an outline on the skin: the cheeks and a clear row under the eyes stay bare. */
+const beard = (g: Pic, way: Side): void => {
+  if (way === 'up') return;
+  const grown = (parts: Parameters<typeof mane>[1], keep: (x: number, y: number) => boolean): Pic => g.over((g) => g.m(parts, 'hair', 1, 4).clip(keep), false);
+  if (way === 'right') grown([[2.6, 4.4, 4.8, 4.2]], (x, y) => x > -2.2 && y > (x > 2 ? 3.4 : 1.8)).f(3.4, 4.4, 3, 1, 'hair', 0);
+  else grown([[0, 4.2, 6.4, 4.4]], (x, y) => y > (Math.abs(x) > 4.6 ? 2 : Math.abs(x) > 3.2 ? 3 : 3.6)).f(-1.5, 4.6, 3, 1, 'hair', 0);
+};
 const HAIR: Record<string, Hair> = {
   cap: {
     full: (g, way) => {

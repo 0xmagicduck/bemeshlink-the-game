@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { book } from './book.ts';
 import { crowd } from './crowd.ts';
-import { PALETTE, type Pic } from './draw.ts';
+import { PALETTE, type Pic, SHADOW } from './draw.ts';
 import { png } from './png.ts';
 
 // 3 x 5 letters, three bits per row.
@@ -16,8 +16,11 @@ const text = (out: Uint8Array, w: number, x: number, y: number, words: string, c
 };
 const [folder = '/tmp/f-art', filter = '', scale = '4', back = '0c2b33'] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
-const palette = [...PALETTE, [Number.parseInt(back, 16), 255], [0x9dbdb4, 255]] as const;
-const [BACK, WORDS] = [PALETTE.length, PALETTE.length + 1];
+const under = Number.parseInt(back, 16);
+// A shadow as the map shows it: this page has no transparency of its own.
+const dim = [16, 8, 0].reduce((sum, s) => sum | (Math.round((((under >> s) & 255) * (255 - PALETTE[SHADOW]![1]) + ((PALETTE[SHADOW]![0] >> s) & 255) * PALETTE[SHADOW]![1]) / 255) << s), 0);
+const palette = [...PALETTE, [under, 255], [0x9dbdb4, 255], [dim, 255]] as const;
+const [BACK, WORDS, DIM] = [PALETTE.length, PALETTE.length + 1, PALETTE.length + 2];
 const all = await book();
 const groups = Map.groupBy(Object.entries({ ...all, ...crowd(all) }).filter(([key]) => key.match(filter)), ([key]) => key.split('.')[0]!);
 const z = Number(scale);
@@ -44,7 +47,7 @@ for (const [name, list] of groups) {
     for (const line of page) {
       for (const { x: x0, key, g } of line.of) {
         const y0 = line.y + line.h - 12 - g.h * z;
-        for (let y = 0; y < g.h * z; y++) for (let x = 0; x < g.w * z; x++) { const v = g.px[Math.floor(y / z) * g.w + Math.floor(x / z)]!; if (v) out[(y0 + y) * W + x0 + x] = v; }
+        for (let y = 0; y < g.h * z; y++) for (let x = 0; x < g.w * z; x++) { const v = g.px[Math.floor(y / z) * g.w + Math.floor(x / z)]!; if (v) out[(y0 + y) * W + x0 + x] = v === SHADOW ? DIM : v; }
         text(out, W, x0, line.y + line.h - 9, key.slice(key.indexOf('.') + 1).slice(0, Math.floor(Math.max(g.w * z, 20) / 4)), WORDS);
       }
     }

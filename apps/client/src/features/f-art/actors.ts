@@ -48,7 +48,7 @@ function strike(m: { seq: number | undefined; since: number }, { comps: { act } 
 }
 const poseOf = (step: number, since: number): PoseName => (since < RAISE_MS ? 'raise' : since < HIT_MS ? 'hit' : step === 1 ? 'a' : step === 3 ? 'b' : 'stand');
 
-const NOBODY = { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 };
+export const NOBODY = { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 };
 /** Players are moved by the core, which asks here for their drawing at each image. */
 export function players(sheet: Sheet): (e: ClientEntity, way: Way, step: number, ms: number) => Texture {
   const blows = new Map<number, { seq: number | undefined; since: number }>();
@@ -165,7 +165,7 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
     joined = new Map();
     for (const e of state.entities.values()) {
       const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
-      if (def && JOINS.has(def.category)) for (const t of footprint(e.shown.x, e.shown.y, def.size, e.comps.build?.rot ?? 0)) joined.set(`${Math.floor(t.x)},${Math.floor(t.y)}`, !!def.encloses);
+      if (def && (JOINS.has(def.category) || sheet.has(`structures.${def.key}.top`))) for (const t of footprint(e.shown.x, e.shown.y, def.size, e.comps.build?.rot ?? 0)) joined.set(`${Math.floor(t.x)},${Math.floor(t.y)}`, !!def.encloses);
     }
   });
   const frames = new Map<string, number>();
@@ -191,7 +191,7 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
       smoke.visible = false;
       return new Container({ children: [body, smoke] });
     },
-    update: (view, e) => {
+    update: (view, e, ms) => {
       const [body, smoke] = view.children as [Sprite, Sprite];
       const def = content.structures.byId(e.def);
       if (!def) return show(body, get('fx.missing'));
@@ -206,17 +206,19 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
       const n = framesOf(key);
       const now = still() ? 0 : performance.now() + e.id * 137;
       if (on && n) key += `.on.${Math.floor(now / 150) % n}`;
+      const vent = on ? sheet.vent(key) : undefined;
       if (paint && paint.tint) key += `.paint.${paint.tint}.${paint.pattern}`;
       show(body, get(key));
-      const vent = on ? SMOKE[def.key] : undefined;
       smoke.visible = !!vent && !still();
       if (!vent || !smoke.visible) return;
       const t = (now / 1800) % 1;
       show(smoke, get(`fx.smoke.${Math.min(Math.floor(t * 4), 3)}`));
-      smoke.position.set(Math.round(body.x + vent[0] + t * 5), Math.round(body.y - vent[1] - t * 22));
+      smoke.position.set(Math.round(body.x + vent.x + t * 5), Math.round(body.y - vent.up - t * 22));
       smoke.alpha = t < 0.75 ? 0.8 : 0.45;
+      // The mouth of a chimney spits none.
+      if (OPEN.has(def.key) && Math.random() < ms / 700) scene.burst({ x: e.shown.x + (body.x + vent.x + Math.random() * 14 - 7) / ART, y: e.shown.y + (body.y - vent.up - Math.random() * 12) / ART }, { color: 0xf2b65c, ms: 360, look: 'fx.spark' });
     },
   }, ready);
 }
-/** Where it smokes, from the middle of its bottom edge. */
-const SMOKE: Record<string, readonly [x: number, up: number]> = { campfire: [0, 26], kiln: [0, 60], forge: [0, 60], 'kitchen-stove': [0, 40], 'wood-heater': [0, 40], 'wood-gas-generator': [0, 40], 'engine-generator': [0, 28] };
+/** Fires one sees. */
+const OPEN = new Set(['campfire', 'forge']);

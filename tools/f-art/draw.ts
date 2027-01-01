@@ -33,6 +33,8 @@ export class Pic {
   readonly w: number;
   readonly h: number;
   readonly px: Uint8Array;
+  /** Where its smoke comes out. */
+  vent?: Point;
   /** Small marks wanted as they are: `clean` leaves them. */
   #kept: Uint8Array;
   #m: Matrix = [1, 0, 0, 1, 0, 0];

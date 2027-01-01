@@ -9,15 +9,18 @@ import { TRAITS } from './people.ts';
 import { png } from './png.ts';
 
 export const FOLDER = new URL('../../apps/client/src/features/f-art/', import.meta.url);
+/** Around what fills its frame, its own edge again: at a scale that is not whole, the sampling may fall one pixel aside, and a tile must not show a line. */
+const BORDER = 1;
 /** Phones of ten years ago take 4096; narrower packs as well. */
 const WIDTH = 2048;
 /** An icon keeps its empty sides: the interface shows it in a slot, as it is. */
 const WHOLE = /^(items|ui|skills|tiers)\./;
 /** [x, y, width, height in the atlas, left and top of it in the drawing, width and height of the drawing] */
 type Frame = [number, number, number, number, number, number, number, number];
-export type Manifest = { frames: Record<string, number[]>; traits: typeof TRAITS };
+/** `vents`: where a drawing smokes, in its own pixels. */
+export type Manifest = { frames: Record<string, number[]>; vents: Record<string, readonly number[]>; traits: typeof TRAITS };
 
-function trimmed(key: string, g: Pic): { left: number; top: number; w: number; h: number } {
+export function trimmed(key: string, g: Pic): { left: number; top: number; w: number; h: number } {
   if (WHOLE.test(key)) return { left: 0, top: 0, w: g.w, h: g.h };
   let [left, right, top, low] = [g.w, 0, g.h, 0];
   g.px.forEach((v, i) => {
@@ -37,19 +40,21 @@ export function pack(all: Record<string, Pic>): { image: Uint8Array; manifest: s
   let [x, y, line] = [0, 0, 0];
   const unique = [...new Map(cut.map((c) => [c.same, c])).values()].toSorted((a, b) => b.h - a.h || b.w - a.w || (a.key < b.key ? -1 : 1));
   for (const { same, w, h } of unique) {
-    if (x + w > WIDTH) [x, y, line] = [0, y + line, 0];
-    places.set(same, [x, y]);
-    // One empty pixel between two: nothing leaks from a neighbour.
-    [x, line] = [x + w + 1, Math.max(line, h + 1)];
+    if (x + w + 2 * BORDER > WIDTH) [x, y, line] = [0, y + line, 0];
+    places.set(same, [x + BORDER, y + BORDER]);
+    [x, line] = [x + w + 2 * BORDER, Math.max(line, h + 2 * BORDER)];
   }
   const height = y + line;
   const px = new Uint8Array(WIDTH * height);
-  for (const { same, w, h, px: from } of unique) {
+  const clamp = (v: number, size: number): number => Math.min(Math.max(v, 0), size - 1);
+  for (const { same, w, h, fw, fh, px: from } of unique) {
     const [x0, y0] = places.get(same)!;
-    for (let j = 0; j < h; j++) px.set(from.subarray(j * w, (j + 1) * w), (y0 + j) * WIDTH + x0);
+    // The others keep an empty pixel: nothing leaks from a neighbour.
+    const b = w === fw && h === fh ? BORDER : 0;
+    for (let j = -b; j < h + b; j++) for (let i = -b; i < w + b; i++) px[(y0 + j) * WIDTH + x0 + i] = from[clamp(j, h) * w + clamp(i, w)]!;
   }
   const frames = Object.fromEntries(cut.map(({ key, left, top, w, h, fw, fh, same }) => [key, [...places.get(same)!, w, h, left, top, fw, fh] satisfies Frame]));
-  return { image: png(WIDTH, height, px, PALETTE), manifest: JSON.stringify({ frames, traits: TRAITS } satisfies Manifest), size: [WIDTH, height] };
+  return { image: png(WIDTH, height, px, PALETTE), manifest: JSON.stringify({ frames, vents: Object.fromEntries(Object.entries(all).flatMap(([key, g]) => (g.vent ? [[key, g.vent]] : []))), traits: TRAITS } satisfies Manifest), size: [WIDTH, height] };
 }
 if (import.meta.main) {
   const { image, manifest, size } = pack(await book());

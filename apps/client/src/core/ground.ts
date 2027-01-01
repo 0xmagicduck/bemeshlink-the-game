@@ -2,6 +2,7 @@ import { content } from '@bml/content';
 import { CHUNK_TILES, type GroundDef, type Pos, heightAt } from '@bml/shared';
 import { BufferImageSource, GlProgram, Mesh, MeshGeometry, RenderTexture, type Renderer, Shader } from 'pixi.js';
 import { smoothRoads } from './road.ts';
+import type { Sprites } from './sprites.ts';
 
 /** Pixels of a drawing per tile: the grid of every sprite. */
 export const ART = 32;
@@ -210,13 +211,19 @@ export class GroundPainter {
     resources: { uTiles: this.#tileSource, uRelief: this.#reliefSource, uRoads: this.#roadSource, place: { uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' }, uSurface: { value: 1, type: 'f32' } } },
   });
   #mesh = new Mesh({ geometry: quad(CHUNK_TILES, CHUNK_TILES), shader: this.#shader as never });
+  /** As the sprites see them: another season, other colours. */
   #looks = new Map<number, [r: number, g: number, b: number, look: number]>();
+  #version = 0;
+  #sprites: Sprites;
+  constructor(sprites: Sprites) {
+    this.#sprites = sprites;
+  }
 
   #lookAt(id: number): [r: number, g: number, b: number, look: number] {
     let look = this.#looks.get(id);
     if (!look) {
       const def = content.grounds.byId(id);
-      const color = def?.color ?? 0x08212a;
+      const color = def ? this.#sprites.ground(def.key, def.color) : 0x08212a;
       this.#looks.set(id, (look = [color >> 16, (color >> 8) & 255, color & 255, lookOf(def)]));
     }
     return look;
@@ -226,6 +233,8 @@ export class GroundPainter {
     return false;
   }
   paint(renderer: Renderer, origin: Pos, groundAt: (x: number, y: number) => number | undefined, into?: RenderTexture): RenderTexture {
+    if (this.#version !== this.#sprites.version) this.#looks.clear();
+    this.#version = this.#sprites.version;
     for (let y = 0; y < SIDE; y++) {
       for (let x = 0; x < SIDE; x++) {
         const clamp = (v: number): number => Math.min(Math.max(v - MARGIN, 0), CHUNK_TILES - 1);

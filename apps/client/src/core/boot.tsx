@@ -154,7 +154,7 @@ export async function boot(): Promise<void> {
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
     scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
-    sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), people: (draw) => void (sprites.dressed = draw), paint: (canvas, key) => sprites.paint(canvas, key) },
+    sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), people: (draw) => void (sprites.dressed = draw), grounds: (color) => void (sprites.ground = color), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
 

@@ -9,7 +9,7 @@ import { FRAME, type PoseName, type Way } from './figure.ts';
 import { type Swap, patterned, recolour } from './dye.ts';
 
 type Frame = [x: number, y: number, w: number, h: number, left: number, top: number, wide: number, high: number];
-type Places = { frames: Record<string, Frame>; traits: Traits };
+type Places = { frames: Record<string, Frame>; vents: Record<string, [x: number, y: number]>; traits: Traits };
 /** More people than a screen holds, in every pose they are seen in. */
 const KEPT = 400;
 
@@ -36,6 +36,12 @@ export class Sheet {
     return !!this.#places;
   }
   has = (key: string): boolean => !!this.#places && key in this.#places.frames;
+
+  /** Where a drawing smokes: from the middle of its bottom edge, how far to the right and how far up. */
+  vent(key: string): { x: number; up: number } | undefined {
+    const [at, frame] = [this.#places?.vents[key], this.#places?.frames[key]];
+    return at && frame && { x: at[0] - frame[6] / 2, up: frame[7] - at[1] };
+  }
 
   find = (key: string): Texture | undefined => {
     if (!this.#places) return undefined;
@@ -95,6 +101,11 @@ export class Sheet {
       forgotten.destroy(true);
     }
     return texture;
+  }
+  /** Somebody in the interface: a part of his frame, one pixel for one. */
+  paint(canvas: HTMLCanvasElement, dress: Dress, way: Way, [x, y, w, h]: readonly [number, number, number, number]): void {
+    [canvas.width, canvas.height] = [w, h];
+    canvas.getContext('2d')!.drawImage(this.person(dress, way, 'stand').source.resource as HTMLCanvasElement, x, y, w, h, 0, 0, w, h);
   }
   #compose(dress: Dress, way: Way, pose: PoseName): Texture {
     const canvas = document.createElement('canvas');

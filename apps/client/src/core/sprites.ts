@@ -18,6 +18,8 @@ export class Sprites {
   version = 0;
   /** A player as he is dressed, when somebody can draw that. */
   dressed: ((e: ClientEntity, way: 'down' | 'up' | 'left' | 'right', step: number, ms: number) => Texture) | undefined;
+  /** The colour of a ground at this time of the year. Call `provide` again when it changes. */
+  ground: (key: string, color: number) => number = (_, color) => color;
 
   /** Again with the same function: it has something new to say. */
   provide(find: (key: string) => Texture | undefined): void {
@@ -29,8 +31,11 @@ export class Sprites {
   }
   /** Kept, found or not: a texture listens to its source for as long as that one lives. */
   #find(key: string): Texture | undefined {
-    if (!this.#cache.has(key)) this.#cache.set(key, this.#providers.values().map((find) => find(key)).find((t) => t));
-    return this.#cache.get(key);
+    if (this.#cache.has(key)) return this.#cache.get(key);
+    let found: Texture | undefined;
+    for (const find of this.#providers) if ((found = find(key))) break;
+    this.#cache.set(key, found);
+    return found;
   }
   has = (key: string): boolean => !!this.#find(key);
   /** One of the drawings `<key>`, `<key>~1`, `<key>~2`: always the same for a place. */

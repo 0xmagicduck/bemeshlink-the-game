@@ -1,24 +1,28 @@
 import { content } from '@bml/content';
 import { type Dress, layers } from '../../apps/client/src/features/f-art/compose.ts';
+import { recolour } from '../../apps/client/src/features/f-art/dye.ts';
 import { FRAME, type PoseName, type Way } from '../../apps/client/src/features/f-art/figure.ts';
-import { PALETTE, Pic } from './draw.ts';
+import { PALETTE, Pic, SHADOW } from './draw.ts';
 import { TRAITS } from './people.ts';
 
 const byColor = new Map(PALETTE.map(([c], i) => [c, i] as const).slice(3).toReversed());
+/** As a canvas gives it, and back: what the client does to pixels is tried on the drawings themselves. */
+export function repainted(from: Pic, change: (px: Uint8ClampedArray) => void): Pic {
+  const px = new Uint8ClampedArray(from.px.length * 4);
+  from.px.forEach((v, i) => px.set([PALETTE[v]![0] >> 16, (PALETTE[v]![0] >> 8) & 255, PALETTE[v]![0] & 255, PALETTE[v]![1]], i * 4));
+  change(px);
+  const out = new Pic(from.w, from.h);
+  // Nothing, and the shadow, stay what they are.
+  from.px.forEach((v, i) => void (out.px[i] = v && v !== SHADOW ? nearest((px[i * 4]! << 16) | (px[i * 4 + 1]! << 8) | px[i * 4 + 2]!) : v));
+  return out;
+}
 /** A person put together as the client does it, in indexes of the palette. Colours of `look` that are not in it take the nearest. */
 export function person(book: Record<string, Pic>, dress: Dress, way: Way, pose: PoseName): Pic {
   const out = new Pic(FRAME.w, FRAME.h);
   for (const { key, x, y, swap } of layers(dress, way, pose, TRAITS, (k) => `held.${k}.down.0` in book)) {
     const part = book[key];
     if (!part) throw new Error(`no part ${key}`);
-    const other = new Pic(part.w, part.h);
-    part.px.forEach((v, i) => {
-      const color = PALETTE[v]![0];
-      let to = v;
-      for (const [from, tones] of swap ?? []) if (v > 2 && from.includes(color)) to = nearest(tones[from.indexOf(color)]!);
-      other.px[i] = to;
-    });
-    out.blit(other, x, y);
+    out.blit(swap ? repainted(part, (px) => recolour(px, swap)) : part, x, y);
   }
   return out;
 }

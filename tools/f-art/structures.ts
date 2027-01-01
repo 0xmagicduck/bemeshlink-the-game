@@ -1,5 +1,5 @@
 import type { Ramp } from '@bml/shared/rules/f-art/index';
-import { type Draw, type Pic, dice } from './draw.ts';
+import { type Draw, type Pic, type Point, dice } from './draw.ts';
 import { TOOLS } from './gear.ts';
 import { stone } from './items.ts';
 import { type Piece, type Scenery, bricks, cabinet, mast, piece } from './scenery.ts';
@@ -26,12 +26,19 @@ const table = (top: Ramp, tone: number, legs: Ramp, on: readonly On[], under?: D
     g.over((g) => g.b(2, 17, 60, 10, top, tone).b(2, 27, 60, 4, top, tone - 1)).f(6, 21, 17, 1, top, tone - 1).f(30, 24, 22, 1, top, tone - 1).f(40, 19, 13, 1, top, tone + 1);
     for (const [along, paint] of on) g.at(8 + along * 48, 25, 0, 1, paint);
   }),
+  // Seen along its length: boards that run away from us, darker at the far end, and the ground between the legs.
   piece(34, 76, (g) => {
-    g.over((g) => g.b(5, 62, 4, 11, legs, 3).b(25, 62, 4, 11, legs, 2));
-    g.over((g) => g.b(3, 17, 28, 42, top, tone).b(3, 59, 28, 5, top, tone - 1)).f(10, 20, 1, 15, top, tone - 1).f(22, 32, 1, 20, top, tone - 1).f(16, 22, 1, 12, top, tone + 1);
-    on.forEach(([along, paint], i) => g.at(i % 2 ? 22 : 12, 27 + along * 30, 0, 0.9, paint));
+    g.over((g) => g.b(4, 58, 4, 15, legs, 3).b(26, 58, 4, 15, legs, 2)).over((g) => g.b(8, 66, 18, 2.4, legs, 1));
+    g.over((g) => g.b(3, 16, 28, 42, top, tone).b(3, 58, 28, 5, top, tone - 1));
+    for (const x of [10, 17, 24]) g.f(x, 17, 1, 41, top, tone - 1);
+    g.tone(4, 17, 26, 7, -1).f(4, 57, 26, 1, top, tone + 1);
+    on.forEach(([, paint], i) => {
+      const [x, y] = [i % 2 ? 23 : 11, 26 + Math.round((i * 30) / (on.length - 1))];
+      g.tone(x - 4, y - 1, 11, 3, -1).at(x, y, 0, 0.68, paint);
+    });
   }),
 ];
+const turned = (key: string, states: Scenery): Scenery => Object.fromEntries(Object.entries(states).map(([k, v]) => [k.replace(key, `${key}.r`), v]));
 const both = (key: string, [front, end]: [Piece, Piece]): Scenery => ({ [key]: front, [`${key}.r`]: end });
 /** A tool lying on a table. */
 const lying = (key: string, deg: number, scale = 0.6): Draw => (g) => void g.at(0, -2, deg, scale, TOOLS[key]!.draw);
@@ -44,9 +51,9 @@ const scope: Draw = box(15, 13, 'steel', 3, (g) => g.f(-6, -8, 8, 6, 'verdi', 1)
 const paper: Draw = (g) => void g.p([[-5, -3], [4, -4], [6, 0], [-4, 1]], 'bone', 4, 0).f(-2, -2, 5, 1, 'bone', 2);
 
 // ---- Workshops -----------------------------------------------------------------------------------------------------------------------
-const lit = (key: string, w: number, h: number, paint: (g: Pic, on: boolean, i: number) => void, frames = 1, shadow?: Piece['shadow']): Scenery => ({
+const lit = (key: string, w: number, h: number, paint: (g: Pic, on: boolean, i: number) => void, frames = 1, shadow?: Piece['shadow'], vent?: Point): Scenery => ({
   [key]: piece(w, h, (g) => paint(g, false, 0), shadow),
-  ...Object.fromEntries(Array.from({ length: frames }, (_, i) => [`${key}.on.${i}`, piece(w, h, (g) => paint(g, true, i), shadow)])),
+  ...Object.fromEntries(Array.from({ length: frames }, (_, i) => [`${key}.on.${i}`, { ...piece(w, h, (g) => paint(g, true, i), shadow), ...(vent && { vent }) }])),
 });
 const campfire = (g: Pic, on: boolean, i: number): void => {
   for (const [x, y] of [[9, 24], [16, 21], [23, 23]] as const) stone(g, x - 3.5, y - 3, 8, 6, 'stone', 3);
@@ -74,17 +81,24 @@ const forge = (g: Pic, on: boolean): void => {
   g.over((g) => g.b(20, 53, 11, 9, 'wood', 3)).over((g) => g.p([[12, 45], [37, 45], [37, 50], [30, 51], [29, 55], [22, 55], [21, 51], [16, 49]], 'steel', 3).f(16, 45, 20, 1, 'steel', 5));
   g.at(40, 60, 62, 0.55, TOOLS['iron-hammer']!.draw);
 };
-const stove = (g: Pic, on: boolean, turned = false): void => {
-  const w = turned ? 28 : 46;
-  const [x, y] = [turned ? 3 : 8, turned ? 24 : 16];
-  const deep = turned ? 32 : 11;
-  g.over((g) => g.l(x + w - 7, y + 4, x + w - 7, 2, 5, 'coal', 3)).f(x + w - 9, 6, 4, 1, 'coal', 1);
-  g.over((g) => g.b(x, y, w, deep, 'coal', 4).b(x, y + deep, w, 18, 'coal', 3)).f(x, y + deep, w, 1, 'lamp', 3);
-  for (const [cx, cy] of turned ? [[11, 32], [12, 47]] : [[19, 21], [34, 22]] as const) g.o(cx!, cy!, 5, 2.6, 1, 'coal', 2);
-  // A pot that simmers, and a loaf.
-  g.over((g) => g.b(turned ? 7 : 14, turned ? 26 : 12, 11, 8, 'rust', 4).e(turned ? 12.5 : 19.5, turned ? 26 : 12, 5.5, 1.8, 'rust', 4, 5)).e(turned ? 12.5 : 19.5, turned ? 26.2 : 12.2, 4, 1, 'wood', 1, 1);
-  g.over((g) => g.b(x + 4, y + deep + 4, 13, 9, 'coal', 2)).f(x + 6, y + deep + 7, 9, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
-  if (!turned) g.over((g) => g.b(x + 22, y + deep + 4, 18, 11, 'coal', 3)).f(x + 27, y + deep + 6, 8, 1, 'lamp', 4);
+const pot = (g: Pic, x: number, y: number): Pic => g.over((g) => g.b(x - 5.5, y, 11, 8, 'rust', 4).e(x, y, 5.5, 1.8, 'rust', 4, 5)).e(x, y + 0.2, 4, 1, 'wood', 1, 1);
+const stove = (g: Pic, on: boolean): void => {
+  g.over((g) => g.l(47, 20, 47, 2, 5, 'coal', 3)).f(45, 6, 4, 1, 'coal', 1);
+  g.over((g) => g.b(8, 16, 46, 11, 'coal', 4).b(8, 27, 46, 18, 'coal', 3)).f(8, 27, 46, 1, 'lamp', 3);
+  for (const [cx, cy] of [[19, 21], [34, 22]] as const) g.o(cx, cy, 5, 2.6, 1, 'coal', 2);
+  pot(g, 19.5, 12);
+  g.over((g) => g.b(12, 31, 13, 9, 'coal', 2)).f(14, 34, 9, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
+  g.over((g) => g.b(30, 31, 18, 11, 'coal', 3)).f(35, 33, 8, 1, 'lamp', 4);
+};
+/** The same along its length: the hob seen from above, its fire door on our side, the pipe at the far end. */
+const stoveAlong = (g: Pic, on: boolean): void => {
+  g.over((g) => g.b(3, 24, 28, 34, 'coal', 4).b(3, 58, 28, 16, 'coal', 2)).tone(4, 25, 26, 7, -1).f(3, 58, 28, 1, 'lamp', 3);
+  g.f(4, 41, 26, 1, 'coal', 2);
+  g.e(11, 33, 5.4, 4, 'coal', 2, 2).e(11, 33, 3.4, 2.4, 'coal', 3, 3).e(22, 50, 6, 4.4, 'coal', 2, 2).e(22, 50, 4, 2.8, 'coal', 3, 3);
+  g.over((g) => g.e(24, 31, 4.4, 2.4, 'coal', 2, 3)).over((g) => g.l(24, 31, 24, 12, 5, 'coal', 3)).f(22, 16, 4, 1, 'coal', 1);
+  g.tone(6, 50, 13, 3, -1);
+  pot(g, 11, 43);
+  g.over((g) => g.b(7, 62, 20, 9, 'coal', 3)).f(10, 65, 14, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
 };
 const still = (g: Pic, on: boolean): void => {
   g.over((g) => g.b(5, 34, 16, 8, 'stone', 3)).f(8, 37, 10, 3, on ? 'lamp' : 'coal', on ? 4 : 0);
@@ -112,15 +126,15 @@ const rack = (turned: boolean): Piece => {
 };
 const SHOPS: Scenery = {
   'forgotten-crate': piece(32, 32, (g) => void (g.at(0, 0, 0, 1, crateOf('wood', 2)), g.p([[17, 8], [24, 7], [21, 12], [18, 14]], 'coal', 0, 0), g.p([[4, 24], [8, 20], [11, 29], [4, 29]], 'pine', 3, 0).d('pine', 5, [6, 23], [8, 26]))),
-  ...lit('campfire', 32, 36, campfire, 3, [17, 31, 15, 4]),
+  ...lit('campfire', 32, 36, campfire, 3, [17, 31, 15, 4], [16, 7]),
   ...both('workbench', table('wood', 4, 'wood', [[0.06, vice], [0.42, lying('iron-hammer', 70)], [0.75, lying('iron-knife', 110)], [0.96, jar('rust')]])),
-  ...lit('kiln', 64, 66, kiln),
+  ...lit('kiln', 64, 66, kiln, 1, undefined, [32, 5]),
   'tanning-rack': rack(false),
   'tanning-rack.r': rack(true),
   ...both('sewing-table', table('wood', 3, 'wood', [[0.1, (g) => void (g.over((g) => g.p([[-5, 0], [-5, -3], [2, -3], [2, -12], [-7, -12], [-7, -15], [6, -15], [6, 0]], 'coal', 3)), g.e(7, -8, 2.6, 3.4, 'steel', 3, 5), g.l(-6, -12, -6, -4, 1, 'steel', 5))], [0.48, (g) => void g.over((g) => g.p([[-9, -5], [6, -6], [9, 2], [6, 10], [-6, 9]], 'woad', 4)).l(-4, -3, -3, 7, 1, 'woad', 2).l(2, -4, 4, 8, 1, 'woad', 2)], [0.78, (g) => void g.over((g) => g.e(0, -2, 3, 3, 'rust', 2, 5)).over((g) => g.e(6, 0, 2.6, 2.6, 'lamp', 2, 5))], [0.98, lampOn]])),
-  ...lit('forge', 64, 66, forge),
-  ...lit('kitchen-stove', 64, 50, (g, on) => stove(g, on)),
-  ...Object.fromEntries(Object.entries(lit('x', 34, 78, (g, on) => stove(g, on, true))).map(([k, v]) => [k.replace('x', 'kitchen-stove.r'), v])),
+  ...lit('forge', 64, 66, forge, 1, undefined, [24, 2]),
+  ...lit('kitchen-stove', 64, 50, stove, 1, undefined, [47, 2]),
+  ...turned('kitchen-stove', lit('kitchen-stove', 34, 78, stoveAlong, 1, undefined, [24, 12])),
   ...lit('still', 34, 46, still),
   ...both('electronics-bench', table('verdi', 2, 'steel', [[0.1, scope], [0.4, (g) => void (g.over((g) => g.p([[-7, -4], [6, -5], [8, 1], [-6, 2]], 'pine', 4)).d('lamp', 4, [-3, -3], [0, -2], [3, -3]).f(-1, -1, 4, 1, 'coal', 1))], [0.66, (g) => void (g.over((g) => g.c([[2, 1], [3, -9], [-3, -13]], 1.4, 'steel', 4)), g.over((g) => g.o(-6, -12, 4, 4, 1.6, 'steel', 4)).e(-6, -12, 3, 3, 'woad', 3, 5))], [0.96, lampOn]])),
   'machine-shop': piece(64, 64, machineShop),
@@ -128,7 +142,14 @@ const SHOPS: Scenery = {
   ...both('radio-bench', table('wood', 3, 'steel', [[0.1, box(17, 14, 'coal', 3, (g) => (dial(-4, -6, 3.4)(g), g.f(2, -9, 5, 3, 'lamp', 4).d('steel', 5, [3, -3], [6, -3])))], [0.44, (g) => void (g.over((g) => g.b(-6, -4, 12, 4, 'steel', 3)), [-5, -2, 1, 4].forEach((x) => g.b(x, -9, 1.6, 6, 'steel', 5)))], [0.7, paper], [0.95, (g) => void (g.over((g) => g.p([[-5, 1], [-4, -2], [4, -2], [5, 1]], 'coal', 3)), g.over((g) => g.l(0, -2, 1, -9, 1.6, 'coal', 4)).over((g) => g.b(-1.5, -14, 5, 6, 'steel', 4)))]])),
   ...both('clean-hood', [
     piece(64, 56, (g) => void (g.over((g) => g.b(4, 36, 56, 17, 'steel', 4)).f(31.5, 38, 1, 14, 'steel', 2).f(26, 42, 3, 1, 'steel', 2).f(35, 42, 3, 1, 'steel', 2), g.over((g) => g.b(3, 4, 58, 10, 'bone', 4)), g.f(7, 8, 12, 2, 'woad', 3).d('leaf', 4, [52, 8], [54, 8]), g.over((g) => g.b(4, 14, 56, 22, 'steel', 3)), g.f(7, 16, 50, 17, 'woad', 1), g.p([[7, 16], [26, 16], [14, 33], [7, 33]], 'woad', 4, 0).p([[32, 16], [37, 16], [25, 33], [20, 33]], 'woad', 3, 0), g.f(7, 15, 50, 1, 'lamp', 5), g.at(30, 32, 0, 1, jar('verdi')), g.at(42, 32, 0, 1, jar('plum')), g.at(50, 33, 0, 1, paper), g.over((g) => g.b(3, 33, 58, 4, 'bone', 4)))),
-    piece(34, 78, (g) => void (g.over((g) => g.b(3, 58, 28, 17, 'steel', 4)).f(8, 64, 18, 1, 'steel', 2), g.over((g) => g.b(3, 6, 28, 30, 'bone', 4)), g.f(8, 12, 18, 3, 'bone', 2).f(8, 18, 18, 3, 'bone', 2).f(8, 24, 18, 3, 'bone', 2), g.over((g) => g.b(3, 36, 28, 22, 'steel', 3)), g.f(6, 39, 22, 16, 'woad', 1).p([[6, 39], [17, 39], [9, 55], [6, 55]], 'woad', 4, 0), g.f(6, 38, 22, 1, 'lamp', 5), g.at(21, 54, 0, 1, jar('verdi')))),
+    piece(34, 78, (g) => {
+      g.over((g) => g.b(3, 58, 28, 17, 'steel', 3)).f(8, 63, 18, 1, 'steel', 1).f(8, 68, 18, 1, 'steel', 1);
+      // Its roof from above, the fan at the far end, and the glass all along its right side.
+      g.over((g) => g.b(3, 6, 28, 42, 'bone', 4).b(3, 48, 28, 10, 'bone', 3)).tone(4, 7, 26, 8, -1);
+      g.f(24, 7, 6, 41, 'woad', 2).p([[25, 18], [30, 12], [30, 18], [25, 26]], 'woad', 4, 0).p([[25, 32], [30, 26], [30, 29], [25, 36]], 'woad', 4, 0).f(23, 7, 1, 41, 'lamp', 5);
+      g.over((g) => g.e(13, 16, 7, 5, 'bone', 2, 3)).e(13, 16, 5, 3.4, 'coal', 1, 2).l(8, 16, 18, 16, 1, 'bone', 3).l(13, 12, 13, 20, 1, 'bone', 3);
+      g.f(7, 28, 12, 1, 'bone', 2).f(7, 38, 12, 1, 'bone', 2).f(7, 51, 9, 3, 'woad', 3).d('leaf', 4, [24, 52], [26, 52]);
+    }),
   ]),
 };
 function crateOf(ramp: Ramp, tone: number): Draw {
@@ -253,7 +274,7 @@ const REST: Scenery = {
   ...lit('torch-stand', 24, 48, (g, on, i) => { if (on) fire(g, 12, 15, 1.1, i); g.over((g) => g.l(12, 44, 12, 19, 3, 'wood', 3)).over((g) => g.b(8, 15, 8, 5, 'coal', 4)).over((g) => g.l(12, 37, 6, 45, 2, 'wood', 3).l(12, 37, 18, 45, 2, 'wood', 2)); if (on) fire(g, 12, 14, 0.8, i); }, 3),
   ...lit('street-lantern', 26, 62, (g, on) => { g.over((g) => g.l(13, 58, 13, 20, 3, 'coal', 4)).over((g) => g.b(8, 55, 10, 5, 'coal', 3)).over((g) => g.p([[6, 20], [8, 8], [18, 8], [20, 20]], on ? 'lamp' : 'woad', on ? 4 : 2)); if (on) fire(g, 13, 18, 0.7); g.f(13, 9, 1, 11, 'coal', 3).over((g) => g.p([[5, 8], [13, 2], [21, 8]], 'coal', 4)).over((g) => g.b(6, 19, 14, 3, 'coal', 3)); }),
   ...lit('work-light', 32, 54, (g, on) => void (g.over((g) => g.l(16, 24, 16, 50, 2.6, 'lamp', 3).l(16, 36, 7, 51, 2, 'lamp', 3).l(16, 36, 25, 51, 2, 'lamp', 2)), g.over((g) => g.b(5, 5, 22, 17, 'coal', 3)), g.b(7, 7, 18, 13, on ? 'lamp' : 'steel', on ? 5 : 2).f(7, 13, 18, 1, on ? 'lamp' : 'steel', on ? 3 : 1).f(15.5, 7, 1, 13, on ? 'lamp' : 'steel', on ? 3 : 1), g.over((g) => g.o(16, 4, 4, 3, 1.6, 'coal', 4, 180, 360)))),
-  ...lit('wood-heater', 32, 50, (g, on) => void (g.over((g) => g.l(21, 18, 21, 2, 5, 'coal', 3)), g.over((g) => g.b(6, 42, 3, 5, 'coal', 3).b(23, 42, 3, 5, 'coal', 2)), g.over((g) => g.b(4, 16, 24, 5, 'coal', 4).b(4, 21, 24, 22, 'coal', 3)), g.over((g) => g.b(8, 25, 15, 13, 'coal', 2)), on ? (g.f(10, 27, 11, 9, 'lamp', 2), fire(g, 15, 35, 0.7)) : g.f(10, 27, 11, 9, 'coal', 0), g.d('lamp', 4, [25, 30], [25, 31]))),
+  ...lit('wood-heater', 32, 50, (g, on) => void (g.over((g) => g.l(21, 18, 21, 2, 5, 'coal', 3)), g.over((g) => g.b(6, 42, 3, 5, 'coal', 3).b(23, 42, 3, 5, 'coal', 2)), g.over((g) => g.b(4, 16, 24, 5, 'coal', 4).b(4, 21, 24, 22, 'coal', 3)), g.over((g) => g.b(8, 25, 15, 13, 'coal', 2)), on ? (g.f(10, 27, 11, 9, 'lamp', 2), fire(g, 15, 35, 0.7)) : g.f(10, 27, 11, 9, 'coal', 0), g.d('lamp', 4, [25, 30], [25, 31])), 1, undefined, [21, 2]),
   ...lit('electric-heater', 32, 32, (g, on) => void (g.over((g) => g.b(4, 7, 24, 20, 'bone', 3)), [10, 14, 18, 22].forEach((y) => g.f(7, y, 18, 2, on ? 'lamp' : 'coal', on ? 4 : 2)), g.f(7, 7, 18, 1, 'bone', 5), g.over((g) => g.b(6, 27, 4, 3, 'coal', 3).b(22, 27, 4, 3, 'coal', 3)), g.c([[27, 24], [30, 27], [31, 31]], 1, 'coal', 4))),
 };
 
@@ -307,12 +328,29 @@ const POWER: Scenery = {
     g.over((g) => g.b(11, 43, 12, 10, 'coal', 2)).f(13, 46, 8, 4, on ? 'lamp' : 'coal', on ? 4 : 0);
     g.over((g) => g.c([[26, 18], [36, 15], [38, 26]], 4, 'steel', 3)).over((g) => g.b(33, 26, 27, 24, 'pine', 3)).f(36, 30, 21, 1, 'pine', 1).f(36, 33, 21, 1, 'pine', 1).f(36, 36, 21, 1, 'pine', 1).over((g) => g.e(54, 44, 5, 5, 'steel', 2, 5)).over((g) => g.b(33, 50, 27, 11, 'coal', 2)).over((g) => g.l(52, 26, 52, 12, 3.4, 'steel', 3));
     g.over((g) => g.b(5, 54, 24, 7, 'stone', 3)).d(on ? 'leaf' : 'coal', 4, [37, 41], [38, 41]);
-  }),
-  ...lit('engine-generator', 64, 44, (g, on) => void (g.over((g) => g.b(5, 37, 54, 4, 'coal', 3)), g.over((g) => g.b(5, 14, 28, 24, 'lamp', 3)), [18, 21, 24, 27].forEach((y) => g.f(9, y, 16, 1, 'lamp', 1)), g.over((g) => g.b(33, 18, 15, 20, 'coal', 3)), [21, 24, 27, 30].forEach((y) => g.f(34, y, 13, 1, 'steel', 4)), g.over((g) => g.l(48, 28, 59, 28, 15, 'steel', 3)), g.over((g) => g.c([[39, 18], [39, 8], [47, 5]], 3.4, 'rust', 3)), g.over((g) => g.b(8, 8, 15, 7, 'rust', 4)), g.b(26, 30, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [28, 32]))),
-  ...Object.fromEntries(Object.entries(lit('x', 34, 74, (g, on) => void (g.over((g) => g.b(5, 66, 24, 5, 'coal', 3)), g.over((g) => g.b(6, 8, 22, 18, 'steel', 3)), g.over((g) => g.b(6, 24, 22, 14, 'coal', 4)), [27, 30, 33].forEach((y) => g.f(8, y, 18, 1, 'steel', 4)), g.over((g) => g.b(4, 36, 26, 12, 'lamp', 4).b(4, 48, 26, 19, 'lamp', 3)), [52, 55, 58].forEach((y) => g.f(8, y, 12, 1, 'lamp', 1)), g.over((g) => g.b(9, 37, 12, 8, 'rust', 4)), g.b(22, 57, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [24, 59])))).map(([k, v]) => [k.replace('x', 'engine-generator.r'), v])),
+  }, 1, undefined, [52, 12]),
+  ...lit('engine-generator', 64, 44, (g, on) => void (g.over((g) => g.b(5, 37, 54, 4, 'coal', 3)), g.over((g) => g.b(5, 14, 28, 24, 'lamp', 3)), [18, 21, 24, 27].forEach((y) => g.f(9, y, 16, 1, 'lamp', 1)), g.over((g) => g.b(33, 18, 15, 20, 'coal', 3)), [21, 24, 27, 30].forEach((y) => g.f(34, y, 13, 1, 'steel', 4)), g.over((g) => g.l(48, 28, 59, 28, 15, 'steel', 3)), g.over((g) => g.c([[39, 18], [39, 8], [47, 5]], 3.4, 'rust', 3)), g.over((g) => g.b(8, 8, 15, 7, 'rust', 4)), g.b(26, 30, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [28, 32])), 1, undefined, [48, 4]),
+  // Along its length: on one frame, the hood on our side, then the engine and the alternator, lower and narrower.
+  ...turned('engine-generator', lit('engine-generator', 34, 74, (g, on) => {
+    g.over((g) => g.b(3, 10, 4, 58, 'coal', 4).b(27, 10, 4, 58, 'coal', 3).b(3, 66, 28, 5, 'coal', 3)).f(7, 18, 20, 48, 'coal', 1);
+    g.over((g) => g.l(17, 11, 17, 24, 15, 'steel', 3).e(17, 11, 7.5, 3, 'steel', 3, 4)).f(10, 15, 14, 1, 'steel', 1).f(10, 19, 14, 1, 'steel', 1);
+    g.over((g) => g.b(9, 23, 16, 12, 'coal', 3)).f(11, 26, 12, 1, 'steel', 4).f(11, 29, 12, 1, 'steel', 4);
+    g.over((g) => g.b(5, 33, 24, 17, 'lamp', 4).b(5, 50, 24, 17, 'lamp', 3)).tone(6, 34, 22, 4, -1);
+    g.over((g) => g.e(12, 43, 4, 2.8, 'rust', 3, 5));
+    for (const y of [54, 57, 60]) g.f(8, y, 11, 1, 'lamp', 1);
+    g.over((g) => g.l(24, 41, 24, 28, 3.4, 'rust', 3).e(24, 28, 2, 1.4, 'rust', 1, 2));
+    g.b(21, 57, 5, 5, 'coal', 1).d(on ? 'leaf' : 'coal', 5, [23, 59]);
+  }, 1, undefined, [24, 27])),
   ...both('lead-bank', [
     piece(64, 42, (g) => { g.over((g) => g.b(3, 23, 58, 3, 'wood', 4).b(3, 26, 58, 2, 'wood', 2)).over((g) => g.b(4, 26, 3, 13, 'wood', 3).b(57, 26, 3, 13, 'wood', 2)); for (const x of [5, 23, 41]) battery(g, x, 22, 'coal'); g.over((g) => g.b(3, 36, 58, 3, 'wood', 3)); for (const x of [5, 23, 41]) battery(g, x, 7, x === 23 ? 'pine' : 'coal'); g.c([[18, 6], [22, 3], [26, 6]], 1, 'rust', 4).c([[36, 6], [40, 3], [44, 6]], 1, 'rust', 4); }),
-    piece(34, 72, (g) => { g.over((g) => g.b(3, 62, 28, 7, 'wood', 3)); for (let j = 0; j < 4; j++) battery(g, 9, 5 + j * 15, j === 1 ? 'pine' : 'coal'); g.c([[8, 8], [5, 14], [8, 22]], 1, 'rust', 4).c([[26, 24], [29, 30], [26, 38]], 1, 'rust', 4); }),
+    piece(34, 72, (g) => {
+      g.over((g) => g.b(4, 60, 3, 9, 'wood', 2).b(27, 60, 3, 9, 'wood', 1)).over((g) => g.b(2, 6, 30, 52, 'wood', 4).f(4, 8, 26, 48, 'wood', 3).b(2, 58, 30, 5, 'wood', 3)).f(4, 8, 26, 1, 'wood', 1);
+      for (let j = 0; j < 3; j++) for (const x of [5, 18]) {
+        const [y, ramp] = [10 + j * 16, j === 1 && x === 18 ? 'pine' : 'coal'] as const;
+        g.over((g) => g.b(x, y, 11, 8, ramp, 4).b(x, y + 8, 11, 5, ramp, 2)).d('steel', 5, [x + 2, y + 2], [x + 3, y + 2]).d('rust', 4, [x + 7, y + 2], [x + 8, y + 2]).f(x + 2, y + 10, 7, 1, 'bone', 4);
+      }
+      g.c([[13, 11], [17, 9], [20, 11]], 1, 'rust', 4).c([[13, 27], [17, 25], [20, 27]], 1, 'rust', 4).c([[13, 43], [17, 41], [20, 43]], 1, 'rust', 4);
+    }),
   ]),
   'lithium-bank': piece(32, 48, (g) => void cabinet(g, 4, 3, 24, 42, 'bone', 4, (g) => ([10, 18, 26].forEach((y) => g.b(6, y, 20, 7, 'verdi', 3).f(8, y + 3, 7, 1, 'verdi', 5)), g.b(6, 35, 20, 7, 'coal', 2).f(8, 37, 9, 3, 'leaf', 4).d('leaf', 5, [20, 38], [22, 38])))),
 };
