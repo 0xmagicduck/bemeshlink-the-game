@@ -35,6 +35,11 @@ const steps = async (c: TestClient, mine: number, ms = 60_000): Promise<ServerMe
   await c.until('the end of the way', () => all().some((p) => p.result === 'delivered' || p.result === 'failed'), ms).catch(() => undefined);
   return all();
 };
+/** An answer of a room. A question lost on the way is asked again after 24 times its length and 4 s, 16 s for a login: longer than `next` waits. */
+async function page(c: TestClient, test_: (r: ServerMessages['radio.room']) => boolean = () => true): Promise<ServerMessages['radio.room']> {
+  await c.until('an answer of the room', () => c.log.some((m) => m.name === 'radio.room' && test_(m.data as ServerMessages['radio.room'])), 40_000);
+  return c.next('radio.room', test_);
+}
 async function person(at: Vec, ...items: string[]): Promise<TestClient> {
   const c = await TestClient.guest(game.ports[1]!, at);
   for (const key of items) await c.command('give', item(key), 1);
@@ -221,17 +226,17 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   await ask(ada!, 'fougère');
   await ada!.next('toast', (t) => t.text.key === 'radio.room.refused');
   await ask(ada!, 'mousse');
-  await ada!.next('radio.room');
+  await page(ada!);
   expect((await send(ada!, { t: 'room', room }, 'rendez-vous à l’aube')).at(-1)?.result).toBe('delivered');
   await ask(bob!, 'mousse');
-  const posts = await bob!.next('radio.room', (r) => r.messages.length > 0);
+  const posts = await page(bob!, (r) => r.messages.length > 0);
   expect(posts.messages).toMatchObject([{ text: 'rendez-vous à l’aube', from: (await lora(ada!)).callsign }]);
   // Gone, then back.
   await bob!.close();
   await wait(2500);
   expect((await send(ada!, { t: 'room', room }, 'changement de plan')).at(-1)?.result).toBe('delivered');
   bob = await TestClient.resume(game.ports[1]!, bob!.token);
-  expect((await bob.next('radio.room', (r) => r.messages.length > 0)).messages).toMatchObject([{ text: 'changement de plan' }]);
+  expect((await page(bob, (r) => r.messages.length > 0)).messages).toMatchObject([{ text: 'changement de plan' }]);
   // His set is off for two messages: he gets both, in order, and the one that follows does not hide them.
   const muted = await lora(bob);
   bob.send('radio.power', { node: muted.id, on: false });
@@ -244,7 +249,7 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   await bob.until('on', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === muted.id && n.on));
   const had: string[] = [];
   const all = async (): Promise<void> => {
-    while (had.length < 2) had.push(...(await bob!.next('radio.room', (r) => r.messages.length > 0)).messages.map((m) => m.text));
+    while (had.length < 2) had.push(...(await page(bob!, (r) => r.messages.length > 0)).messages.map((m) => m.text));
   };
   bob.send('radio.room.history', { node: muted.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? (m.data as ServerMessages['radio.room']).messages.at(-1)?.id ?? n : n), 0) });
   await all();
@@ -263,7 +268,7 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   expect(refused.at(-1)).toMatchObject({ result: 'failed', why: 'refused', callsign: name });
   expect(refused.at(-1)).not.toHaveProperty('cell');
   await ask(eve, 'fougère');
-  expect((await eve.next('radio.room')).messages.map((m) => m.text)).toEqual(Array.from({ length: 12 }, (_, i) => `note ${i + 2}`));
+  expect((await page(eve)).messages.map((m) => m.text)).toEqual(Array.from({ length: 12 }, (_, i) => `note ${i + 2}`));
   await eve.close();
 
   // Taken, then read again from the database: nothing is left for its new owner.
@@ -287,7 +292,7 @@ test('a post never takes the place of the post of another room, and a member out
   await restart();
   const enter = async (c: TestClient, room: number): Promise<void> => c.send('radio.room.login', { node: (await lora(c)).id, room, password: '' });
   await enter(ada!, r);
-  await ada!.next('radio.room', (m) => m.room === r && m.messages.length > 0).catch((e) => { console.log('DBG', JSON.stringify(ada!.log.slice(-25)).slice(0, 5000)); throw e; });
+  await page(ada!, (m) => m.room === r && m.messages.length > 0);
   await wait(1600);
   expect((await send(ada!, { t: 'room', room: r }, 'R deux')).at(-1)?.result).toBe('delivered');
   await flush();
@@ -296,12 +301,12 @@ test('a post never takes the place of the post of another room, and a member out
   // The order is that of arrival, whatever the ids, after a restart too.
   await restart();
   await enter(bob!, r);
-  const page = await bob!.next('radio.room', (m) => m.room === r && m.messages.length > 0);
-  expect(page.messages.map((m) => m.text)).toEqual(['R un', 'R deux']);
+  const both = await page(bob!, (m) => m.room === r && m.messages.length > 0);
+  expect(both.messages.map((m) => m.text)).toEqual(['R un', 'R deux']);
   // His set says what it has: nothing comes twice.
   await wait(1600);
-  bob!.send('radio.room.history', { node: (await lora(bob!)).id, room: r, after: page.messages[1]!.id });
-  expect((await bob!.next('radio.room', (m) => m.room === r)).messages).toEqual([]);
+  bob!.send('radio.room.history', { node: (await lora(bob!)).id, room: r, after: both.messages[1]!.id });
+  expect((await page(bob!, (m) => m.room === r)).messages).toEqual([]);
 
   // Bob goes far away with his set, and stays online.
   const him = (await lora(bob!)).id;
@@ -322,7 +327,7 @@ test('a post never takes the place of the post of another room, and a member out
   await bob!.command('tp', east!.x, east!.y);
   await wait(3000);
   bob!.send('radio.advert', { node: him, flood: false });
-  expect((await bob!.next('radio.room', (m) => m.room === r && m.messages.length > 0)).messages.map((m) => m.text)).toEqual(['R trois']);
+  expect((await page(bob!, (m) => m.room === r && m.messages.length > 0)).messages.map((m) => m.text)).toEqual(['R trois']);
 }, 240_000);
 
 test('a cable, a captured repeater, then a destroyed one', async () => {
