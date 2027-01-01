@@ -178,6 +178,25 @@ test('a player keeps his socket when the process that simulates him stops or is 
   await game.cores[0]!.stop();
 });
 
+test('somebody who comes back through a process that has just started is not taken for the client of a dead one', async () => {
+  const game = await startGame('newcomer', 1);
+  const first = game.cores[0]!;
+  const c = await TestClient.guest(game.ports[0]!, liege);
+  // The next look at the list of processes is always later than somebody in a hurry.
+  const late = vi.spyOn(first.bus, 'heartbeat').mockResolvedValue();
+  await game.start(1);
+  const back = await TestClient.resume(game.ports[1]!, c.token);
+  const p = first.world.players.get(c.id)!;
+  expect(p.gateway).toBe(game.cores[1]!.config.id);
+  for (let i = 0; i < 30; i++) {
+    await pause(50);
+    expect(p.online).toBe(true);
+  }
+  late.mockRestore();
+  await back.close();
+  await Promise.all(game.cores.map((core) => core.stop()));
+});
+
 test('between two processes: reconnection, lost answers, resets and deaths', async () => {
   const game = await startGame('border', 2, { BML_LINGER_MS: '20000' });
   const [west, east] = game.cores as [Core, Core];
