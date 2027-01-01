@@ -11,3 +11,5 @@
 .mine-echo li { display: grid; grid-template-columns: 2rem 1fr; gap: 0.5rem; align-items: center; }
 .mine-echo canvas { width: 2rem; height: 2rem; image-rendering: pixelated; }
 .mine-echo small { display: block; font-size: 0.8125rem; }
+/* A player who reconnects in a gallery reads the walking hint and the air at once. */
+body:has(.mine-breath) .hint { top: max(8.5rem, calc(env(safe-area-inset-top) + 8rem)); }
