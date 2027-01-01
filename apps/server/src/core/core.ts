@@ -89,7 +89,7 @@ export class Core {
     return this.stopping || this.#restarting;
   }
   tick = 0;
-  /** Of the last ticks: what each took, and the longest time anything had to wait for the event loop since the one before. */
+  /** Of the last ticks: what each took, and the longest time anything else (messages, a save, a zone being made) held the event loop since the one before. */
   readonly ticks = { ms: [] as number[], blocked: [] as number[] };
   #loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
   #forcedWeather: Weather | null = null;
@@ -237,6 +237,7 @@ export class Core {
       const started = performance.now();
       this.#step();
       this.ticks.ms.push(performance.now() - started);
+      // Without the tick itself, which Node has not counted yet and forgets here: it is measured above, and would hide the rest.
       this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, 0));
       this.#loopDelay.reset();
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
