@@ -52,7 +52,11 @@ export class Player {
     const code = key === 'd' ? 'KeyD' : 'KeyA';
     await this.page.keyboard.down(code);
     // Let go from the page: where the processor draws, he would walk on for several tiles until the test hears of it, into a wall.
-    await this.page.waitForFunction(({ x: goal, east, code: held }) => (east ? bml.world.predicted.x >= goal : bml.world.predicted.x <= goal) && dispatchEvent(new KeyboardEvent('keyup', { code: held })), { x, east: key === 'd', code }, { timeout: 20_000 });
+    await this.page.waitForFunction(({ x: goal, east, code: held }) => (east ? bml.world.predicted.x >= goal : bml.world.predicted.x <= goal) && dispatchEvent(new KeyboardEvent('keyup', { code: held })), { x, east: key === 'd', code }, { timeout: 20_000 }).catch(async (e: Error) => {
+      // Where he stopped tells a wall from a line that was cut.
+      const at = await this.page.evaluate(() => { const { x, y, level } = bml.world.predicted; return { x, y, level, wall: [-1, 1].map((d) => bml.world.blocked(x + d, y)), me: !!bml.world.me.value }; });
+      throw new Error(`stopped on the way to ${x}: ${JSON.stringify(at)}`, { cause: e });
+    });
     await this.page.keyboard.up(code);
   }
   cut = (): Promise<void> => this.page.evaluate(() => bml.net.drop());
