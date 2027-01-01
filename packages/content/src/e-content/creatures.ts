@@ -114,7 +114,7 @@ export const BOSSES: BossRow[] = [
     draws: [['bearing', 6, 10, 4], ['engine-assembly', 1, 1, 3], ['microcontroller', 2, 3, 3], ['plan-lithium', 1, 1, 2], ['stale-petrol', 4, 8, 3]],
   },
   {
-    n: 3, biomes: ['heath', 'upland'],
+    n: 3, biomes: ['heath', 'upland', 'plain', 'forest'],
     def: {
       key: 'the-listener', name: { fr: 'L’Écouteur', en: 'The Ear' }, desc: { fr: 'Un ancien poste d’écoute qui marche. Il est aveugle : il va droit sur celui qui émet. Quelqu’un doit parler, et pas toujours le même.', en: 'An old listening post that walks. It is blind: it goes straight for whoever transmits. Someone has to talk, and not always the same one.' },
       behavior: 'boss-homing', faction: 'machine', level: 16, hp: bossHp(16), speed: 5.5, sight: 4, radius: 1.5, resist: { pierce: 0.4, blade: 0.4, poison: 1, bleed: 1, shock: -0.3 }, color: 0x42565c, arena: { radius: 32 }, respawnHours: 120,

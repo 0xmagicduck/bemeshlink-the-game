@@ -1,7 +1,7 @@
 import { type Count, type ItemDef, type LotContent, type RecipeDef, SKILL_KEYS, type SkillKey, type Tier } from '@bml/shared';
 import { content as world } from '../a-world/index.ts';
 import { lotIds } from '../ids.ts';
-import { LABOUR, MAX_LEVEL, RECIPE_LEVEL, RECIPE_XP, SKILL_BASE, mobXp } from './balance.ts';
+import { LABOUR, MAX_LEVEL, RECIPE_LEVEL, RECIPE_PACE, RECIPE_XP, SKILL_BASE, mobXp } from './balance.ts';
 import { BIOME_MOBS, BOSSES, MOBS } from './creatures.ts';
 import { ARMOR, ARMOR_SETS, BAGS, DYES, MODULES, TOOLS, WEAPONS } from './gear.ts';
 import { ENERGY, FOOD, INSTRUMENTS, LIFE_ALTS, MEDICINE, PLANS } from './life.ts';
@@ -50,7 +50,7 @@ const items: ItemDef[] = ROWS.map(([n, key, fr, en, descFr, descEn, rest, craft]
 const recipe = (n: number, key: string, fr: string, en: string, tier: Tier, output: Count[], craft: AltRow[6]): RecipeDef => {
   const level = RECIPE_LEVEL[tier - 1]!;
   return {
-    id: id(n), key, name: { fr, en }, tier, output, input: counts(craft.in), seconds: craft.s,
+    id: id(n), key, name: { fr, en }, tier, output, input: counts(craft.in), seconds: Math.round(craft.s * RECIPE_PACE[tier - 1]!),
     ...(craft.tool && { tool: craft.tool }), ...(craft.at && { station: craft.at }),
     skill: { key: craft.skill ?? 'crafting', level, xp: RECIPE_XP[tier - 1]! },
     ...(level === 0 && !craft.plan && { known: true }),

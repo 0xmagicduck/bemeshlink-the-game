@@ -126,8 +126,9 @@ export class Players {
     }
     const firstTime = !boxes.rows.length;
     const saved = { x: row.x, y: row.y, level: row.level };
-    // Nobody is born inside the closed house of somebody else.
-    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot(saved, firstTime ? (at) => !world.roomOf(at) : undefined), row.comps);
+    // Nobody appears inside the closed house of somebody else: neither a newcomer, nor one whose place has become a wall.
+    const outside = firstTime || world.blocked(Math.floor(saved.x), Math.floor(saved.y), saved.level);
+    const p = new PlayerEnt(id, 'player', 0, this.#freeSpot(saved, outside ? (at) => !world.roomOf(at) : undefined), row.comps);
     // The driver may be back before his passenger. After a long absence, the horse must still be at hand.
     if (p.comps.ride) p.saddle = { ...p.comps.ride, reach: row.recent ? CATCH_UP_TILES : REACH };
     delete p.comps.ride;
