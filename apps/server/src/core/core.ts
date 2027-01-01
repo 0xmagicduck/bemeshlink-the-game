@@ -5,7 +5,7 @@ import {
 import type { Pool } from 'pg';
 import type { Entity, Guards, Player, Session, Spawn, TextParams, Veto, Zone } from './api.ts';
 import { Bus } from './bus.ts';
-import { Clock } from './clock.ts';
+import { Clock, TICK_MS } from './clock.ts';
 import type { Config } from './config.ts';
 import { Ids, migrate, openDb } from './db.ts';
 import { Gateway } from './gateway.ts';
@@ -19,7 +19,6 @@ import { Services } from './services.ts';
 import { Ent, World } from './world.ts';
 import { Zones } from './zones.ts';
 
-export const TICK_MS = 100;
 /** Kinds saved with their zone unless the caller says otherwise. */
 const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle']);
 

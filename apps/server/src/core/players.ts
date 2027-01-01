@@ -3,7 +3,7 @@ import {
   indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
-import { TICK_MS } from './core.ts';
+import { TICK_MS } from './clock.ts';
 import { writeSnapshot } from './interest.ts';
 import { type Box, PlayerEnt, chunksAround } from './world.ts';
 import { VIEW_CHUNKS } from './zones.ts';
@@ -53,7 +53,7 @@ export class Players {
     bus.on<number>('player.evict', (id) => this.#evictLocal(id));
     bus.on<[number, ClientMessage, number]>('player.intent', ([id, message, hops]) => this.intent(id, message, hops));
     bus.on<[number, keyof Effects, unknown, number]>('entity.effect', ([id, name, payload, hops]) => this.effect(id, name, payload, hops));
-    bus.on<Travel>('player.adopt', (state, from) => this.#adopt(state, from));
+    bus.on<Travel>('player.adopt', (state) => this.#adopt(state));
   }
 
   #presence = (p: PlayerEnt): Presence => ({ player: p.id, host: this.#core.config.id, ...(p.gateway && { gateway: p.gateway }) });
@@ -223,11 +223,12 @@ export class Players {
     }
   }
   /** Synchronous: between two messages the player is either there or not. */
-  #adopt(s: Travel, from: string): void {
+  #adopt(s: Travel): void {
     const { world } = this.#core;
     const pos = s.comps.pos!;
     if (!world.zones.has(zoneIdAt(pos.x, pos.y))) throw new Error('zone not simulated here');
-    world.dropGhost(s.id, from);
+    const ghost = world.entities.get(s.id);
+    if (ghost) world.forget(ghost);
     const p = new PlayerEnt(s.id, 'player', 0, pos, s.comps);
     Object.assign(p, { name: s.name, account: s.account, epoch: s.epoch, gateway: s.gateway, data: s.data, containers: s.containers, speeds: new Map(s.speeds), moves: s.moves, moveBudget: s.moveBudget, seq: s.seq, detachedAt: s.detachedAt, lingerUntil: s.lingerUntil });
     world.add(p);

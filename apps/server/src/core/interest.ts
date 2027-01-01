@@ -27,7 +27,12 @@ export function writeSnapshot(world: World, tick: number, view: { known: Set<num
   if (seen < before) {
     const still = new Set<number>();
     for (const chunk of view.chunks) for (const e of world.in(chunk)) if (!e.ghost || view.ghosts) still.add(e.id);
-    for (const id of known) if (!still.has(id)) leave.push(id);
+    for (const id of known) {
+      if (still.has(id)) continue;
+      // On his way to that very process: a "leave" now would make him vanish until he is adopted.
+      if (!view.ghosts && world.players.get(id)?.frozen) continue;
+      leave.push(id);
+    }
     for (const id of leave) known.delete(id);
   }
   for (const e of enter) known.add(e.id);

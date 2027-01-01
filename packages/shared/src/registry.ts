@@ -111,6 +111,8 @@ export interface Replicas {
   /** Key: player id. */
   member: { clan: number; role: number; permissions: number; rank: number };
   war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string };
+  /** Key: player id. Wars he was in when they were declared: leaving the clan does not leave the war. */
+  warSide: { war: number; clan: number }[];
   /** Key: `<lower clan id>:<higher clan id>` */
   pact: { a: number; b: number; kind: 'alliance' | 'pact'; until?: number };
   worldEvent: { id: number; event: string; startsAt: number; endsAt: number; power: number; zone?: number; radius: number };

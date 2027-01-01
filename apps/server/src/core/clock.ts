@@ -1,3 +1,5 @@
+export const TICK_MS = 100;
+
 /** Game time. Equal to real time, except in test mode where every process follows the same acceleration. */
 export class Clock {
   #setting = { game: 0, real: 0, scale: 1 };
