@@ -46,7 +46,7 @@ const players: TestClient[] = [];
 const done = { crossings: 0, reconnections: 0, changes: 0, rides: 0 };
 
 async function start(index: number): Promise<void> {
-  const child = spawn(process.execPath, [join(import.meta.dirname, '../main.ts')], { env: { ...env, BML_PROCESS_INDEX: String(index) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [join(import.meta.dirname, 'chaos.server.ts')], { env: { ...env, BML_PROCESS_INDEX: String(index) }, stdio: ['ignore', 'pipe', 'pipe'] });
   createInterface({ input: child.stderr }).on('line', (line) => (process.env.BML_CHAOS_LOG ? say : note)(`[${index}] ${line}`));
   const port = await new Promise<number>((resolve, reject) => {
     child.once('exit', () => reject(new Error(`server ${index} stopped`)));
