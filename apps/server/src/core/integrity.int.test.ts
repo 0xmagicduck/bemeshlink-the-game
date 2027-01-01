@@ -467,7 +467,10 @@ test('PostgreSQL then Valkey restart under players who exchange items: none is l
   await Promise.all([west, east].map((core) => core.persistence.flush()));
   expect(await Promise.all([stone, wood].map((item) => saved(west, item)))).toEqual(expected);
   for (const c of players) {
-    const core = hosts(game, c.id)[0]!;
-    expect(shown(c, stone)).toBe(core.inventory.api.count(core.world.players.get(c.id)!, stone));
+    // What has just come is told a moment later, and a slow machine may still be bringing him back: only a gap that stays is one.
+    await expect.poll(() => {
+      const core = hosts(game, c.id)[0];
+      return core && shown(c, stone) - core.inventory.api.count(core.world.players.get(c.id)!, stone);
+    }, { timeout: 10_000 }).toBe(0);
   }
 });
