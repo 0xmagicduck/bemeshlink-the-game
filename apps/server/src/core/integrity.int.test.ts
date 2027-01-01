@@ -362,6 +362,22 @@ test('a process that was cut from the others forgets what is gone, and learns wh
   await c.alive();
 });
 
+test('what a process tells a service that is changing hands arrives in the order it was told', async () => {
+  const game = await start('order');
+  const [west, east] = game.cores as [Core, Core];
+  const told: number[] = [];
+  const probe = { methods: { tell: (n: number) => void told.push(n) }, stop: () => undefined, start: async () => undefined };
+  const service = createContext(east, 'j-director').service('probe' as never) as unknown as { cast(method: string, n: number): void };
+  // Nobody runs it yet, and the calls come at any moment of the wait of the others.
+  for (let n = 0; n < 60; n++) {
+    service.cast('tell', n);
+    if (n === 30) createContext(west, 'j-director').defineService('probe' as never, probe as never);
+    await pause(15);
+  }
+  await expect.poll(() => told.length, { timeout: 10_000 }).toBe(60);
+  expect(told).toEqual(told.toSorted((a, b) => a - b));
+});
+
 test('an occupied zone does not move while PostgreSQL is away, nor while somebody who left is still exposed in it', async () => {
   const game = await start('wait', 1, { BML_REBALANCE_MS: '300', BML_LINGER_MS: '3000' });
   const first = game.cores[0]!;
