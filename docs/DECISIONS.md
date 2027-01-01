@@ -253,5 +253,5 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **On ne répond à `power` que pour ce que l'on a bâti** : les stations de test et celles du jeu restent nourries par le lot D.
 - **Un véhicule sans carburant roule au pas** (0,15 de sa vitesse) : bloqué loin de tout, on perdrait tout pour un oubli.
 - **Qui travaille se tourne vers ce qu'il fait, l'outil en main**, même si l'outil reste dans le sac : les voisins le lisent, sans une ligne de texte.
-- **Une charrette ne coûte plus de métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge.
+- **Une charrette se construit sans métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge.
 - **Sans le lot H, rien ne tue pour de bon** hors le corps lui-même ; une commande de test (`survival.test`) couche le joueur.
