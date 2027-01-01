@@ -73,6 +73,10 @@ test('a notice crosses the ridge and says a town, never a position', async () =>
   expect(notice).toMatchObject({ from: call, kind: 'sell', goods: g(IRON, 2), price: [g(CELL, 9)], place: placeOfTown(town), mine: false });
   expect(Math.abs(signal.snr % 6)).toBe(0);
   placeless(notice);
+  // A second relay repeats it: he has it already.
+  await game.cores[0]!.services.call('economy', 'notice.heard', { notice: notice.id, player: bob!.id, ...signal });
+  await new Promise((r) => setTimeout(r, 200));
+  expect(bob!.log.filter((m) => m.name === 'notice.heard')).toEqual([]);
   expect((await ada!.next('notice.list', (l) => l.list.length > 0)).list).toMatchObject([{ id: notice.id, mine: true }]);
   // What is on the air cannot be called back: he keeps it until it expires.
   ada!.send('notice.withdraw', { notice: notice.id });
@@ -123,7 +127,7 @@ test('a contract offered by radio to one contact: he reads it far away, and sign
   bob!.send('contract.prove', { contract: offered.id });
   await paper(bob!, (v) => v.state === 'kept');
   // Twenty watt-hours are ten cells, and not one more.
-  expect(carried(bob!, CELL)).toBe(cells - 10);
+  await bob!.until('ten cells less', () => carried(bob!, CELL) === cells - 10);
   bob!.send('contract.collect', { contract: offered.id });
   await bob!.until('his pay', () => carried(bob!, CELL) === cells + 5);
 });

@@ -105,6 +105,11 @@ test('an offer crosses a valley by radio; who hears it travels, and buys at the 
   await shot(ada, info, 'ledger-transmit');
   await button(ada, 'Émettre').click();
   await expect(ada.page.getByText(/^Annonce émise/)).toBeVisible();
+  // Her own strip needs no name: she knows who she is.
+  await expect(ada.page.locator('.slip')).toContainText('4 × Lingot de fer');
+  await expect(ada.page.locator('.slip')).not.toContainText('—');
+  await ada.page.locator('.slip').scrollIntoViewIfNeeded();
+  await shot(ada, info, 'ledger-running');
 
   await expect(bob.page.getByText(/^Annonce de .*, au registre/)).toBeVisible({ timeout: 30_000 });
   await button(bob, /^Registre/).click();

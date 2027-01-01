@@ -18,7 +18,7 @@ const Slip = ({ m, n }: { m: Market; n: Notice }) => {
   const { t } = ctx;
   return (
     <li class="slip">
-      <header><b>{n.from}</b><time>{clockText(n.heardAt, m.here()?.x ?? 0, ctx.lang.value)}</time></header>
+      <header><b>{!n.mine && n.from}</b><time>{clockText(n.heardAt, m.here()?.x ?? 0, ctx.lang.value)}</time></header>
       <div class="slip-what">
         <Thing ctx={ctx} item={n.goods.item} />
         <p>{t(n.kind === 'sell' ? 'economy.sells' : 'economy.buys')} <b>{n.goods.qty} × {nameOf(ctx, n.goods.item)}</b></p>
@@ -69,7 +69,7 @@ function Publish({ m }: { m: Market }) {
           <select value={hours.value} onChange={(e) => (hours.value = Number(e.currentTarget.value))}>{HOURS.map((n) => <option key={n} value={n}>{t('economy.notice.hoursOf', { n })}</option>)}</select>
         </Field>
       </div>
-      <Crease>
+      <Crease class="foot">
         <p class="quiet">{t('economy.notice.air', { n: noticeBytes(price.value) })}</p>
         <div class="foot-row"><Button type="submit" class="radio-button" disabled={!good}>{t('economy.notice.send')}</Button></div>
       </Crease>

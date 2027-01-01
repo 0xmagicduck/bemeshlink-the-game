@@ -144,10 +144,10 @@ function Draft({ m, stall, done }: { m: Market; stall: Stall; done(): void }) {
           </select>
         </Field>
       </Crease>
-      <div class="foot-row">
+      <Crease class="foot"><div class="foot-row">
         <Button tone="quiet" onClick={done}>{t('ui.cancel')}</Button>
         <Button tone="primary" type="submit" disabled={!!short || [...pay.value, ...deposit.value].some((g) => !g.qty)}>{short ? t('stall.short', { n: short.qty - m.has(short.item), item: nameOf(ctx, short.item) }) : t('economy.offer.go')}</Button>
-      </div>
+      </div></Crease>
     </form>
   );
 }

@@ -126,6 +126,7 @@ test('two hands exchange only what both have seen: the slightest change takes bo
 
   bob!.send('trade.offer', { items: [{ ...slotOf(bob!, 'bag', CELL), qty: 8 }] });
   const final = await bob!.next('trade.state', (t) => t.mine[0]?.qty === 8 && t.revision > changed.revision);
+  await flush();
   const before = await totals();
   for (const c of [ada!, bob!]) c.send('trade.lock', { revision: final.revision });
   await ada!.next('trade.end', (e) => e.done);
@@ -306,7 +307,8 @@ test('a delivery is signed, honoured and paid at the stall, and neither party le
   bob!.send('contract.sign', { contract: open.id });
   await contract(ada!, (v) => v.state === 'signed');
   expect(await contract(bob!, (v) => v.state === 'signed')).toMatchObject({ role: 'signer' });
-  expect(carried(bob!, CELL)).toBe(cells - 5);
+  // What the service says may come before what leaves the bag, which waits for the tick.
+  await bob!.until('the deposit left', () => carried(bob!, CELL) === cells - 5);
   // Too late to take it back.
   ada!.send('contract.cancel', { contract: open.id });
   // She walks away: what happens at the stall is no longer hers to know.
@@ -316,7 +318,7 @@ test('a delivery is signed, honoured and paid at the stall, and neither party le
   bob!.send('contract.prove', { contract: open.id });
   await told(bob!, 'economy.contract.brought');
   await contract(bob!, (v) => v.state === 'kept');
-  expect(carried(bob!, STONE)).toBe(stones - 30);
+  await bob!.until('the stones handed over', () => carried(bob!, STONE) === stones - 30);
   ada!.send('contract.list', {});
   expect((await ada!.next('contract.list')).list.find((v) => v.id === open.id)).toMatchObject({ state: 'signed' });
   // His pay waits at the stall, for him alone.
@@ -343,7 +345,7 @@ test('a contract nobody signs gives its pay back; a stall that falls drops what 
   for (const [pay, deposit] of [[20, 0], [7, 3]] as const) ada!.send('contract.offer', { entity: other, terms: { t: 'energy', wh: 20, to: HERE }, pay: g([CELL, pay]), deposit: deposit ? g([CELL, deposit]) : [], hours: 1 });
   const first = await contract(ada!, (v) => v.pay[0]!.qty === 20);
   const second = await contract(ada!, (v) => v.pay[0]!.qty === 7);
-  expect(carried(ada!, CELL)).toBe(cells - 27);
+  await ada!.until('both pays left', () => carried(ada!, CELL) === cells - 27);
   ada!.send('contract.cancel', { contract: first.id });
   await contract(ada!, (v) => v.id === first.id && v.state === 'cancelled');
   ada!.send('contract.collect', { contract: first.id });
