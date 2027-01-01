@@ -25,11 +25,13 @@ export const MAX_LEVEL = 7;
 export const isLevel = (level: number): boolean => Number.isInteger(level) && level >= MIN_LEVEL && level <= MAX_LEVEL;
 export type LonLat = { lon: number; lat: number };
 
-export const wrapX = (x: number): number => ((x % WORLD_TILES) + WORLD_TILES) % WORLD_TILES;
+export const wrapX = (x: number): number => (x >= 0 && x < WORLD_TILES ? x : ((x % WORLD_TILES) + WORLD_TILES) % WORLD_TILES);
 export const clampY = (y: number): number => Math.min(Math.max(y, 0), WORLD_TILES - 1 / 256);
 
 /** Shortest signed X offset from a to b, across the antimeridian if that is closer. */
 export function deltaX(a: number, b: number): number {
+  // Almost always, and without a division: this runs for every pair of tiles in view.
+  if (Math.abs(b - a) < WORLD_TILES / 2) return b - a;
   const d = wrapX(b - a);
   return d > WORLD_TILES / 2 ? d - WORLD_TILES : d;
 }

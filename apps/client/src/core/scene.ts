@@ -1,71 +1,137 @@
 import { content } from '@bml/content';
-import { CHUNK_TILES, type EntityKind, type MoveInput, type Pos, type Vec, chunkIdAt, chunkOrigin, daylight, deltaX, distance, roomAround, wrapX } from '@bml/shared';
-import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, type Pos, type Vec, chunkIdAt, chunkOrigin, deltaX, distance, footprint, hash, roomAround, wrapX } from '@bml/shared';
+import { Application, Container, Graphics, type Mesh, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
-import { drawContours } from './contours.ts';
+import { Falling } from './falling.ts';
+import { ART, GroundPainter, picture, quad } from './ground.ts';
+import { DEAD_PX } from './input.ts';
+import { Labels } from './labels.ts';
+import { type Light, LightMap, sky } from './light.ts';
+import { still } from './motion.ts';
+import { type Effort, Pace, drawnByProcessor } from './pace.ts';
+import { type Burst, Particles } from './particles.ts';
+import { playerRenderer } from './people.ts';
+import type { Walls } from './shade.ts';
 import type { Sprites } from './sprites.ts';
 import type { Chunk, ClientWorld } from './world.ts';
 
-const TILE = 32;
 /** A screen never shows more than this many tiles: the server sends one chunk on each side. */
 const MAX_TILES = 52;
-/** Pixels per tile in the drawing of a chunk. */
-const GROUND = 16;
+/** A wide screen is looked at from farther away. */
+const WIDE_PX = 896;
 const TAP_TILES = 1.1;
-const CONTOUR_METRES = 1;
+const TAP_MS = 600;
+/** Chunks are made ready this far outside of the screen, in tiles, and forgotten one chunk later. */
+const AHEAD = 5;
+/** Beyond this distance from the origin, a position in pixels would lose its fractions in a float32. */
+const FAR_TILES = 2048;
+const LAMP_TILES = 5;
+const WINDOW_TILES = 3.4;
+const ROOF_MS = 180;
+const CHUNK = quad(CHUNK_TILES * ART, CHUNK_TILES * ART);
 
-type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
-type Drawn = { version: number; ground: Sprite; objects: Container; roof: Container; /** Sprite of each roofed tile */ tiles: Map<string, Sprite> };
-/** What the light of a lamp leaves of the darkness, outside and under the ground. */
-const NIGHT = { outside: 0x7094b4, below: 0x24343f };
-const LAMP_TILES = 7;
+export type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
+type Roof = { view: Sprite; lifted: boolean };
+type Drawn = { key: string; ground: Mesh; target: RenderTexture; objects: Sprite[]; /** By tile: a roof, and the shadow of its edge */ roofs: Map<string, Roof[]>; lights: (Vec & { tiles: number })[]; windows: Vec[] };
+/** What the main button acts on, or what the mouse is over. */
+export type Mark = { at: Vec; tiles: number };
 
-/** Everything is placed relative to the camera: world coordinates do not fit in the float32 of a GPU. */
+/** Everything is placed relative to an origin near the camera: world coordinates do not fit in the float32 of a GPU. */
 export class Scene {
   readonly app = new Application();
   #world: ClientWorld;
   #sprites: Sprites;
-  #root = new Container();
+  #root = new Container({ sortableChildren: true });
   #layers = new Map<number, Container>();
+  /** In pixels of the drawing from `#origin`; moved and enlarged together. */
+  #floor = new Container({ isRenderGroup: true });
+  #standing = new Container({ isRenderGroup: true, sortableChildren: true });
+  #roofs = new Container({ isRenderGroup: true });
+  #origin: Vec = { x: 0, y: 0 };
   #chunks = new Map<number, Drawn>();
-  #views = new Map<number, { view: Container; renderer: Renderer }>();
+  #free: RenderTexture[] = [];
+  #painter = new GroundPainter();
+  #views = new Map<number, { view: Container; renderer: Renderer; z: number }>();
   #renderers = new Map<EntityKind, { renderer: Renderer; when: ((entity: ClientEntity) => boolean) | undefined }[]>();
   #mouse: Vec | undefined;
   #frames: ((ms: number, view: View) => void)[] = [];
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
-  #night = new Graphics({ blendMode: 'multiply' });
-  #lamp = new Sprite({ anchor: 0.5, blendMode: 'multiply' });
-  #warmth = new Sprite({ anchor: 0.5, blendMode: 'add' });
+  #light = new LightMap();
+  #walls: Walls & { key: string } = { key: '', x: 0, y: 0, w: 0, h: 0, cells: new Uint8Array() };
+  #falling = new Falling();
+  #extra: (Vec & { tiles: number; strength: number })[] = [];
+  #particles = new Particles((at) => this.#art(at));
+  #labels: Labels;
+  #marks = new Graphics();
+  mark: Mark | undefined;
+  hovered: Mark | undefined;
   /** Pixels taken by the interface, and how far the world has slid to make room. */
   #covered = { left: 0, bottom: 0 };
   #shift = { x: 0, y: 0 };
-  #lifted = { at: 0, key: '', tiles: new Set<string>() };
-  view: View = { centre: { x: 0, y: 0, level: 0 }, scale: TILE, width: 1, height: 1 };
+  #pushed = { x: 0, y: 0 };
+  #lifted = { at: 0, key: '', tiles: new Set<string>(), inside: [] as Vec[] };
+  #roofsMoving = false;
+  #flash = { next: 0, left: 0 };
+  #time = 0;
+  #pace = new Pace();
+  #byProcessor = false;
+  #pressed = 0;
+  view: View = { centre: { x: 0, y: 0, level: 0 }, scale: ART, width: 1, height: 1 };
+  /** For the sounds: lightning strikes, somebody takes a step. */
+  onFlash: () => void = () => undefined;
+  onStep: (at: Vec, material: string) => void = () => undefined;
 
   constructor(world: ClientWorld, sprites: Sprites) {
     this.#world = world;
     this.#sprites = sprites;
+    this.#labels = new Labels(this.layer(400));
     for (const kind of ['structure', 'item', 'corpse', 'mob', 'npc', 'vehicle', 'animal', 'projectile'] as const) this.draw(kind, this.#simple(kind));
-    this.draw('player', this.#player());
   }
 
   async start(host: HTMLElement, input: () => MoveInput): Promise<void> {
     await this.app.init({ resizeTo: window, background: '#08212a', antialias: false, autoDensity: true, resolution: Math.min(devicePixelRatio, 2), preference: 'webgl' });
+    // The processor has the rest of the game to run too.
+    if (drawnByProcessor((this.app.renderer as WebGLRenderer).gl)) [this.#byProcessor, this.app.ticker.maxFPS] = [true, 20];
     host.append(this.app.canvas);
+    this.app.canvas.setAttribute('aria-hidden', 'true');
     this.app.stage.addChild(this.#root);
-    this.layer(200).sortableChildren = true;
-    this.layer(300).addChild(this.#night, this.#lamp, this.#warmth);
-    this.app.canvas.addEventListener('click', (e) => this.#tap(e));
+    this.layer(0).addChild(this.#floor);
+    this.#floor.addChild(this.#particles.prints);
+    this.#particles.prints.zIndex = 1;
+    this.#floor.sortableChildren = true;
+    this.layer(200).addChild(this.#standing);
+    this.#standing.addChild(this.#particles.air);
+    this.#particles.air.zIndex = 1e9;
+    this.layer(250).addChild(this.#roofs);
+    this.layer(300).addChild(this.#falling.view, this.#light.view);
+    this.layer(350).addChild(this.#marks);
+    // Not `click`: a phone gives none to the second finger, and the first one is walking.
+    const down = new Map<number, { x: number; y: number; at: number }>();
+    host.addEventListener('pointerdown', (e) => void (e.button === 0 && down.set(e.pointerId, { x: e.clientX, y: e.clientY, at: e.timeStamp })));
+    host.addEventListener('pointercancel', (e) => void down.delete(e.pointerId));
+    host.addEventListener('pointerup', (e) => {
+      const from = down.get(e.pointerId);
+      down.delete(e.pointerId);
+      if (from && e.timeStamp - from.at < TAP_MS && Math.hypot(e.clientX - from.x, e.clientY - from.y) < DEAD_PX) this.#tap(e);
+    });
     for (const name of ['pointerdown', 'pointermove'] as const) this.app.canvas.addEventListener(name, (e) => (this.#mouse = { x: e.clientX, y: e.clientY }));
-    this.app.ticker.add(({ deltaMS }) => this.#frame(deltaMS, input()));
+    // What was drawn on the graphics card is gone with its context: a phone does that to sleeping pages.
+    this.app.canvas.addEventListener('webglcontextrestored', () => {
+      for (const id of this.#chunks.keys()) this.#dropChunk(id);
+      this.#free = [];
+    });
+    // `deltaMS` stops at 100: below ten images a second, one would walk more slowly than the server allows.
+    this.app.ticker.add(({ elapsedMS }) => this.#frame(Math.min(elapsedMS, 250), input()));
   }
 
+  get #effort(): Effort {
+    return this.#byProcessor ? 2 : this.#pace.saved;
+  }
   layer(z: number): Container {
     let layer = this.#layers.get(z);
     if (!layer) {
       layer = new Container({ zIndex: z });
       this.#layers.set(z, layer);
-      this.#root.sortableChildren = true;
       this.#root.addChild(layer);
     }
     return layer;
@@ -85,6 +151,19 @@ export class Scene {
     this.#taps.push({ priority, handler });
     this.#taps.sort((a, b) => b.priority - a.priority);
   }
+  light(at: Vec, tiles: number, strength = 1): void {
+    this.#extra.push({ x: at.x, y: at.y, tiles, strength });
+  }
+  burst(at: Vec, burst: Burst): void {
+    this.#particles.burst(at, burst);
+  }
+  print(at: Vec, upright: boolean, color: number): void {
+    this.#particles.print(at, upright, color);
+  }
+  push(x: number, y: number): void {
+    const far = Math.max(Math.hypot(x, y) / 3, 1);
+    if (!still()) this.#pushed = { x: x / far, y: y / far };
+  }
   toScreen = (at: Vec): Vec => ({ x: deltaX(this.view.centre.x, at.x) * this.view.scale, y: (at.y - this.view.centre.y) * this.view.scale });
 
   toWorld = ({ x, y }: Vec): Pos => {
@@ -92,239 +171,418 @@ export class Scene {
     const { left, top } = this.app.canvas.getBoundingClientRect();
     return { x: wrapX(centre.x + (x - left - width / 2 - this.#shift.x) / scale), y: centre.y + (y - top - height / 2 - this.#shift.y) / scale, level: centre.level };
   };
+  /** The other way round, for what the interface puts next to a place. */
+  toPage(at: Vec): Vec {
+    const { x, y } = this.toScreen(at);
+    return { x: x + this.#root.x, y: y + this.#root.y };
+  }
   get pointer(): Pos | undefined {
     return this.#mouse && this.toWorld(this.#mouse);
   }
-
-  #tap(e: MouseEvent): void {
-    const at = this.toWorld({ x: e.clientX, y: e.clientY });
+  /** The mark closes on its target: the hand answers before the server does. */
+  confirm(): void {
+    this.#pressed = 120;
+  }
+  /** Whoever is drawn under a place. */
+  under(at: Pos): ClientEntity | undefined {
     let nearest: ClientEntity | undefined;
+    let best = TAP_TILES;
     for (const entity of this.#world.entities.values()) {
       // A body stands above its feet.
-      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.3 });
-      if (gap < TAP_TILES && entity.id !== this.#world.me.peek()?.id && (!nearest || gap < distance(at, nearest.shown))) nearest = entity;
+      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 });
+      if (gap < best && entity.id !== this.#world.me.peek()?.id) [nearest, best] = [entity, gap];
     }
-    for (const { handler } of this.#taps) if (handler(at, nearest)) return;
+    return nearest;
+  }
+  #tap(e: MouseEvent): void {
+    const at = this.toWorld({ x: e.clientX, y: e.clientY });
+    const entity = this.under(at);
+    for (const { handler } of this.#taps) if (handler(at, entity)) return;
+  }
+
+  /** Pixels of the drawing from the origin. */
+  #art(at: Vec): Vec {
+    return { x: deltaX(this.#origin.x, at.x) * ART, y: (at.y - this.#origin.y) * ART };
+  }
+  /** After a teleport or a long walk. */
+  #recentre({ x, y }: Vec): void {
+    if (Math.abs(deltaX(this.#origin.x, x)) < FAR_TILES && Math.abs(y - this.#origin.y) < FAR_TILES) return;
+    const before = this.#origin;
+    this.#origin = { x: Math.floor(x / CHUNK_TILES) * CHUNK_TILES, y: Math.floor(y / CHUNK_TILES) * CHUNK_TILES };
+    for (const id of this.#chunks.keys()) this.#dropChunk(id);
+    this.#particles.shift(deltaX(this.#origin.x, before.x) * ART, (before.y - this.#origin.y) * ART);
   }
 
   #frame(ms: number, input: MoveInput): void {
     const { width, height } = this.app.screen;
+    this.#time += ms;
     this.#world.frame(ms, input);
-    const scale = Math.max(TILE, Math.ceil(Math.max(width, height) / MAX_TILES));
-    this.view = { centre: this.#world.centre, scale, width, height };
-    const ease = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1 - Math.exp(-ms / 60);
+    const centre = this.#world.centre;
+    const zoom = Math.max(width >= WIDE_PX ? 1.5 : 1, Math.ceil((Math.max(width, height) / MAX_TILES / ART) * 2) / 2);
+    const scale = ART * zoom;
+    if (document.visibilityState === 'visible') this.#pace.frame(ms);
+    // Never under one dot per pixel of the page: a name must stay readable.
+    const resolution = this.#effort ? 1 : Math.min(devicePixelRatio, 2);
+    if (this.app.renderer.resolution !== resolution) this.app.renderer.resize(width, height, resolution);
+    this.view = { centre, scale, width, height };
+    this.#recentre(centre);
+    const ease = still() ? 1 : 1 - Math.exp(-ms / 60);
     this.#shift.x += (this.#covered.left / 2 - this.#shift.x) * ease;
     this.#shift.y += (-this.#covered.bottom / 2 - this.#shift.y) * ease;
-    this.#root.position.set(Math.round(width / 2 + this.#shift.x), Math.round(height / 2 + this.#shift.y));
+    const back = Math.exp(-ms / 70);
+    this.#pushed = { x: this.#pushed.x * back, y: this.#pushed.y * back };
+    this.#root.position.set(Math.round(width / 2 + this.#shift.x + this.#pushed.x), Math.round(height / 2 + this.#shift.y + this.#pushed.y));
+    // Whole pixels of the screen: the ground never shimmers, and the player stays still in the middle.
+    const dots = this.app.renderer.resolution;
+    const at = this.#art(centre);
+    const camera = { x: Math.round(-at.x * zoom * dots) / dots, y: Math.round(-at.y * zoom * dots) / dots };
+    for (const part of [this.#floor, this.#standing, this.#roofs]) {
+      part.position.copyFrom(camera);
+      part.scale.set(zoom);
+    }
     this.#drawChunks();
-    this.#drawEntities(ms);
-    this.#liftRoofs();
-    this.#drawNight();
+    this.#drawEntities(ms, { x: -camera.x / zoom, y: -camera.y / zoom }, zoom * dots);
+    this.#liftRoofs(ms);
+    this.#particles.frame(ms);
     for (const run of this.#frames) run(ms, this.view);
+    this.#drawSky(ms, zoom);
+    this.#pressed = Math.max(this.#pressed - ms, 0);
+    this.#drawMarks(zoom);
   }
 
+  // ---- Ground, walls, roofs ----------------------------------------------------------------------------------------
   #drawChunks(): void {
     const { scale, centre, width, height } = this.view;
-    let budget = 1;
-    for (const c of this.#world.chunks.values()) {
-      let drawn = this.#chunks.get(c.id);
-      const at = this.toScreen(chunkOrigin(c.id));
-      const side = CHUNK_TILES * scale;
-      const [w, h] = [width / 2 + Math.abs(this.#shift.x), height / 2 + Math.abs(this.#shift.y)];
+    const w = (width / 2 + Math.abs(this.#covered.left / 2)) / scale;
+    const h = (height / 2 + Math.abs(this.#covered.bottom / 2)) / scale;
+    const outside = (id: number): number => {
+      const o = chunkOrigin(id);
       // After a stair, the chunks of the new level arrive just before the news of being there.
-      const visible = chunkOrigin(c.id).level === centre.level && at.x < w && at.x + side > -w && at.y < h && at.y + side > -h;
-      // Drawing one costs a few milliseconds: those out of sight wait for a quiet frame.
-      if (drawn?.version !== c.version && (visible || (budget > 0 && c.id !== chunkIdAt(centre.x, centre.y, centre.level)))) {
-        if (!visible) budget--;
-        this.#dropChunk(c.id);
-        drawn = this.#drawChunk(c);
-        this.#chunks.set(c.id, drawn);
-        this.#lifted.key = '';
-      }
-      if (!drawn) continue;
-      for (const part of [drawn.ground, drawn.objects, drawn.roof]) {
-        part.position.set(Math.round(at.x), Math.round(at.y));
-        part.visible = visible;
-      }
-      drawn.ground.scale.set(scale / GROUND);
-      drawn.objects.scale.set(scale / TILE);
-      drawn.roof.scale.set(scale / TILE);
+      if (o.level !== centre.level) return Infinity;
+      const [x, y] = [deltaX(centre.x, o.x), o.y - centre.y];
+      return Math.max(x - w, -w - x - CHUNK_TILES, y - h, -h - y - CHUNK_TILES);
+    };
+    for (const id of this.#chunks.keys()) if (!this.#world.chunks.has(id) || outside(id) > AHEAD + CHUNK_TILES) this.#dropChunk(id);
+    // Two at most in a frame, the nearest first: a new place unfolds instead of freezing.
+    let budget = 2;
+    const todo = [...this.#world.chunks.values()].map((c) => ({ c, away: outside(c.id) })).filter(({ away }) => away < AHEAD).toSorted((a, b) => a.away - b.away);
+    for (const { c, away } of todo) {
+      const key = this.#keyOf(c);
+      const drawn = this.#chunks.get(c.id);
+      if (drawn?.key === key || budget <= 0 || (away > 0 && budget < 2)) continue;
+      budget--;
+      this.#chunks.set(c.id, this.#drawChunk(c, key, drawn));
+      this.#lifted.key = '';
     }
-    for (const id of this.#chunks.keys()) if (!this.#world.chunks.has(id)) this.#dropChunk(id);
+  }
+  /** Changes when a chunk must be drawn again: shores, roads and walls go on in the next one. */
+  #keyOf(c: Chunk): string {
+    const o = chunkOrigin(c.id);
+    let around = 0;
+    for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) around += this.#world.chunks.get(chunkIdAt(o.x + dx * CHUNK_TILES, o.y + dy * CHUNK_TILES, o.level))?.stamp ?? 0;
+    return `${around}:${c.version}:${this.#world.chunks.get(chunkIdAt(o.x, o.y + CHUNK_TILES, o.level))?.version}`;
   }
   #dropChunk(id: number): void {
     const drawn = this.#chunks.get(id);
-    drawn?.ground.destroy({ texture: true, textureSource: true });
-    drawn?.objects.destroy({ children: true });
-    drawn?.roof.destroy({ children: true });
+    if (!drawn) return;
+    this.#clear(drawn);
+    drawn.ground.shader?.destroy();
+    drawn.ground.destroy();
+    if (this.#free.length < 4) this.#free.push(drawn.target);
+    else drawn.target.destroy(true);
     this.#chunks.delete(id);
   }
-  #drawChunk(c: Chunk): Drawn {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = CHUNK_TILES * GROUND;
-    const ctx = canvas.getContext('2d')!;
-    const objects = new Container();
-    const roof = new Container();
-    const tiles = new Map<string, Sprite>();
+  #clear({ objects, roofs }: Drawn): void {
+    for (const s of objects) s.destroy();
+    for (const list of roofs.values()) for (const r of list) r.view.destroy();
+  }
+  #drawChunk(c: Chunk, key: string, old: Drawn | undefined): Drawn {
     const origin = chunkOrigin(c.id);
-    for (let i = 0; i < c.ground.length; i++) {
-      const [x, y] = [i % CHUNK_TILES, Math.floor(i / CHUNK_TILES)];
-      ctx.fillStyle = `#${(content.grounds.byId(c.ground[i]!)?.color ?? 0xff00ff).toString(16).padStart(6, '0')}`;
-      ctx.fillRect(x * GROUND, y * GROUND, GROUND, GROUND);
-      const object = content.objects.byId(c.objects[i]!);
-      // Floors of the map have a roof over them; walls and doors stay in view. Roofs players build: lot Q.
-      if (origin.level >= 0 && content.grounds.byId(c.ground[i]!)?.cover && !object?.encloses) {
-        const s = new Sprite(this.#sprites.get('fx.roof'));
-        s.position.set(x * TILE, y * TILE);
-        tiles.set(`${origin.x + x},${origin.y + y}`, s);
-        roof.addChild(s);
-      }
-      if (!object) continue;
-      const s = new Sprite(this.#sprites.get(object.sprite ?? `objects.${object.key}`));
-      s.position.set(x * TILE, y * TILE);
-      objects.addChild(s);
+    const at = this.#art(origin);
+    const tile = (x: number, y: number) => this.#world.tile(origin.x + x, origin.y + y);
+    const sameGround = old?.key.split(':')[0] === key.split(':')[0];
+    const target = sameGround ? old!.target : this.#painter.paint(this.app.renderer, origin, (x, y) => tile(x, y)?.ground, old?.target ?? this.#free.pop());
+    const ground = old?.ground ?? picture(target, CHUNK);
+    if (old) this.#clear(old);
+    else {
+      ground.position.copyFrom(at);
+      this.#floor.addChild(ground);
     }
-    // The relief is that of the surface.
-    if (origin.level === 0) drawContours(ctx, origin, CHUNK_TILES, canvas.width, { cell: 2, step: CONTOUR_METRES, color: 'rgba(95, 165, 152, .85)', strong: '#9fd6c2' });
-    const ground = new Sprite(Texture.from(canvas));
-    ground.texture.source.scaleMode = 'nearest';
-    this.layer(0).addChild(ground);
-    this.layer(100).addChild(objects);
-    this.layer(250).addChild(roof);
-    return { version: c.version, ground, objects, roof, tiles };
+    const drawn: Drawn = { key, ground, target, objects: [], roofs: new Map(), lights: [], windows: [] };
+    const cover = (x: number, y: number): boolean => !!content.grounds.byId(tile(x, y)?.ground ?? 0)?.cover;
+    const objectAt = (x: number, y: number): ObjectDef | undefined => content.objects.byId(tile(x, y)?.object ?? 0);
+    for (let y = 0; y < CHUNK_TILES; y++) {
+      for (let x = 0; x < CHUNK_TILES; x++) {
+        const object = content.objects.byId(c.objects[y * CHUNK_TILES + x]!);
+        if (object) this.#drawObject(drawn, object, { x: origin.x + x, y: origin.y + y }, { x: at.x + x * ART, y: at.y + y * ART }, !!object.encloses && !object.toggles && !!objectAt(x, y + 1)?.encloses);
+        // Floors of the map have a roof over them, down to the front wall; doors on the street stay in view. Roofs players build: lot Q.
+        if (origin.level >= 0 && cover(x, y) && cover(x, y + 1) && !(object?.toggles && !(cover(x - 1, y) && cover(x + 1, y) && cover(x, y - 1)))) this.#drawRoof(drawn, origin, x, y, at, cover);
+      }
+    }
+    return drawn;
+  }
+  #drawObject(drawn: Drawn, def: ObjectDef, tile: Vec, at: Vec, top: boolean): void {
+    const key = def.sprite ?? `objects.${def.key}`;
+    // A wall that goes on towards the viewer shows its top, not its face.
+    const s = new Sprite(this.#sprites.get(top ? `${key}.top` : key));
+    s.anchor.set(0.5, 1);
+    const pick = hash(tile.x, tile.y);
+    const wild = !def.encloses && !def.leads;
+    s.position.set(at.x + ART / 2 + (wild ? (pick % 9) - 4 : 0), at.y + ART - (wild ? (pick >> 5) & 3 : 0));
+    if (wild && pick & 1024) s.scale.x = -1;
+    // Flat things under the feet of whoever stands on them; the others by their base.
+    s.zIndex = at.y + (def.leads ? 0 : def.solid ? ART / 2 : ART * 0.7);
+    this.#standing.addChild(s);
+    drawn.objects.push(s);
+    if (def.light) drawn.lights.push({ x: tile.x + 0.5, y: tile.y + 0.5, tiles: def.light });
+    // One sees through it, one does not walk through it.
+    if (def.encloses && !def.opaque && !def.toggles) drawn.windows.push({ x: tile.x + 0.5, y: tile.y + 0.5 });
+  }
+  /** Two slopes, from the ridge to the eaves, whatever the plan of the building. */
+  #drawRoof(drawn: Drawn, origin: Vec, x: number, y: number, at: Vec, cover: (x: number, y: number) => boolean): void {
+    let [above, below] = [0, 0];
+    while (above < 24 && cover(x, y - above - 1)) above++;
+    // The last row is the front wall.
+    while (below < 24 && cover(x, y + below + 2)) below++;
+    const half = (above + below) / 2;
+    const list: Roof[] = [];
+    const where = `${wrapX(origin.x + x)},${origin.y + y}`;
+    // Drawn again because of a door or of a neighbour: it stays as open as it was.
+    const lifted = this.#lifted.tiles.has(where);
+    const put = (key: string, dy = 0, tint = 0xffffff, mirror = false): void => {
+      const view = new Sprite({ texture: this.#sprites.get(key), tint, alpha: lifted ? 0 : 1, visible: !lifted });
+      view.position.set(at.x + (mirror ? x + 1 : x) * ART, at.y + y * ART + dy);
+      if (mirror) view.scale.x = -1;
+      this.#roofs.addChild(view);
+      list.push({ view, lifted });
+    };
+    const light = above < half ? 0.72 + 0.1 * (above / Math.max(half, 1)) : 1 - 0.14 * ((above - half) / Math.max(half, 1));
+    const v = Math.round(light * 255);
+    put(above === Math.ceil(half) ? 'fx.roof-ridge' : 'fx.roof', 0, (v << 16) | (v << 8) | v);
+    if (below === 0) put('fx.roof-eave', ART);
+    if (!cover(x - 1, y)) put('fx.roof-edge');
+    if (!cover(x + 1, y)) put('fx.roof-edge', 0, 0xffffff, true);
+    drawn.roofs.set(where, list);
   }
 
   /** The roof goes away over the room where the player is, and over those where he sees somebody. */
-  #liftRoofs(): void {
-    if (performance.now() - this.#lifted.at < 100) return;
-    const { tile, entities } = this.#world;
-    const ground = (x: number, y: number) => content.grounds.byId(tile(x, y)?.ground ?? 0);
-    const probe = {
-      covered: (x: number, y: number) => !!ground(x, y)?.cover,
-      encloses: (x: number, y: number) => !!ground(x, y)?.opaque || !!content.objects.byId(tile(x, y)?.object ?? 0)?.encloses,
-    };
-    const tiles = new Set<string>();
-    const open = (x: number, y: number): void => {
-      if (!tiles.has(`${x},${y}`)) for (const t of roomAround(x, y, probe) ?? []) tiles.add(`${t.x},${t.y}`);
-    };
-    for (const e of entities.values()) open(Math.floor(e.shown.x), Math.floor(e.shown.y));
-    const [x, y] = [Math.floor(this.view.centre.x), Math.floor(this.view.centre.y)];
-    // On a doorstep, one sees the room.
-    if (probe.encloses(x, y)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) open(x + dx, y + dy);
-    const key = [...tiles].join(' ');
-    const changed = key !== this.#lifted.key;
-    this.#lifted = { at: performance.now(), key, tiles };
-    if (changed) for (const c of this.#chunks.values()) for (const [at, s] of c.tiles) s.visible = !tiles.has(at);
+  #liftRoofs(ms: number): void {
+    if (performance.now() - this.#lifted.at >= 100) {
+      const { tile, entities } = this.#world;
+      const ground = (x: number, y: number) => content.grounds.byId(tile(x, y)?.ground ?? 0);
+      const probe = {
+        covered: (x: number, y: number) => !!ground(x, y)?.cover,
+        encloses: (x: number, y: number) => !!ground(x, y)?.opaque || !!content.objects.byId(tile(x, y)?.object ?? 0)?.encloses,
+      };
+      const tiles = new Set<string>();
+      const inside: Vec[] = [];
+      const open = (x: number, y: number): void => {
+        if (tiles.has(`${x},${y}`)) return;
+        for (const t of roomAround(x, y, probe) ?? []) {
+          inside.push(t);
+          // With the walls around it.
+          for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) tiles.add(`${t.x + dx},${t.y + dy}`);
+        }
+      };
+      for (const e of entities.values()) open(Math.floor(e.shown.x), Math.floor(e.shown.y));
+      const [x, y] = [Math.floor(this.view.centre.x), Math.floor(this.view.centre.y)];
+      // On a doorstep, one sees the room.
+      if (probe.encloses(x, y)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) open(x + dx, y + dy);
+      const key = [...tiles].join(' ');
+      const changed = key !== this.#lifted.key;
+      this.#lifted = { at: performance.now(), key, tiles, inside };
+      if (changed) {
+        for (const c of this.#chunks.values()) for (const [at, list] of c.roofs) for (const r of list) r.lifted = tiles.has(at);
+        this.#roofsMoving = true;
+        this.#walls.key = '';
+      }
+    }
+    if (!this.#roofsMoving) return;
+    this.#roofsMoving = false;
+    const step = still() ? 1 : ms / ROOF_MS;
+    for (const c of this.#chunks.values()) {
+      for (const list of c.roofs.values()) {
+        for (const r of list) {
+          const goal = r.lifted ? 0 : 1;
+          if (r.view.alpha === goal) continue;
+          r.view.alpha = r.lifted ? Math.max(r.view.alpha - step, 0) : Math.min(r.view.alpha + step, 1);
+          r.view.visible = r.view.alpha > 0;
+          this.#roofsMoving = true;
+        }
+      }
+    }
   }
 
+  // ---- Those who move ----------------------------------------------------------------------------------------------
   #drop(id: number, view: Container): void {
     view.destroy({ children: true });
     this.#views.delete(id);
   }
-  #drawEntities(ms: number): void {
-    const layer = this.layer(200);
+  #drawEntities(ms: number, middle: Vec, dots: number): void {
+    if (!this.#renderers.has('player')) this.draw('player', playerRenderer(this, this.#world, this.#sprites));
+    const me = this.#world.me.peek()?.id;
+    const names: Parameters<Labels['frame']>[1] = [];
+    const { width, height, scale } = this.view;
     for (const e of this.#world.entities.values()) {
       let v = this.#views.get(e.id);
       if (!v) {
         const { renderer } = this.#renderers.get(e.kind)!.findLast(({ when }) => !when || when(e))!;
-        v = { view: renderer.create(e), renderer };
+        v = { view: renderer.create(e), renderer, z: NaN };
         this.#views.set(e.id, v);
-        layer.addChild(v.view);
+        this.#standing.addChild(v.view);
       }
-      const at = this.toScreen(e.shown);
-      v.view.position.set(Math.round(at.x), Math.round(at.y));
-      v.view.scale.set(this.view.scale / TILE);
-      v.view.zIndex = at.y;
+      const at = this.#art(e.shown);
+      if (e.id === me) v.view.position.copyFrom(middle);
+      else v.view.position.set(Math.round(at.x * dots) / dots, Math.round(at.y * dots) / dots);
+      // By whole pixels: an order that changes costs a sort.
+      const z = Math.round(at.y + this.#base(e));
+      if (z !== v.z) v.view.zIndex = v.z = z;
       v.renderer.update?.(v.view, e, ms);
+      const text = e.kind === 'player' ? e.comps.name : e.comps.label;
+      if (!text || e.id === me) continue;
+      const on = this.toScreen(e.shown);
+      if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (e.comps.ride ? 1.55 : 1.1), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
     }
     for (const [id, { view }] of this.#views) if (!this.#world.entities.has(id)) this.#drop(id, view);
+    const own = this.toScreen(this.view.centre);
+    this.#labels.frame(ms, names, { left: own.x - scale * 0.3, right: own.x + scale * 0.3, top: own.y - scale * 1.1, bottom: own.y + scale * 0.1 });
+  }
+  /** From its position to the line where it touches the ground. */
+  #base(e: ClientEntity): number {
+    if (e.comps.ride) return 1;
+    const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
+    if (!def) return 0;
+    if (!def.solid) return -ART;
+    return ((e.comps.build?.rot ?? 0) % 2 ? def.size.w : def.size.h) * ART - ART;
   }
   #simple(kind: EntityKind): Renderer {
     // What a kind may be: the ids of these collections never meet.
     const collections = { structure: ['structures'], item: ['items'], mob: ['mobs', 'bosses'], npc: ['merchants', 'characters'], vehicle: ['vehicles'], animal: ['animals'] }[kind as string] ?? [];
+    const before = new WeakMap<Container, number>();
     return {
       create: (e) => {
         const collection = collections.find((c) => content[c as 'items'].byId(e.def)) ?? collections[0];
         const def = collection ? content[collection as 'items'].byId(e.def) : undefined;
         const s = new Sprite(this.#sprites.get(def?.sprite ?? `${collection ?? 'fx'}.${def?.key ?? kind}`));
-        // A structure covers its tiles from the top left one; the rest stands on its position.
-        if (kind !== 'structure') s.anchor.set(0.5, 0.85);
+        s.anchor.set(0.5, 0.85);
+        // A structure covers its tiles from the top left one, whose centre is its position.
+        const size = kind === 'structure' && content.structures.byId(e.def)?.size;
+        if (size) {
+          const [w, h] = (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
+          s.anchor.set(0.5, 1);
+          s.pivot.set((-(w - 1) * ART) / 2, -(h - 0.5) * ART);
+        }
+        before.set(s, e.shown.x);
         return s;
       },
-    };
-  }
-  #player(): Renderer {
-    let time = 0;
-    return {
-      create: (e) => {
-        const c = new Container();
-        const body = new Sprite(this.#sprites.get('player.body'));
-        body.anchor.set(0.5, 0.88);
-        const label = new Text({ text: e.comps.name ?? '', resolution: 2, style: { fontFamily: 'B612, sans-serif', fontSize: 13, fill: '#e0eee6', stroke: { color: '#08212a', width: 3 } } });
-        label.anchor.set(0.5, 1);
-        label.y = -30;
-        c.addChild(body, label);
-        return c;
-      },
-      update: (view, e, ms) => {
-        time += ms;
-        const moving = e.id === this.#world.me.peek()?.id ? this.#world.walking : (e as { trail?: unknown[] }).trail!.length > 1;
-        view.children[0]!.y = moving ? -Math.abs(Math.sin(time / 90)) * 2 : 0;
-        view.alpha = (e.comps.flags ?? 0) & 8 ? 0.5 : 1;
+      // Drawn looking right.
+      update: (view, e) => {
+        if (kind !== 'animal' && kind !== 'vehicle' && kind !== 'mob') return;
+        const way = deltaX(before.get(view)!, e.shown.x);
+        before.set(view, e.shown.x);
+        if (Math.abs(way) > 0.001) view.scale.x = Math.sign(way);
       },
     };
   }
 
-  /** The sky darkens in cold; the lamp gives the ground back its colours and adds a little warmth. */
-  #drawNight(): void {
+  // ---- Sky ---------------------------------------------------------------------------------------------------------
+  #drawSky(ms: number, zoom: number): void {
     const { width, height, centre, scale } = this.view;
-    const below = centre.level < 0;
-    const dark = below ? 1 : 1 - daylight(this.#world.now(), centre.x);
-    this.#night.clear();
-    this.#lamp.visible = this.#warmth.visible = dark > 0;
-    if (dark === 0) return;
-    const color = below ? NIGHT.below : NIGHT.outside;
-    // Whole pixels of the drawing, as large as those of the sprites.
-    const pixel = Math.max(Math.round(scale / 16), 1);
-    const half = Math.round((LAMP_TILES * scale) / pixel);
-    this.#lamp.texture = lampTexture(color, half);
-    this.#warmth.texture = lampTexture(undefined, half);
-    for (const s of [this.#lamp, this.#warmth]) s.scale.set(pixel);
-    this.#lamp.alpha = dark;
-    this.#warmth.alpha = dark;
-    const r = half * pixel;
-    const [x, y] = [width, height];
-    for (const [left, top, w, h] of [[-x, -y, 2 * x, y - r], [-x, r, 2 * x, y - r], [-x, -r, x - r, 2 * r], [r, -r, x - r, 2 * r]] as const) if (w > 0 && h > 0) this.#night.rect(left, top, w, h);
-    this.#night.fill({ color, alpha: dark });
-  }
-}
+    const weather = centre.level < 0 ? undefined : this.#world.weather.peek();
+    const light = sky(this.#world.now(), centre.x, centre.level, weather?.kind);
+    // The map of light is aligned with the grid of the drawings, one pixel larger on each side.
+    const corner = this.toWorld({ x: 0, y: 0 });
+    const origin = [Math.floor(corner.x * ART), Math.floor(corner.y * ART)] as const;
+    const size = [Math.ceil(width / zoom) + 2, Math.ceil(height / zoom) + 2] as const;
+    const at = this.toScreen({ x: origin[0] / ART, y: origin[1] / ART });
+    this.#light.view.position.set(at.x, at.y);
+    this.#light.view.scale.set(zoom);
 
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const LEVELS = 4;
-const lamps = new Map<string, Texture>();
-/** Light falling in a few steps, each dissolved in the next by an ordered dither. `dark`: what to multiply by where it does not reach; without it, the warmth to add. */
-function lampTexture(dark: number | undefined, half: number): Texture {
-  const key = `${dark}:${half}`;
-  const known = lamps.get(key);
-  if (known) return known;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = half * 2;
-  const ctx = canvas.getContext('2d')!;
-  const image = ctx.createImageData(half * 2, half * 2);
-  const night = [16, 8, 0].map((s) => ((dark ?? 0) >> s) & 255);
-  const lit = [255, 236, 200];
-  for (let y = 0; y < half * 2; y++) {
-    for (let x = 0; x < half * 2; x++) {
-      const away = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
-      const light = Math.min(Math.floor(Math.max(1 - away, 0) ** 1.2 * 1.15 * LEVELS + (BAYER[(y % 4) * 4 + (x % 4)]! + 0.5) / 16), LEVELS) / LEVELS;
-      const i = (y * half * 2 + x) * 4;
-      if (dark === undefined) image.data.set([242, 182, 92, light * 34], i);
-      else image.data.set([...night.map((n, c) => n + (lit[c]! - n) * light), 255], i);
+    const lights: Light[] = [];
+    // Near the camera, so that a wall on the other side of the antimeridian has its place.
+    const near = (p: Vec): Vec => ({ x: centre.x + deltaX(centre.x, p.x), y: p.y });
+    const add = (p: Vec, tiles: number, strength = 1): void => void lights.push({ x: deltaX(corner.x, p.x) * ART, y: (p.y - corner.y) * ART, radius: tiles * ART, strength, at: near(p) });
+    if (light.dark > 0) {
+      // A flame breathes, by steps and a little.
+      const breath = still() ? 1 : 1 + 0.03 * Math.sin(Math.floor(this.#time / 140) * 1.7);
+      for (const c of this.#chunks.values()) {
+        for (const l of c.lights) add(l, l.tiles * breath);
+        // A window is lit when somebody is in the room.
+        for (const w of c.windows) if (this.#lifted.tiles.has(`${Math.floor(w.x)},${Math.floor(w.y)}`)) add(w, WINDOW_TILES, 0.9);
+      }
+      for (const e of this.#world.entities.values()) {
+        const { flags = 0, power, pos } = e.comps;
+        const lit = e.kind === 'structure' ? (power && !(power.on && power.supplied) ? 0 : (content.structures.byId(e.def)?.light ?? 0)) : 0;
+        if (lit && pos) add(e.shown, lit * breath);
+        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, LAMP_TILES, 0.85);
+      }
+      for (const l of this.#extra) add(l, l.tiles, l.strength);
+    }
+    this.#extra = [];
+
+    if (weather?.kind === 'storm' && !still()) {
+      this.#flash.next -= ms;
+      if (this.#flash.next < 0) {
+        if (this.#flash.next > -ms * 2) this.onFlash();
+        this.#flash = { next: 9000 + Math.random() * 16_000, left: 160 };
+      }
+    }
+    this.#flash.left = Math.max(this.#flash.left - ms, 0);
+    const fog = weather?.kind === 'fog' ? 0.35 + (weather.intensity / 255) * 0.3 : 0;
+    this.#light.draw(this.app.renderer, size, origin, lights, light.dark > 0 && this.#effort < 2 ? this.#wallsAround() : undefined, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#effort < 2);
+
+    this.#falling.view.position.set(-this.#root.x, -this.#root.y);
+    const dry = this.#lifted.inside.map((t) => {
+      const p = this.toScreen(t);
+      return { x: p.x + this.#root.x, y: p.y + this.#root.y, side: scale };
+    });
+    this.#falling.frame(ms, weather?.kind, (weather?.intensity ?? 0) / 255, { width, height }, zoom, origin, dry);
+  }
+
+  /** What stops the light of a lamp, on the screen and a little beyond. Trees do not: a forest at night would be all stripes. */
+  #wallsAround(): Walls {
+    const { centre, width, height, scale } = this.view;
+    const [w, h] = [Math.ceil(width / scale) + 16, Math.ceil(height / scale) + 16];
+    const [x, y] = [Math.floor(centre.x - w / 2), Math.floor(centre.y - h / 2)];
+    const key = `${x},${y},${w},${h},${centre.level},${this.#world.revision.peek()}`;
+    if (key === this.#walls.key) return this.#walls;
+    const cells = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const tile = this.#world.tile(x + i, y + j);
+        const object = content.objects.byId(tile?.object ?? 0);
+        const ground = content.grounds.byId(tile?.ground ?? 0);
+        // A closed roof too: light that comes in by the door is under it.
+        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`))) cells[j * w + i] = 1;
+      }
+    }
+    for (const e of this.#world.entities.values()) {
+      const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
+      if (!def?.encloses || !def.opaque || e.comps.open) continue;
+      for (const t of footprint(e.shown.x, e.shown.y, def.size, e.comps.build?.rot ?? 0)) {
+        const [i, j] = [Math.floor(deltaX(centre.x, t.x) + centre.x) - x, t.y - y];
+        if (i >= 0 && j >= 0 && i < w && j < h) cells[j * w + i] = 1;
+      }
+    }
+    this.#walls = { key, x, y, w, h, cells };
+    return this.#walls;
+  }
+
+  /** Four corners, as a surveyor frames a detail. */
+  #drawMarks(zoom: number): void {
+    this.#marks.clear();
+    for (const [mark, color] of [[this.hovered, 0xe0eee6], [this.mark, 0xf2b65c]] as const) {
+      if (!mark) continue;
+      const { x, y } = this.toScreen(mark.at);
+      const r = Math.round((mark.tiles * this.view.scale) / 2 + zoom * (mark === this.mark && this.#pressed ? -3 : 2));
+      const [long, thick] = [Math.round(6 * zoom), Math.round(2 * zoom)];
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const [cx, cy] = [Math.round(x + sx * r), Math.round(y + sy * r)];
+          this.#marks.rect(sx < 0 ? cx : cx - long, sy < 0 ? cy : cy - thick, long, thick).rect(sx < 0 ? cx : cx - thick, sy < 0 ? cy : cy - long, thick, long);
+        }
+      }
+      this.#marks.fill(color);
     }
   }
-  ctx.putImageData(image, 0, 0);
-  const texture = Texture.from(canvas);
-  texture.source.scaleMode = 'nearest';
-  lamps.set(key, texture);
-  return texture;
 }

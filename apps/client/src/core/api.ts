@@ -2,6 +2,8 @@ import type { ClientMessageName, ClientMessages, I18nText, ItemStack, Lot, Parti
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { ComponentType } from 'preact';
 import type { Container as Layer, Texture } from 'pixi.js';
+import type { Question } from './kit.tsx';
+import type { Burst } from './particles.ts';
 import type { Sound } from './sound.ts';
 
 /** Flat keys, `area.what`. `{name}` is replaced by the parameter. */
@@ -69,6 +71,8 @@ export type ClientContext = {
     readonly opened: ReadonlySignal<string | undefined>;
     /** Covers everything while `when` is true. The highest `priority` wins. Used for the title, the location, death. */
     screen(screen: { id: string; priority: number; when: ReadonlySignal<boolean>; component: ComponentType }): void;
+    /** Asks before something that cannot be undone. Texts already translated. False when the player backs out. */
+    confirm(question: Question): Promise<boolean>;
     toast(level: ServerMessages['toast']['level'], key: string, params?: Params): void;
   };
   /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
@@ -89,6 +93,15 @@ export type ClientContext = {
     onFrame(run: (ms: number, view: View) => void): void;
     /** Pixels from the centre of the screen: what to give to a sprite. Never give world coordinates to Pixi. */
     toScreen(at: Vec): Vec;
+    /**
+     * Light of this frame, in tiles: call it from `onFrame` as long as it burns. What the map and the structures give by
+     * their `light` is already there, and the lamp of each player too.
+     */
+    light(at: Vec, tiles: number, /** 0..1 */ strength?: number): void;
+    /** Debris, sparks, splashes. Nothing with reduced motion. */
+    burst(at: Vec, burst: Burst): void;
+    /** Pushes the camera by so many pixels, 3 at most, and lets it come back: the weight of a blow. Nothing with reduced motion. */
+    push(x: number, y: number): void;
     /** Place under a point of the page (`clientX`, `clientY`), on the level of the player. */
     toWorld(client: Vec): Pos;
     /** Place under the mouse, or where a finger last touched: aiming, preview of a building. Undefined until then. */
@@ -101,7 +114,12 @@ export type ClientContext = {
     draw(kind: EntityKind, renderer: { create(entity: ClientEntity): Layer; update?(view: Layer, entity: ClientEntity, ms: number): void }, when?: (entity: ClientEntity) => boolean): void;
   };
   readonly sprites: {
-    /** Never fails: an unknown key gives a placeholder. Keys: `<collection>.<key>` of the content, `player.<part>`, `fx.<name>`. */
+    /**
+     * Never fails: an unknown key gives a placeholder. One tile is 32 pixels; a drawing may be larger, it stands on the
+     * bottom of its frame. Keys: `<collection>.<key>` of the content; `<key>.top` for a wall that goes on towards the
+     * viewer; `player.<down|up|side>.<0-3>`, side looking right, 1 and 3 a foot forward; `fx.roof`, `fx.roof-ridge`,
+     * `fx.roof-edge` (left) and `fx.roof-eave` (over the front wall).
+     */
     get(key: string): Texture;
     /** Lot F gives its atlas here; the last one to answer wins. */
     provide(find: (key: string) => Texture | undefined): void;

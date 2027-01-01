@@ -51,7 +51,7 @@ test('a suspended guest who presses Play keeps the key of his character', async 
   await page.routeWebSocket('**/ws', (ws) =>
     ws.onMessage((payload) => {
       const m = clientProtocol.decode(payload as Buffer);
-      asked.push(m.name);
+      if (m.name !== 'ping') asked.push(m.name);
       if (m.name === 'hello') ws.send(Buffer.from(serverProtocol.encode('hello', { version: PROTOCOL_VERSION, test: false })));
       if (m.name === 'session.resume') ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
       if (m.name === 'session.guest') ws.send(Buffer.from(serverProtocol.encode('session.ok', { account: 1, name: 'x', guest: true, role: 'player', spawned: false, token: 'another' })));

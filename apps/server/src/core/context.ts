@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Effects, FLAG, LOTS, type Lot, type Mail, clampY, reaches, serverProtocol, wrapX } from '@bml/shared';
+import { type Effects, FLAG, LOTS, type Lot, type Mail, clampY, doorInView, reaches, serverProtocol, wrapX } from '@bml/shared';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Entity, SHARED_INTENTS, type ServerContext, type ServerModule, type Zone } from './api.ts';
@@ -248,9 +248,8 @@ function registerCore(core: Core): void {
     const at = { x: d.x + 0.5, y: d.y + 0.5, level: p.pos.level };
     const door = content.objects.byId(world.tile(d.x, d.y, at.level)?.object ?? 0);
     if (!door?.toggles) return;
-    // From one side or the other, in view of the threshold. A door counts as outside: `canPerceive` would say yes from behind any wall.
-    const thresholds = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: wrapX(at.x + dx!), y: at.y + dy!, level: at.level }));
-    if (!reaches(p.pos, at, REACH) || !thresholds.some((t) => !world.opaque(Math.floor(t.x), Math.floor(t.y), t.level) && world.sight(p.pos, t))) return core.toast(p.id, 'warning', 'error.tooFar');
+    // A door counts as outside: `canPerceive` would say yes from behind any wall.
+    if (!reaches(p.pos, at, REACH) || !doorInView(p.pos, at, (x, y, level) => world.opaque(x, y, level))) return core.toast(p.id, 'warning', 'error.tooFar');
     const other = content.objects.need(door.toggles);
     // Nobody is shut inside a door.
     if (other.solid && world.near(at, 1).some((e) => e.kind !== 'item' && Math.abs(e.pos.x - at.x) < 0.8 && Math.abs(e.pos.y - at.y) < 0.8)) return core.toast(p.id, 'warning', 'error.wayBlocked');
