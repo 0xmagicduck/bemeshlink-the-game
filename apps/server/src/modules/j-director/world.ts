@@ -110,6 +110,8 @@ export function step(world: Map<number, Region>, rng: Rng, push: (region: number
   }
   return facts;
 }
+/** How likely each is to march there: whoever is strong next door, and not at home here. */
+export const pressure = (world: ReadonlyMap<number, Region>, region: number, f: Force): number => (world.get(region)?.held === f ? 0 : around(region).reduce((sum, n) => sum + (world.get(n)?.force[f] ?? 0), 0.3));
 /** What the others read: multipliers around 1, in steps of a twentieth so that nothing is published for nothing. */
 export function shown(r: Region, march = false): { resources: number; wildlife: number; faction?: string; danger: number } {
   const round = (v: number): number => Math.round(v * 20) / 20;

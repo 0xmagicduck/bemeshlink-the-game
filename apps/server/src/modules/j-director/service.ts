@@ -6,7 +6,7 @@ import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { EVENT_TILES, REGIONS, REGION_TILES } from '@bml/shared/rules/j-director/index';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
 import { textOf } from '../../core/core.ts';
-import { type Fact, FORCES, type Force, type Push, type Region, STEP_MS, around, regionAt, settle, shown, step } from './world.ts';
+import { type Fact, FORCES, type Force, type Push, type Region, STEP_MS, around, pressure, regionAt, settle, shown, step } from './world.ts';
 
 declare module '@bml/shared/registry' {
   interface DirectorMethods {
@@ -161,11 +161,9 @@ export function directorService(ctx: ServerContext): void {
     for (const [id, r] of regions) {
       if (taken.has(id) || !(NAMED.has(id) || t - r.seen < 4 * DAY_MS) || !ctx.rng.chance(REGION_CHANCE)) continue;
       const season = seasonAt(t, middle(id).y);
-      // Whoever is strong next door, and not at home here.
-      const near = (f: Force): number => (r.held === f ? 0 : around(id).reduce((sum, n) => sum + (regions.get(n)?.force[f] ?? 0), 0.3));
       const weights: Record<string, number> = {
         blackout: 1.2, 'cold-snap': { spring: 0.6, summer: 0, autumn: 1, winter: 1.6 }[season], 'heat-wave': { spring: 0.6, summer: 1.6, autumn: 0.3, winter: 0 }[season], 'good-season': season === 'winter' ? 0.2 : 1.2,
-        ...Object.fromEntries(Object.entries(MARCH).map(([key, f]) => [key, near(f)])),
+        ...Object.fromEntries(Object.entries(MARCH).map(([key, f]) => [key, pressure(regions, id, f)])),
       };
       start(ctx.rng.weighted(weights)!, id, soon());
     }

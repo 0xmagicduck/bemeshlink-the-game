@@ -3,7 +3,7 @@
  * regions, one of them crowded, a few with some people, the rest empty. Prints what became of it.
  */
 import { rng } from '../../packages/shared/src/index.ts';
-import { FORCES, type Force, type Region, STEP_MS, regionAt, settle, step } from '../../apps/server/src/modules/j-director/world.ts';
+import { FORCES, type Force, type Region, STEP_MS, pressure, regionAt, settle, step } from '../../apps/server/src/modules/j-director/world.ts';
 
 export const SIDE = 12;
 export const CROWDED = regionAt(506, 506);
@@ -16,6 +16,8 @@ export function simulate(days: number, seed: number, people = 60): Run {
   const world = new Map<number, Region>();
   for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) world.set(regionAt(500 + x, 500 + y), settle(draw, 0));
   const run: Run = { world, held: [], low: new Map([...world.keys()].map((id) => [id, 1])), changes: 0, facts: 0, crowd: [], longest: 0 };
+  /** Marches under way: about as many as the service draws. */
+  const marches = new Map<number, { march: Force; until: number }>();
   const since = new Map<number, number>();
   for (let n = 1; n <= (days * 86_400_000) / 12 / STEP_MS; n++) {
     const day = (n * STEP_MS * 12) / 86_400_000;
@@ -25,7 +27,9 @@ export function simulate(days: number, seed: number, people = 60): Run {
       got.hunted = (people * share * 8) / 4;
       for (const f of FORCES) got[f] = (people * share * 2) / 12;
     }
-    for (const f of step(world, draw)) {
+    for (const [id, m] of marches) if (m.until <= n) marches.delete(id);
+    for (const id of world.keys()) if (!marches.has(id) && draw.chance(1 / 40)) marches.set(id, { march: draw.weighted({ drifters: pressure(world, id, 'drifters'), mutes: pressure(world, id, 'mutes'), machine: pressure(world, id, 'machine') }) as Force, until: n + draw.int(2, 4) });
+    for (const f of step(world, draw, (id) => ({ ...(marches.has(id) && { march: marches.get(id)!.march }) }))) {
       run.facts++;
       if (f.kind === 'taken') run.changes++;
       if (f.kind === 'taken' || f.kind === 'left') {

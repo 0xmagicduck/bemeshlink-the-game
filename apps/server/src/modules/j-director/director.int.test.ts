@@ -59,6 +59,12 @@ test('nothing is read from afar', async () => {
     ask();
     expect((await c.next('toast')).text.key).toBe('city.away');
   }
+  // Nor from the other side of the street, where its light still falls.
+  const station = stations(at(ada!.id))[0]!.pos;
+  await c.command('tp', Math.floor(station.x), Math.floor(station.y) + 5);
+  await c.until('across the street', () => Math.abs(c.pos.y - station.y) < 7);
+  c.send('city.list', undefined as never);
+  expect((await c.next('toast')).text.key).toBe('city.away');
   expect(c.log.some((m) => m.name === 'city.list' || m.name === 'chronicle')).toBe(false);
   await c.close();
 });
@@ -111,6 +117,23 @@ test('a far town is news only once the network goes there', async () => {
   const far = await person(third.pos);
   expect((await read(far)).filter((k) => k.startsWith('chronicle.city'))).toEqual([]);
   await far.close();
+});
+test('the voice of a station is heard on its frequency, and a great solar storm by whoever has short waves', async () => {
+  await ada!.command('give', item('vhf-receiver'), 1);
+  const set = (): number | undefined => (ada!.log.findLast((m) => m.name === 'radio.nodes')?.data as ServerMessages['radio.nodes'] | undefined)?.nodes.find((n) => n.band === 'vhf')?.id;
+  const node = await ada!.until('a receiver', set);
+  ada!.send('radio.tune', { node, band: 'vhf', freq: 144_175 + 50 * (here.id % 36) });
+  const heard: (string | undefined)[] = [];
+  for (const c of ctx) c.events.on('radio.received', (r) => void (r.player === ada!.id && r.kind === 'beacon' && heard.push(r.beacon)));
+  // Ninety seconds at most between two bulletins: five of ours.
+  await ada!.command('clock', 20);
+  await ada!.until('the voice of the town', () => heard.includes(`city:${here.id}`), 30_000);
+  await ada!.command('clock', 1);
+  await ada!.command('give', item('regenerative-receiver'), 1);
+  await ada!.command('director', 'event', 'solar-storm');
+  await ada!.next('radio.weather', (m) => m.storm > 100);
+  await bob!.next('world.event', (e) => e.event === content.events.need('solar-storm').id);
+  await ada!.command('director', 'end', 'solar-storm');
 });
 test('a region freezes, its people feel it, the others know nothing', async () => {
   const sky = (c: TestClient): number => at(c.id).weather.at(at(c.id).players.get(c.id)!.pos).celsius;
