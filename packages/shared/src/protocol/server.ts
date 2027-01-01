@@ -163,6 +163,8 @@ export const SERVER_MESSAGES = {
         /** Percent of the sales in the territory. */
         tax: u8,
         territory: array(c.zoneCell, 256),
+        /** He stands at their treasury: an empty one shows nothing else. */
+        atTreasury: bool,
       }),
     ),
   }),
