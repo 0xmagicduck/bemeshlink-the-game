@@ -198,6 +198,20 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await expect(bob.page.locator('.radio-log').getByText('Au secours')).toBeVisible();
   await bob.page.screenshot({ path: shots ? `${shots}/390-voice-lost.png` : info.outputPath('voice.png') });
   await ada.page.screenshot({ path: shots ? `${shots}/1440-voice.png` : info.outputPath('voice-sent.png') });
+  // He listens to voices while somebody writes on the mesh: the choice of the set says where it waits.
+  for (const p of [ada, bob]) await p.command('give', item('mesh-companion'), 1);
+  await ada.page.waitForTimeout(3000);
+  await pick(ada, 'Compagnon de maillage');
+  await pick(bob, 'Récepteur VHF');
+  await ada.page.getByRole('button', { name: /^Public/ }).click();
+  await ada.page.getByRole('textbox', { name: /^Message/ }).fill('Au secours sur le maillage');
+  await ada.page.getByRole('button', { name: 'Émettre' }).click();
+  await expect(bob.page.locator('.radio-sets .radio-unread')).toHaveText('1', { timeout: 30_000 });
+  await expect(bob.page.getByRole('tab', { name: 'Écoute', exact: true })).toBeVisible();
+  await picture(bob, info, '390-unread-other-set');
+  await pick(bob, 'Compagnon de maillage (1)');
+  await expect(bob.page.locator('.radio-sets .radio-unread')).toHaveCount(0);
+  await expect(bob.page.getByRole('tab', { name: 'Messages (1)' })).toBeVisible();
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
 });
 
@@ -297,16 +311,29 @@ test('a room opens with its password, says so when it is empty, and a cable show
   await bob.page.waitForTimeout(1500);
   await enter('mousse');
   await expect(bob.page.getByText(/vous ouvre : rien de nouveau/)).toBeVisible({ timeout: 30_000 });
+  // The form that held the focus is gone: what replaces it takes it.
+  const again = bob.page.getByRole('button', { name: 'Donner un autre mot de passe' });
+  await expect(again).toBeFocused();
   await field.fill('Rendez-vous à l’aube, au gué.');
   await field.press('Enter');
   await expect(bob.page.getByText(/^Reçu, en direct, en/)).toBeVisible({ timeout: 30_000 });
   // Inside, the form is gone. It stays within reach: the owner may change the password.
   await expect(bob.page.getByLabel('Mot de passe de la salle')).toHaveCount(0);
   await picture(bob, info, '1440-room');
-  await bob.page.getByRole('button', { name: 'Donner un autre mot de passe' }).click();
+  await again.click();
   await expect(bob.page.getByLabel('Mot de passe de la salle')).toBeFocused();
   await expect(bob.page.getByText('Donner un autre mot de passe')).toHaveCount(0);
   await picture(bob, info, '1440-room-password');
+  await bob.page.keyboard.type('mousse');
+  await bob.page.keyboard.press('Enter');
+  await expect(again).toBeFocused();
+  // Refused: the form comes back where he was.
+  await bob.page.waitForTimeout(1500);
+  await bob.page.keyboard.press('Enter');
+  await bob.page.keyboard.type('fougère');
+  await bob.page.keyboard.press('Enter');
+  await expect(again).toBeFocused();
+  await expect(bob.page.getByLabel('Mot de passe de la salle')).toBeFocused({ timeout: 30_000 });
 
   // Two stations joined: the cable is not drawn like a link of the air.
   await open(ada);
