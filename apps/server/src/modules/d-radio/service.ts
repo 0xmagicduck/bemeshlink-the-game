@@ -62,7 +62,7 @@ type Contact = { node: number; callsign: string; role: NodeRole; band: RadioBand
 type Channel = { id: number; name: string; kind: 'private' | 'clan' | 'alliance'; key: string; members: Set<number> };
 type Post = { id: number; /** Order of arrival in this room */ seq: number; at: number; from: string; player?: number; text: string };
 type Member = { node: number; last: number; /** Way that worked last time */ route?: number[]; /** Calls without an answer */ failed?: number; /** Not before */ wait?: number };
-type Room = { hash?: string; guests: boolean; /** `last`: order of the last one they have */ members: Record<number, Member>; notices: { notice: number; until: number }[]; posts: Post[] };
+type Room = { hash?: string; guests: boolean; /** `last`: order of the last one they have */ members: Record<number, Member>; notices: { notice: number; until: number; /** Who wrote it: a room only passes it on */ from?: string }[]; posts: Post[] };
 type Heard = { player: number; at: number; band: RadioBand; /** Where he was when he heard it */ here: Pos; /** Cell it came from. Absent: from everywhere */ from?: number };
 type Reply = { posts: Post[]; refused?: true; /** Member whose turn it is */ turn?: number };
 type Way = { shown: number[]; taken: Map<number, { at: number; signal?: Signal }> };
@@ -547,7 +547,8 @@ export function radioService(ctx: ServerContext): void {
     }
     if (p.kind === 'payload' && node.owner !== undefined) ctx.effect(node.owner, 'radio.payload', { from: p.from, payload: p.body as RadioPayload });
     if (p.kind === 'notice') {
-      for (const l of concerned) ctx.service('economy').cast('notice.heard', { notice: (p.body as { notice: number }).notice, player: l, ...signal });
+      const { notice, from } = p.body as Room['notices'][number];
+      for (const l of concerned) ctx.service('economy').cast('notice.heard', { notice, player: l, from: from ?? p.from, ...signal });
       return channel === undefined || concerned.length ? 'got' : 'deaf';
     }
     if (p.kind === 'posts' && node.owner !== undefined && by) {
@@ -941,9 +942,14 @@ export function radioService(ctx: ServerContext): void {
       },
       'notice.send'({ notice, node, player, to, bytes, until }) {
         const n = air.nodes.get(node);
-        if (!n || n.radio.band !== 'lora') return warn(player, 'radio.voiceOnly');
+        const no = (key: string): false => (warn(player, key), false);
+        // Lot N forwards what the client asked: who is at this set, and what he may speak to, is known here.
+        if (!n || !people.get(player)?.nodes.has(node) || !air.works(n)) return no('radio.notHere');
+        if (n.radio.band !== 'lora' || !n.radio.canTransmit) return no('radio.voiceOnly');
+        if ('room' in to ? !contacts.get(player)?.has(to.room) : !inChannel(player, to.channel)) return no('room' in to ? 'radio.unknownContact' : 'radio.unknownChannel');
         const route = 'room' in to ? contacts.get(player)?.get(to.room)?.route : undefined;
-        packet(n, { kind: 'notice', player, to: 'room' in to ? { node: to.room } : { channel: to.channel }, bytes: OVERHEAD_BYTES + bytes, body: { notice, until } }, route);
+        packet(n, { kind: 'notice', player, to: 'room' in to ? { node: to.room } : { channel: to.channel }, bytes: OVERHEAD_BYTES + bytes, body: { notice, until, from: n.callsign } }, route);
+        return true;
       },
       forget({ player }) {
         const p = people.get(player);
