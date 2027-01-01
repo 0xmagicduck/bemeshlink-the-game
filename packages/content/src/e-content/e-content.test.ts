@@ -194,11 +194,12 @@ test('the crystal receiver within the first hour anywhere, then no single landsc
     for (const s of RADIO_STEPS.slice(1)) expect(s.item ? here.items.has(s.item) : here.structures.has(s.structure!), `${s.key} from ${start}`).toBe(false);
     const steps = climb(start);
     expect(steps[0]!.hours, start).toBeLessThan(1);
-    // Each step takes longer to reach than all before it took at first: 2 to 6 hours for a voice, then days of evenings.
-    expect(steps[1]!.hours, start).toBeGreaterThan(2);
-    expect(steps[1]!.hours, start).toBeLessThan(6);
+    // Hours for who knows everything: about 4 for a voice, 7 to be relayed, 10 to relay, 20 to cross a continent.
+    for (const [n, least, most] of [[1, 3, 5], [2, 6, 8.5], [3, 8.5, 11.5], [5, 16, 22]] as const) {
+      expect(steps[n]!.hours, `${steps[n]!.key} from ${start}`).toBeGreaterThan(least);
+      expect(steps[n]!.hours, `${steps[n]!.key} from ${start}`).toBeLessThan(most);
+    }
     for (let i = 1; i < steps.length; i++) expect(steps[i]!.hours - steps[i - 1]!.hours, `${steps[i]!.key} from ${start}`).toBeGreaterThan(1);
-    expect(steps.at(-1)!.hours, start).toBeGreaterThan(12);
     // Up to the message room someone alone can do it; the notebook of the short waves is kept by a boss.
     expect(steps.map((s) => s.boss), start).toEqual([undefined, undefined, undefined, undefined, undefined, 'the-listener']);
   }
@@ -300,5 +301,5 @@ test('what the objects of the map should cost to gather is written for each, onc
   const drawn = content.biomes.list.length === BIOME_KEYS.length;
   expect(waiting.filter((k) => drawn || !LOT_A.has(k))).toEqual([]);
   for (const k of INDOORS) expect(k in PLACED, k).toBe(true);
-  for (const k of [...Object.keys(PLACED), ...EVERYWHERE]) expect(SOURCES.some((s) => s.key === k), k).toBe(true);
+  for (const k of [...Object.keys(PLACED), ...Object.keys(EVERYWHERE)]) expect(SOURCES.some((s) => s.key === k), k).toBe(true);
 });

@@ -1,24 +1,27 @@
 import { LOT_CONTENT, content } from '@bml/content';
-import { EVERYWHERE, INDOORS, SOURCES, type Source } from '@bml/content/e-content/sources';
+import { EVERYWHERE, INDOORS, SOURCES, SURFACE, type Source, VIEW } from '@bml/content/e-content/sources';
 import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, hash, zoneOrigin } from '@bml/shared';
 
-/** Tiles seen on both sides of the way: with `every`, the distance walked between two, it gives how many a chunk holds. */
-const VIEW = 24;
+/** Places tried for each object: roads, roofs and trees leave few in a town or a wood. */
+const TRIES = 64;
 /** One tile out of so many along the walls of a house holds a piece of furniture. */
 const FURNISHED = 30;
 
 const mine = new Set(LOT_CONTENT['e-content'].objects?.map((o) => o.key));
-type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; share: number };
+type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; /** How many for each tile outside, and its weight among the others inside */ share: number };
 const thing = (s: Source, share: number): Thing => ({ id: content.objects.need(s.key).id, solid: !!content.objects.need(s.key).solid, wet: s.key === 'fishing-spot', rank: SOURCES.indexOf(s), share });
 /** By id of biome: what stands outside, and what stands in the houses. */
 const outside = new Map<number, Thing[]>();
 const inside = new Map<number, Thing[]>();
 for (const b of content.biomes.list) {
-  const here = SOURCES.filter((s) => s.biomes.includes(b.key) && (mine.has(s.key) || (EVERYWHERE.includes(s.key) && content.objects.get(s.key) && !(s.key in b.objects))));
   // Underground there are no houses: what stains a cellar stains a gallery.
   const housed = (s: Source): boolean => INDOORS.has(s.key) && b.key !== 'underground';
-  outside.set(b.id, here.filter((s) => !housed(s)).map((s) => thing(s, CHUNK_TILES ** 2 / (s.every * VIEW))));
-  inside.set(b.id, here.filter(housed).map((s) => thing(s, 1 / s.every)));
+  const added = (s: Source): number | undefined => (mine.has(s.key) ? s.every[b.key] : s.key in b.objects ? undefined : SURFACE.includes(b.key) ? EVERYWHERE[s.key] : undefined);
+  outside.set(b.id, SOURCES.flatMap((s) => (added(s) && !housed(s) ? [thing(s, 1 / (added(s)! * VIEW))] : [])));
+  if (b.key === 'underground') continue;
+  // A house alone in the fields is furnished like those of a town.
+  const home = SOURCES.some((s) => INDOORS.has(s.key) && s.every[b.key]) ? b.key : 'town';
+  inside.set(b.id, SOURCES.flatMap((s) => (INDOORS.has(s.key) && s.every[home] ? [thing(s, 1 / s.every[home])] : [])));
 }
 
 const table = (is: (g: (typeof content.grounds.list)[number]) => boolean): Uint8Array => {
@@ -26,9 +29,12 @@ const table = (is: (g: (typeof content.grounds.list)[number]) => boolean): Uint8
   for (const g of content.grounds.list) out[g.id] = Number(is(g));
   return out;
 };
+const firm = table((g) => !g.solid);
 const roofed = table((g) => !!g.cover);
 const land = table((g) => !g.solid && !g.water && !g.cover && !g.unbuildable && g.step !== 'road' && g.id !== 0);
 const wade = table((g) => !g.solid && !!g.water);
+/** Where one goes round what blocks the way; not under a roof, where a door may be. */
+const open = table((g) => !g.solid && !g.cover);
 const walls = new Set(content.objects.list.filter((o) => o.encloses && !o.toggles).map((o) => o.id));
 const SIDES = [-1, 1, -ZONE_TILES, ZONE_TILES];
 const AROUND = [...SIDES, -ZONE_TILES - 1, -ZONE_TILES + 1, ZONE_TILES - 1, ZONE_TILES + 1];
@@ -53,15 +59,27 @@ export function scatter(zone: number, level: number, { ground, objects, biomes }
   if (level > 0) return;
   for (let chunk = 0; chunk < biomes.length; chunk++) {
     const [cx, cy] = [(chunk % ZONE_CHUNKS) * CHUNK_TILES, Math.floor(chunk / ZONE_CHUNKS) * CHUNK_TILES];
-    for (const t of outside.get(biomes[chunk]!) ?? []) {
+    // The sea and the rock are not walked: what a chunk holds goes by the rest.
+    let [area, water] = [0, 0];
+    for (let y = cy; y < cy + CHUNK_TILES; y++) for (let x = cx; x < cx + CHUNK_TILES; x++) {
+      area += firm[ground[y * ZONE_TILES + x]!]!;
+      water += wade[ground[y * ZONE_TILES + x]!]!;
+    }
+    const chunkSeed = hash(seed, o.x + cx, o.y + cy, level, 2026);
+    for (const t of area ? outside.get(biomes[chunk]!) ?? [] : []) {
+      if (t.wet && !water) continue;
       const ok = t.wet ? wade : land;
-      for (let n = Math.floor(t.share + draw(cx, cy, t.rank)); n > 0; n--) {
-        const [x, y] = [cx + Math.floor(draw(cx, cy, t.rank, n, 1) * CHUNK_TILES), cy + Math.floor(draw(cx, cy, t.rank, n, 2) * CHUNK_TILES)];
-        const i = y * ZONE_TILES + x;
-        if (!ok[ground[i]!] || objects[i]) continue;
-        // A neighbouring zone may hold something just across the edge.
-        if (t.solid && (x < 1 || y < 1 || x > ZONE_TILES - 2 || y > ZONE_TILES - 2 || AROUND.some((d) => objects[i + d] || !(land[ground[i + d]!] || wade[ground[i + d]!])))) continue;
-        objects[i] = t.id;
+      for (let n = Math.floor(t.share * area + hash(chunkSeed, t.rank) / 2 ** 32); n > 0; n--) {
+        for (let k = 0; k < TRIES; k++) {
+          const spot = hash(chunkSeed, t.rank, n, k) % CHUNK_TILES ** 2;
+          const [x, y] = [cx + (spot % CHUNK_TILES), cy + Math.floor(spot / CHUNK_TILES)];
+          const i = y * ZONE_TILES + x;
+          if (!ok[ground[i]!] || objects[i]) continue;
+          // A neighbouring zone may hold something just across the edge.
+          if (t.solid && (x < 1 || y < 1 || x > ZONE_TILES - 2 || y > ZONE_TILES - 2 || AROUND.some((d) => objects[i + d] || !open[ground[i + d]!]))) continue;
+          objects[i] = t.id;
+          break;
+        }
       }
     }
   }
