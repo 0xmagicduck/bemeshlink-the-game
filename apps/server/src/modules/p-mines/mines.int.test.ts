@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Pos, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, chunkOf, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { type Pos, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, chunkOf, regionOf, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -369,4 +369,28 @@ test('instruments give directions and never a place', async () => {
   expect(silver.depth).toBe('here');
   expect(Math.min(silver.dir, 256 - silver.dir)).toBeLessThanOrEqual(silver.spread);
   expect(Object.keys(silver).toSorted()).toEqual(['depth', 'dir', 'ore', 'richness', 'spread']);
+});
+
+test('a vein that gives its last ore opens another one elsewhere in the region', async () => {
+  const o = await gallery(ada, 0, -4, 420, 420);
+  const { db, persistence } = core(o);
+  const ctx = contexts[game.cores.indexOf(core(o))]!;
+  const letters = async (): Promise<number[]> => (await db.query<{ target: string }>("SELECT target FROM mail WHERE type = 'mine.vein'")).rows.map((r) => Number(r.target.slice('zone:'.length)));
+  // Drawn by chance: one that sleeps, to see it wait.
+  let there: number | undefined;
+  while (there === undefined) {
+    ctx.events.emit('mine.exhausted', { ore: item('ilmenite'), at: { ...o, level: -5 } });
+    await persistence.flush();
+    there = (await letters()).find((z) => !game.cores.some((g) => g.world.zones.has(z)));
+  }
+  expect([there === zone(0), regionOf(there)]).toEqual([false, regionOf(zone(0))]);
+  // It waits for the first who goes there.
+  const veins = async (): Promise<number> => (await db.query('SELECT 1 FROM mine_veins WHERE zone_id = $1 AND ore = $2 AND level = -5', [there, item('ilmenite')])).rows.length;
+  expect(await veins()).toBe(0);
+  const c = zoneOrigin(there);
+  await at(ada, { x: c.x + 200.5, y: c.y + 200.5, level: 0 });
+  await wait(1000);
+  await Promise.all(game.cores.map((g) => g.persistence.flush()));
+  expect(await veins()).toBeGreaterThan(0);
+  expect(await letters()).not.toContain(there);
 });
