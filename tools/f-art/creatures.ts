@@ -33,7 +33,7 @@ type Beast = {
   /** On the head, whose middle is 0,0 */
   crown?: Draw;
   /** On the body, whose middle is 0,0 */
-  over?: Draw;
+  over?: (g: Parameters<Draw>[0], dead?: boolean) => void;
   size?: readonly [number, number]; hop?: boolean;
 };
 const beast = (o: Beast): Creature => {
@@ -47,7 +47,7 @@ const beast = (o: Beast): Creature => {
         const back = -leg * 0.5;
         g.at(long / 2 + neck[0] * 0.6 + head * 0.4, back - head * 0.5, 28, 1, (g) => skull(g, o, false));
         g.over((g) => g.m([[-long / 2 + rump, back - rump * 0.5, rump * 1.1, rump * 0.85], [0, back - rump * 0.5, long * 0.36, rump * 0.75], [long / 2 - chest * 0.8, back - chest * 0.5, chest * 1.1, chest * 0.85]], coat, tone - 2, tone + 1));
-        g.at(0, back - chest * 0.5, 0, [1, 0.8], (g) => o.over?.(g));
+        g.at(0, back - chest * 0.5, 0, [1, 0.8], (g) => o.over?.(g, true));
         for (const [x, y] of [[-long * 0.36, -2], [-long * 0.24, 0], [long * 0.2, -2], [long * 0.32, 0]] as const) g.over((g) => g.c([[x, back - 1], [x + leg * 0.35, back * 0.45 + y * 0.5], [x + leg * 0.75, y]], thick, coat, tone - 1).e(x + leg * 0.75, y, thick * 0.6, thick * 0.45, ...feet));
         return;
       }
@@ -418,7 +418,7 @@ const COATS: readonly [Ramp, number, Ramp][] = [['wood', 3, 'coal'], ['coal', 3,
 /** Saddled, for who rides: the seat is 27 over the ground. */
 const horse = ([coat, tone, mane]: readonly [Ramp, number, Ramp]): Creature => ({
   ...beast({ coat, tone, long: 42, leg: 17, rump: 10, chest: 10, neck: [11, -13], head: 6, snout: 6.4, ears: 'point', tail: 'none', thick: 3.8, feet: ['coal', 2], size: [84, 70],
-    over: (g) => void (g.over((g) => g.c([[-20, -5], [-26, 0], [-26, 13]], 4, mane, 3)), g.over((g) => g.p([[9, -9], [15, -22], [21, -25], [18, -12], [13, -4]], mane, 3)), g.over((g) => g.p([[-9, -10], [6, -10], [7, 0], [-9, 1]], 'verdi', 3)), g.over((g) => g.p([[-8, -12], [-5, -10], [2, -10], [6, -13], [6, -8], [-8, -8]], 'wood', 3)), g.l(-1, -7, -1, 5, 1, 'wood', 1)),
+    over: (g, dead) => void (g.over((g) => g.c([[-20, -5], [-26, 0], [-26, 13]], 4, mane, 3)), g.over((g) => g.p(dead ? [[11, -9], [20, -10], [30, -5], [28, 2], [19, -2], [12, -3]] : [[9, -9], [15, -22], [21, -25], [18, -12], [13, -4]], mane, 3)), g.over((g) => g.p([[-9, -10], [6, -10], [7, 0], [-9, 1]], 'verdi', 3)), g.over((g) => g.p([[-8, -12], [-5, -10], [2, -10], [6, -13], [6, -8], [-8, -8]], 'wood', 3)), g.l(-1, -7, -1, 5, 1, 'wood', 1)),
     crown: (g) => void (g.p([[-2, -6], [3, -5], [2, -1]], mane, 3, 0), g.l(4, -2, 4, 4, 1, 'wood', 1).l(-3, 4, 5, 1, 1, 'wood', 1)) }),
   wide: 26,
 });
