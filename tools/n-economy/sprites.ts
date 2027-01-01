@@ -63,7 +63,7 @@ const post: Draw = (g) => {
   g.over((g) => g.b(28, 54, 10, 9, 'steel', 2)).e(33, 58, 2, 2, 'steel', 4, 5);
   // Roof of plates with a lantern of glass.
   g.over((g) => g.p([[8, 6], [58, 6], [65, 24], [1, 24]], 'verdi', 3));
-  for (let x = 12; x < 58; x += 8) g.l(x + (33 - x) * 0.0, 7, x + (x - 33) * 0.18, 23, 1, 'verdi', 2);
+  for (let x = 12; x < 58; x += 8) g.l(x + (33 - x) * 0.1, 7, x + (x - 33) * 0.18, 23, 1, 'verdi', 2);
   g.f(2, 23, 62, 2, 'verdi', 1).f(9, 6, 48, 1, 'verdi', 5);
   g.over((g) => g.p([[24, 9], [42, 9], [44, 18], [22, 18]], 'woad', 3)).f(33, 9, 1, 9, 'steel', 4).f(24, 13, 18, 1, 'steel', 4);
 };
