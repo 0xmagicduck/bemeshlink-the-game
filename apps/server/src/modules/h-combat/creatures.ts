@@ -362,9 +362,9 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
       if (b.target === undefined) alarm(b, p.id);
       b.target = p.id;
       const near = all.filter((m) => distance(m.e.pos, p.pos) < 7.5);
+      const at = all.indexOf(b);
       if (b.mode !== 'rush' || t > b.until + 5000) {
         // A ring, each at his own place; then all at once.
-        const at = all.indexOf(b);
         [b.go, b.pace] = [ahead(p.pos, ((at * 256) / all.length + t / 60) % 256, 5), 0.85];
         mood(b, 'alert');
         if (b.mode !== 'ring') [b.mode, b.until] = ['ring', t + 4500];
@@ -375,6 +375,11 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
         return;
       }
       chase(b, p, t, 1.1);
+      if (b.strike || b.go) return;
+      // Between two bites each goes round to his own side: nobody keeps four of them in front of him.
+      const mine = dirOf(p.pos, b.e.pos);
+      const turn = ((dirOf(p.pos, all[0]!.e.pos) + (at * 256) / all.length - mine + 384) % 256) - 128;
+      if (Math.abs(turn) > 12) b.go = ahead(p.pos, mine + Math.min(Math.max(turn, -40), 40), reach(b, p) - 0.35);
     },
     ambush(b, seen, t) {
       const p = seen[0];
