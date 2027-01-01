@@ -76,7 +76,7 @@ test('breeding improves over generations, under a ceiling, and never with close 
   /** Keeps the two best of six at each generation. */
   const line = (kin: boolean, generations: number): number => {
     let pair = [start, start];
-    for (let g = 0; g < generations; g++) pair = Array.from({ length: 6 }, () => r.inherit(pair[0]!, pair[1]!, kin, 4, draw)).sort((a, b) => b.yield - a.yield).slice(0, 2);
+    for (let g = 0; g < generations; g++) pair = Array.from({ length: 6 }, () => r.inherit(pair[0]!, pair[1]!, kin, 4, draw)).toSorted((a, b) => b.yield - a.yield).slice(0, 2);
     return pair[0]!.yield;
   };
   expect(line(false, 1)).toBeLessThan(50);
@@ -102,6 +102,12 @@ test('pasture wears out and grows back, slowly in winter', () => {
   expect(r.grassAt(bare, 0, now + 2 * DAY_MS)).toBe(10);
   expect(r.grassAt(bare, 3, now + 2 * DAY_MS)).toBe(2);
   expect(r.grassAt(bare, 0, now + 50 * DAY_MS)).toBe(r.CELL_GRASS);
+  // Two cows come back to a field after ten days: what grew is shared, not counted twice.
+  const first = r.grazed(undefined, 0, now, now + 10 * DAY_MS);
+  expect(first).toBe(r.CELL_GRASS + 50);
+  expect(r.grazed({ left: first - 40, at: now + 10 * DAY_MS }, 0, now, now + 10 * DAY_MS)).toBe(34);
+  // What stood at its full height before he looked has not grown since.
+  expect(r.grazed({ left: 20, at: now - 90 * DAY_MS }, 0, now, now + DAY_MS)).toBe(r.CELL_GRASS + 5);
 });
 
 test('a mount tires, rests, and needs its gear', () => {

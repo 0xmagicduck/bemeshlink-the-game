@@ -28,8 +28,10 @@ export type AnimalState = {
   ill?: boolean;
   /** Carrying young until then, by this father. */
   dueAt?: number;
-  sire?: { id: number; traits: AnimalTraits; parents: number[] };
+  sire?: { id: number; name?: string; traits: AnimalTraits; parents: number[] };
   parents: number[];
+  /** What they were called, for the one who keeps the line. */
+  names?: string[];
   traits: AnimalTraits;
   /** It grazes and sleeps around here. */
   home: Pos;
@@ -37,8 +39,9 @@ export type AnimalState = {
   stamina: number;
   restedAt: number;
   /** Loft where a pigeon was raised, the only place it flies to, and who raised it there. */
-  loft?: number;
-  nest?: Pos & { name: string; raiser: number };
+  nest?: Pos & { loft: number; name: string; raiser: number };
+  /** Since when it has lived beside the one that could become its own. */
+  nestlingSince?: number;
 };
 
 /** It calls somebody its keeper from this trust on, accepts to breed and gives its milk from the next one. */
@@ -163,8 +166,15 @@ export const CELL_GRASS = 24;
 export const WORN = 0.25;
 /** Armfuls that grow back in a game day: spring, summer, autumn, winter. */
 const REGROWTH = [5, 4, 3, 1] as const;
-export const grassAt = (cell: { left: number; at: number } | undefined, season: number, now: number): number =>
-  cell ? Math.min(CELL_GRASS, cell.left + ((REGROWTH[season] ?? 3) * Math.max(0, now - cell.at)) / DAY_MS) : CELL_GRASS;
+const grown = (season: number, ms: number): number => ((REGROWTH[season] ?? 3) * Math.max(0, ms)) / DAY_MS;
+type Cell = { left: number; at: number };
+export const grassAt = (cell: Cell | undefined, season: number, now: number): number => (cell ? Math.min(CELL_GRASS, cell.left + grown(season, now - cell.at)) : CELL_GRASS);
+/**
+ * What a square gave between two looks of an animal: what stood there, and all that grew meanwhile, since it was eaten as it grew. What
+ * is left is written at `now`, so that the next mouth finds no more than that.
+ */
+export const grazed = (cell: Cell | undefined, season: number, since: number, now: number): number =>
+  cell && cell.at >= now ? cell.left : grassAt(cell, season, Math.max(since, cell?.at ?? since)) + grown(season, now - Math.max(since, cell?.at ?? since));
 
 // ---- Mounts --------------------------------------------------------------------------------------------------------
 export const STAMINA_TILES = 1500;
