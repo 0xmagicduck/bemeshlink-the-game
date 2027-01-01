@@ -19,7 +19,9 @@ export function moderation(ctx: ServerContext, refresh: (player: number) => Prom
     const { rows } = await ctx.db.query<Target>(
       `SELECT a.id AS account, p.id AS player, a.name, a.role, a.password_hash IS NULL AS guest, a.created_at AS created, a.last_seen_at AS seen,
          CASE WHEN a.banned_until > now() THEN a.banned_until END AS banned, CASE WHEN a.muted_until > now() THEN a.muted_until END AS muted, (SELECT count(*)::int FROM reports WHERE target_id = p.id) AS reports
-       FROM accounts a LEFT JOIN players p ON p.account_id = a.id WHERE a.id = $1 OR p.id = $1 OR lower(a.name) = lower($2) LIMIT 1`,
+       FROM accounts a LEFT JOIN players p ON p.account_id = a.id WHERE a.id = $1 OR p.id = $1 OR lower(a.name) = lower($2)
+       -- One may take the number of somebody else for a name.
+       ORDER BY a.id = $1 DESC, p.id = $1 DESC NULLS LAST LIMIT 1`,
       [/^\d{1,15}$/.test(who) ? who : 0, who],
     );
     if (!rows[0]) throw new Error('mod.nobody');
@@ -90,9 +92,9 @@ export function moderation(ctx: ServerContext, refresh: (player: number) => Prom
     ctx.players.kick(t.account, 'kicked');
   });
   ctx.command('mod.journal', { test: false }, async (_s, [before]) => {
-    const { rows } = await ctx.db.query<{ id: number; at: Date; by: string | null; action: string; name: string | null; detail: { args?: string[] } }>(
-      `SELECT l.id, l.at, a.name AS by, l.action, t.name, l.detail FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_id LEFT JOIN accounts t ON t.id = l.target_id
+    const { rows } = await ctx.db.query<{ id: number; at: Date; by: string | null; action: string; name: string | null; about: boolean; detail: { args?: string[] } }>(
+      `SELECT l.id, l.at, a.name AS by, l.action, t.name, l.target_id IS NOT NULL AS about, l.detail FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_id LEFT JOIN accounts t ON t.id = l.target_id
        WHERE ($1::bigint IS NULL OR l.at < (SELECT at FROM audit_log WHERE id = $1)) ORDER BY l.at DESC LIMIT 50`, [before ? Number(before) : null]);
-    return rows.map((r) => line(r.id, r.at, r.by, r.action, r.name, ...(r.detail.args ?? []).slice(r.name ? 1 : 0)));
+    return rows.map((r) => line(r.id, r.at, r.by, r.action, r.name, ...(r.detail.args ?? []).slice(r.about ? 1 : 0)));
   });
 }

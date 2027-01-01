@@ -108,7 +108,7 @@ test('the recovery code serves once, puts every device out and gives a new one',
 
 test('a new password puts the other devices out, and logging out kills the token', async () => {
   const c = await join();
-  await convert(c, 'Félicie');
+  const code = await convert(c, 'Félicie');
   const other = await visitor();
   other.send('session.login', { name: 'Félicie', password: GOOD });
   const second = (await other.next('session.ok')).token!;
@@ -117,6 +117,11 @@ test('a new password puts the other devices out, and logging out kills the token
   expect(await refusal(other)).toBe('error.badPassword');
   other.send('session.password', { old: GOOD, password: 'la cave du voisin' });
   await other.next('toast', (t) => t.text.key === 'account.passwordChanged');
+  // The paper may be what was lost, or what somebody else has read.
+  expect((await other.next('session.recovery')).code).not.toBe(code);
+  const thief = await visitor();
+  thief.send('session.recover', { name: 'Félicie', code, password: 'encore un grenier' });
+  expect(await refusal(thief)).toBe('error.badCode');
   const first = await visitor();
   first.send('session.resume', { token: c.token });
   expect(await refusal(first)).toBe('error.sessionExpired');

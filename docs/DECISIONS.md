@@ -240,7 +240,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 
 ## Lot L : comptes, modération, vie privée
 
-- **Un invité devient un compte avec un nom, un mot de passe et un code de secours** de 24 signes, montré une fois et gardé haché. Le code sert une fois, déconnecte tous les appareils et en donne un autre. Pas d'adresse e-mail.
+- **Un invité devient un compte avec un nom, un mot de passe et un code de secours** de 24 signes, montré une fois et gardé haché. Le code sert une fois, déconnecte tous les appareils et en donne un autre. Changer de mot de passe donne aussi un nouveau code : c'est le remède quand le papier est perdu ou a été lu. Pas d'adresse e-mail.
 - **Mots de passe en argon2id** (`node:crypto`, 19 Mio, 2 passes, environ 20 ms), deux à la fois dans les fils de libuv, 64 en attente au plus. Le coût est écrit avec le haché. Jetons et codes sont tirés au hasard et longs : SHA-256 suffit.
 - **Un nom inconnu et un mauvais mot de passe ont la même réponse et la même durée.** À l'inscription, un nom pris se dit : les noms se lisent déjà au-dessus des têtes.
 - **Une session dure 90 jours après la dernière visite**, et non après la première : un invité qui joue ne perd plus son personnage. Dix appareils par compte.

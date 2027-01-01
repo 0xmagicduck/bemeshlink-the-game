@@ -185,10 +185,13 @@ export const module: ServerModule = {
       const problem = passwordProblem(password, account.name);
       if (problem) return session.refuse(problem);
       const stored = await hashPassword(password);
+      // With a new code: it is also what one does when the paper is lost, or was read by somebody.
+      const { code, hash } = newCode();
       await transaction(db, async (tx) => {
-        await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [account.id, stored]);
+        await tx.query('UPDATE accounts SET password_hash = $2, recovery_hash = $3 WHERE id = $1', [account.id, stored, hash]);
         await tx.query('DELETE FROM sessions WHERE account_id = $1 AND token_hash <> $2', [account.id, tokens.get(session)]);
       });
+      session.send('session.recovery', { code });
       say(session, 'account.passwordChanged');
     });
 

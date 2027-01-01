@@ -143,7 +143,7 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
             </h1>
             <p class="slogan">{t('title.slogan')}</p>
             {suspended.value ? <p class="lead" role="alert">{t('error.banned')}</p> : <p class="lead">{t('title.lead')}</p>}
-            <Button tone="primary" disabled={!online || resuming} onClick={() => ctx.send('session.guest', {})}>
+            <Button tone="primary" disabled={wait} onClick={() => ask('session.guest', {})}>
               {t(resuming ? 'title.resuming' : online ? 'title.play' : 'title.connecting')}
             </Button>
             <p class="note">{t('title.guest')}</p>

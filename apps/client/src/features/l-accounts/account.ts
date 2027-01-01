@@ -56,7 +56,10 @@ export function makeAccount(ctx: ClientContext) {
     // The title, as on the first day.
     if (reason === 'logout') location.reload();
   });
-  ctx.on('block.list', ({ list }) => void (blocked.value = list));
+  ctx.on('block.list', ({ list }) => {
+    free();
+    blocked.value = list;
+  });
 
   const remember = (one: Omit<Someone, 'key' | 'at'>): void => {
     const [key, at] = [keyOf(one.who), ctx.state.now()];

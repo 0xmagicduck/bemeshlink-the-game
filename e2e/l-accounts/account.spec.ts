@@ -14,7 +14,10 @@ const GOOD = 'une lampe au grenier';
 /** `BML_CAPTURES=<folder>` keeps what each screen looks like. */
 const shot = async (page: Page, name: string): Promise<void> => {
   const folder = process.env.BML_CAPTURES;
-  if (folder) await page.screenshot({ path: `${folder}/${name}-${page.viewportSize()!.width}.png` });
+  if (!folder) return;
+  // A sheet takes 180 ms to open.
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${folder}/${name}-${page.viewportSize()!.width}.png` });
 };
 const open = async (browser: Browser, options: Parameters<Browser['newContext']>[0] = DESK): Promise<Player> => new Player(await (await browser.newContext(options)).newPage());
 const sheet = (p: Player) => p.page.getByRole('dialog', { name: 'Compte' });
@@ -76,11 +79,14 @@ for (const [size, options] of [['phone', PHONE], ['desk', DESK]] as const) {
     await shot(page, 'password');
     await sheet(p).getByLabel('Mot de passe actuel').fill(GOOD);
     await sheet(p).getByRole('button', { name: 'Changer', exact: true }).click();
+    const fresh = (await page.getByRole('list').first().getAttribute('aria-label'))!;
+    expect(fresh).not.toBe(code);
+    await page.getByRole('button', { name: 'Je l’ai noté' }).click();
     await sheet(p).getByRole('button', { name: 'Se déconnecter partout' }).click();
     await page.getByRole('button', { name: 'J’ai déjà un compte' }).click();
     await page.getByRole('button', { name: 'Mot de passe perdu' }).click();
     await page.getByLabel('Nom').fill(name);
-    await page.getByLabel('Code de secours').fill(code.toLowerCase());
+    await page.getByLabel('Code de secours').fill(fresh.toLowerCase());
     await page.getByLabel('Nouveau mot de passe').fill('une autre lampe');
     await shot(page, 'recover');
     await page.getByRole('button', { name: 'Changer le mot de passe' }).click();

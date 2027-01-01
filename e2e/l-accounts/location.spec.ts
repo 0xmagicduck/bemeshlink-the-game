@@ -62,6 +62,7 @@ test('the map chooses a cell, by finger or by key, and only a random point of it
     await page.goto('/');
     if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/title-${width}.png` });
     await page.getByRole('button', { name: 'Jouer' }).click();
+    await expect(page.getByText('reste sur cet appareil')).toBeVisible();
     if (process.env.BML_CAPTURES) await page.screenshot({ path: `${process.env.BML_CAPTURES}/arrival-${width}.png` });
     await page.getByRole('button', { name: 'Choisir une ville' }).click();
     await page.getByLabel('Ville').selectOption('Liège');

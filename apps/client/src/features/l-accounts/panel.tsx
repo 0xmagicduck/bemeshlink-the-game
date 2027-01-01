@@ -64,6 +64,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
         }}
       >
         <input type="text" name="username" autocomplete="username" value={ctx.state.session.value?.name} hidden />
+        <p>{t('mine.passwordText')}</p>
         <Secret ctx={ctx} label={t('account.oldPassword')} name="old" />
         <Secret ctx={ctx} label={t('account.newPassword')} name="password" fresh hint={t('account.passwordHint')} error={problem.value && t(problem.value)} />
         <Refused ctx={ctx} code={refused} />
@@ -278,7 +279,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
         </div>
         <dl class="facts">
           <dt>{t('mod.account')}</dt>
-          <dd>{`${id}, ${t(role === 'player' ? (kind === 'guest' ? 'mod.guestRole' : 'mod.playerRole') : role === 'admin' ? 'mod.adminRole' : 'mod.moderatorRole')}`}</dd>
+          <dd>{`${id}, ${t(kind === 'guest' ? 'mod.guestRole' : roleKey(role))}`}</dd>
           <dt>{t('mod.since')}</dt>
           <dd>{when(created)}</dd>
           <dt>{t('mod.seen')}</dt>
@@ -364,13 +365,14 @@ export function makePanel(ctx: ClientContext, account: Account) {
       </>
     );
   };
+  const roleKey = (role: string): string => (role === 'admin' ? 'mod.adminRole' : role === 'moderator' ? 'mod.moderatorRole' : 'mod.playerRole');
   /** A line of the journal, as one says it. */
   const sentence = (action = '', [a = '', ...rest]: string[]): string => {
     const why = rest.join(' ');
     if (action === 'mod.mute') return a === '0' ? t('mod.unmute') : `${t('mod.mute', { time: duration(Number(a)) })} : ${why}`;
     if (action === 'mod.ban') return a === '0' ? t('mod.unban') : `${Number(a) > 365 * DAY ? t('mod.banForGood') : t('mod.ban', { time: duration(Number(a)) })} : ${why}`;
     if (action === 'mod.kick') return `${t('mod.kick')} : ${a}`;
-    if (action.endsWith('.role')) return `${t('mod.didRole')} : ${a}`;
+    if (action.endsWith('.role')) return `${t('mod.didRole')} : ${a && t(roleKey(a))}`;
     if (action === 'mod.close') return `${t('mod.didClose')} : ${t(why === 'dismissed' ? 'mod.dismiss' : 'mod.settle')}`;
     const plain = { 'mod.reports': t('mod.didReports'), 'mod.report': t('mod.didReport'), 'mod.player': t('mod.didPlayer'), 'mod.journal': t('mod.journal') }[action];
     return plain ?? [action, a, why].filter(Boolean).join(' ');

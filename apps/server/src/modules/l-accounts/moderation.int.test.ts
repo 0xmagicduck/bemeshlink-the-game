@@ -134,6 +134,13 @@ test('a moderator reads, silences and suspends; he touches neither himself, nor 
   rude.send('talk', { text: 'merci' });
   await witness.next('talk', (t) => t.text === 'merci');
 
+  // He took the number of somebody else for a name: a number is an account first.
+  const sly = await join(70);
+  await sql('UPDATE accounts SET name = $2, name_key = $2 WHERE id = $1', [await accountOf(sly), String(account)]);
+  expect((await mod.command('mod.player', account))[0]!.split('\t')[0]).toBe(String(account));
+  await sql('UPDATE accounts SET name = $2, name_key = $2 WHERE id = $1', [await accountOf(sly), String(await accountOf(peer))]);
+  expect((await mod.command('mod.player', await accountOf(peer)))[0]!.split('\t')[0]).toBe(String(await accountOf(peer)));
+
   for (const who of [mod, peer, boss]) await expect(mod.command('mod.ban', await accountOf(who), 60)).rejects.toThrow('mod.notAllowed');
   await expect(mod.command('mod.role', account, 'moderator')).rejects.toThrow('unknown command');
   await expect(mod.command('mod.mute', account, '-5')).rejects.toThrow('mod.duration');
@@ -172,4 +179,10 @@ test('the first administrator is named from the machine, and it is written', asy
   expect((await run('hortense', 'admin')).stdout).toContain('admin');
   expect(await sql("SELECT role FROM accounts WHERE name = 'Hortense'")).toEqual([{ role: 'admin' }]);
   expect(await sql("SELECT 1 FROM audit_log WHERE action = 'console.role'")).toHaveLength(1);
+  // What was done is read the same, whether its target is still there or not.
+  const boss = await named('admin', 82);
+  const last = async (): Promise<string[]> => (await boss.command('mod.journal')).map((l) => l.split('\t')).find((l) => l[3] === 'console.role')!;
+  expect((await last()).slice(3)).toEqual(['console.role', 'Hortense', 'admin']);
+  await sql("UPDATE audit_log SET target_id = 1 WHERE action = 'console.role'");
+  expect((await last()).slice(3)).toEqual(['console.role', '', 'admin']);
 });
