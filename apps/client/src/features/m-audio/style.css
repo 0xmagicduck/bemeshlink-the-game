@@ -1,4 +1,4 @@
-.sound-form { display: grid; gap: 1rem; }
+.sound-form { display: grid; gap: 0.875rem; }
 .sound-row { position: relative; }
 .sound-row output { position: absolute; top: 0; right: 0; font-variant-numeric: tabular-nums; color: var(--muted); }
 .sound-row input { width: 100%; min-height: 2.75rem; margin: 0; accent-color: var(--text); }
@@ -9,3 +9,7 @@
 /* Written on the map like a name: no box. */
 .heard { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; justify-items: center; text-align: center; pointer-events: none; }
 .heard li { font-weight: 700; color: var(--text); text-shadow: 0 0 3px var(--deep), 0 0 3px var(--deep), 0 1px 2px var(--deep), 0 0 6px var(--deep); }
+/* Each hint belongs to the thumb above it, not to the name below. */
+.sound-row .field > label { gap: 0; }
+.sound-row .field > label > span { font-size: 1rem; color: var(--text); }
+.sound-row .field-hint { margin-top: -0.625rem; }

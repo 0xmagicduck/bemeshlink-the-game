@@ -27,7 +27,7 @@ const KEPT_BYTES = 40_000_000;
 /** What has been made, and what is being made. */
 export class Bank {
   bytes = 0;
-  /** ms spent making, for the measurements. */
+  /** Sounds made so far, for the measurements. */
   made = 0;
   readonly #ctx: BaseAudioContext;
   readonly #make: (job: Job) => Float32Array[] | Promise<Float32Array[]>;

@@ -20,7 +20,7 @@ const bowed = (hz: number, vibrato: number, bright: number): Layer[] => [
 ];
 
 export const INSTRUMENTS = {
-  piano: { from: 33, to: 86, level: -27, release: 0.35, pan: -0.12, hall: 0.3, layers: (hz) => {
+  piano: { from: 33, to: 89, level: -27, release: 0.35, pan: -0.12, hall: 0.3, layers: (hz) => {
     const long = Math.min(7.5 * (220 / hz) ** 0.55, 8);
     return [
       { modes: partials(hz * 0.9998, 9, 0.00035, 0.62, long * 0.35, 0.32), soft: 0.0022 },
@@ -34,14 +34,14 @@ export const INSTRUMENTS = {
     { modes: [[104, 0.12, 1], [205, 0.09, 0.8]], soft: 0.001, gain: 0.09 },
     { noise: 'pink', filters: [{ kind: 'band', hz: 2600, q: 1 }], decay: 0.012, gain: 0.08 },
   ] },
-  bass: { from: 26, to: 55, level: -25, release: 0.25, pan: 0.06, hall: 0.12, layers: (hz) => [
+  bass: { from: 26, to: 60, level: -25, release: 0.25, pan: 0.06, hall: 0.12, layers: (hz) => [
     { pluck: hz, seconds: 2.6, bright: 0.34, near: 0.3, dry: 0.8, formants: [[74, 34, 0.9], [150, 60, 0.6], [330, 130, 0.35]] },
     { tone: 'sine', hz: [[0, hz * 1.04], [0.05, hz]], attack: 0.006, decay: 1.5, gain: 0.3 },
     { noise: 'brown', filters: [{ kind: 'band', hz: 520, q: 0.8 }], decay: 0.04, gain: 0.22 },
   ] },
-  cello: { from: 33, to: 74, level: -29, release: 0.55, pan: 0.16, hall: 0.4, layers: (hz) => bowed(hz, 13, 900) },
+  cello: { from: 33, to: 77, level: -29, release: 0.55, pan: 0.16, hall: 0.4, layers: (hz) => bowed(hz, 13, 900) },
   /** Near the bridge: thin, without warmth. */
-  blade: { from: 38, to: 86, level: -31, release: 0.3, pan: -0.25, hall: 0.35, layers: (hz) => [{ tone: 'saw', hz, rough: 0.03, attack: 0.05, hold: 6, decay: 0.3, swell: [9.4, 0.55], filters: [{ kind: 'high', hz: hz * 2 }, { kind: 'low', hz: 4800 }] }, { noise: 'pink', filters: [{ kind: 'band', hz: 3100, q: 1 }], attack: 0.05, hold: 6, decay: 0.3, gain: 0.06, swell: [9.4, 0.6] }] },
+  blade: { from: 38, to: 89, level: -31, release: 0.3, pan: -0.25, hall: 0.35, layers: (hz) => [{ tone: 'saw', hz, rough: 0.03, attack: 0.05, hold: 6, decay: 0.3, swell: [9.4, 0.55], filters: [{ kind: 'high', hz: hz * 2 }, { kind: 'low', hz: 4800 }] }, { noise: 'pink', filters: [{ kind: 'band', hz: 3100, q: 1 }], attack: 0.05, hold: 6, decay: 0.3, gain: 0.06, swell: [9.4, 0.6] }] },
   reed: { from: 38, to: 79, level: -33, release: 0.3, pan: -0.2, hall: 0.28, layers: (hz) => [-5, 5].map((cents): Layer => ({ tone: 'square', hz: hz * 2 ** (cents / 1200), attack: 0.11, hold: 7, decay: 0.3, filters: [{ kind: 'low', hz: Math.min(hz * 5, 3600), q: 0.8 }], formants: [[520, 220, 0.6], [1250, 480, 0.4]], dry: 0.6 })) },
   bell: { from: 62, to: 98, level: -32, pan: -0.38, hall: 0.55, layers: (hz) => [{ modes: [[hz, 2.8, 1], [hz * 1.003, 2.4, 0.4], [hz * 2.756, 1.1, 0.22], [hz * 5.404, 0.4, 0.1], [hz * 8.93, 0.14, 0.05]], soft: 0.0011 }, { noise: 'white', filters: [{ kind: 'band', hz: 5200, q: 1 }], decay: 0.01, gain: 0.03 }] },
   key: { from: 62, to: 86, level: -33, release: 0.012, pan: 0, hall: 0.18, layers: (hz) => [{ tone: 'sine', hz, attack: 0.007, hold: 6, decay: 0.02 }, { tone: 'sine', hz: hz * 2, attack: 0.007, hold: 6, decay: 0.02, gain: 0.03 }] },

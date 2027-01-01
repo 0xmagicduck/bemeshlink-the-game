@@ -3,6 +3,7 @@ import { effect, signal } from '@preact/signals';
 import type { ClientFeature } from '../../core/api.ts';
 import { workshop } from './bank.ts';
 import { CUES } from './cues.ts';
+import { RATE } from './dsp.ts';
 import { Engine } from './engine.ts';
 import { type Ear, listen, sideOf } from './listen.ts';
 import { SoundPanel } from './panel.tsx';
@@ -57,7 +58,7 @@ export const feature: ClientFeature = {
     let context: AudioContext | undefined;
     const wake = (): void => {
       if (!context) {
-        context = new AudioContext({ latencyHint: 'interactive' });
+        context = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE });
         engine = new Engine(context, workshop(), { heard: write });
         engine.volumes(ctx.sound.volumes.peek());
         engine.prepare(FIRST);

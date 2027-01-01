@@ -86,11 +86,11 @@ const engine = (hz: number, rough: number): Layer[] => [
 ];
 const crackle = (many: number): Layer => ({ grains: [{ modes: [[1900, 0.012, 1], [3700, 0.009, 0.8]], soft: 0.0001 }, n('white', 'band', 3100, 1.2, { decay: 0.007, gain: 0.8 })], n: many, over: 1, pitch: 0.9, uneven: 0.95, gain: 0.85 });
 const works = (layers: Layer[], seconds: number, level = -34): CueDef => ({ bus: 'effects', level, loop: seconds, make: () => layers, range: 12, seen: 'the workshop is drawn at work' });
-const bed = (level: number, make: () => Layer[], live?: CueDef['live']): CueDef => ({ bus: 'ambience', level: level + 4, loop: 9, wide: true, make: () => turn(9, ...make()), ...(live && { live }), seen: 'weather and ground are drawn' });
+const bed = (level: number, make: () => Layer[], live?: CueDef['live']): CueDef => ({ bus: 'ambience', level: level + 8, loop: 9, wide: true, make: () => turn(9, ...make()), ...(live && { live }), seen: 'weather and ground are drawn' });
 
 // ---- Birds and small lives of the country, heard and not seen.
 const chirps = (list: readonly (readonly [at: number, from: number, to: number, seconds: number])[], tone: 'sine' | 'triangle' = 'sine'): Layer[] => list.map(([at, from, to, s]) => ({ tone, hz: [[0, from], [s * 0.4, (from + to) / 2], [s, to]], at, attack: Math.min(0.012, s * 0.3), hold: s * 0.5, decay: s * 0.6 }));
-const life = (level: number, make: () => Layer[], range = 30): CueDef => ({ bus: 'ambience', level: level + 4, make, takes: 3, range, echo: 0.3, rank: 0, seen: 'scenery: tells nothing that is not on the map' });
+const life = (level: number, make: () => Layer[], range = 30): CueDef => ({ bus: 'ambience', level: level + 8, make, takes: 3, range, echo: 0.3, rank: 0, seen: 'scenery: tells nothing that is not on the map' });
 
 const mob = (mood: Mood, level: number, caption: string): CueDef => ({ bus: 'effects', level, by: ['variant'], takes: 3, make: ({ variant }) => speak(variant, mood), range: mood === 'call' ? 26 : 18, rank: mood === 'threat' ? 3 : 2, echo: 0.25, caption });
 const hit = (level: number, more: Partial<CueDef> = {}): CueDef => ({ bus: 'effects', level, by: ['material', 'intensity'], takes: 4, echo: 0.15, rank: 1, make: ({ material, intensity }) => blow(matterOf(material), intensity), seen: 'pose, debris and a mark on what is hit', ...more });
@@ -180,7 +180,7 @@ export const CUES: Record<string, CueDef> = {
   'air.leaves': bed(-40, () => [{ ...n('pink', 'band', 3100, 0.5), swell: [0.17, 0.75] } as Layer, { grains: [n('white', 'band', 4600, 1.5, { attack: 0.006, decay: 0.03 })], n: 190, over: 9, pitch: 0.5, gain: 0.6 }], ({ intensity }) => ({ gain: intensity })),
   'air.grass': bed(-42, () => [{ ...n('pink', 'band', 2100, 0.6), swell: [0.29, 0.7] } as Layer, { ...n('white', 'band', 5400, 0.9), gain: 0.12, swell: [0.4, 0.8] } as Layer], ({ intensity }) => ({ gain: intensity })),
   'air.surf': bed(-34, () => [{ ...n('pink', 'low', [[0, 500], [2.2, 2600], [4.6, 600], [6.8, 2200], [11, 500]], 0.6), swell: [0.22, 0.75] } as Layer, { ...n('brown', 'low', 180, 0.7), swell: [0.11, 0.6], gain: 0.8 } as Layer], ({ intensity }) => ({ gain: intensity })),
-  'air.stream': { bus: 'ambience', level: -33, loop: 8, make: () => turn(8, { ...n('pink', 'band', 950, 0.5), gain: 0.5 } as Layer, { grains: [sine([[0, 420], [0.04, 900]], { attack: 0.006, decay: 0.05 })], n: 210, over: 8, pitch: 0.9, uneven: 0.8 }), live: ({ intensity }) => ({ gain: intensity }), range: 14, seen: 'water is drawn' },
+  'air.stream': { bus: 'ambience', level: -30, loop: 8, make: () => turn(8, { ...n('pink', 'band', 950, 0.5), gain: 0.5 } as Layer, { grains: [sine([[0, 420], [0.04, 900]], { attack: 0.006, decay: 0.05 })], n: 210, over: 8, pitch: 0.9, uneven: 0.8 }), live: ({ intensity }) => ({ gain: intensity }), range: 14, seen: 'water is drawn' },
   'air.rain': bed(-34, () => [{ ...n('white', 'band', 4200, 0.35), gain: 0.5 } as Layer, { ...n('pink', 'band', 1300, 0.5), gain: 0.5 } as Layer, { grains: [n('white', 'band', 3300, 2, { decay: 0.009 }), sine([[0, 1700], [0.02, 1200]], { decay: 0.02, gain: 0.25 })], n: 520, over: 9, pitch: 0.9, uneven: 0.9, gain: 0.8 }], ({ intensity }) => ({ gain: intensity, low: 3000 + 9000 * intensity })),
   'air.roof': bed(-36, () => [{ grains: blow('wood', 0.2, 0.55), n: 260, over: 9, pitch: 0.7, uneven: 0.9 }, { ...n('pink', 'low', 900, 0.6), gain: 0.35 } as Layer], ({ intensity }) => ({ gain: intensity })),
   'air.snow': bed(-46, () => [{ grains: [n('white', 'band', 5200, 2, { attack: 0.01, decay: 0.03 })], n: 130, over: 9, uneven: 0.8 }, { ...n('pink', 'band', 700, 0.6), gain: 0.2 } as Layer], ({ intensity }) => ({ gain: intensity })),
@@ -281,7 +281,7 @@ export function resolve(key: string, lasting = false): { key: string; known: boo
   if (lasting) return { key: LASTING[area] ?? 'machine.hum', known: false };
   const what = rest.join('.');
   // A door that opens is not a sheet that unfolds: first a cue of the area with the same word.
-  const near = Object.keys(CUES).find((k) => !CUES[k]!.loop && k.startsWith(`${area}.`) && what.split(/[.-]/).includes(k.slice(area.length + 1)));
+  const near = Object.keys(CUES).find((k) => !CUES[k]!.loop && key.endsWith(`.${k}`)) ?? Object.keys(CUES).find((k) => !CUES[k]!.loop && k.startsWith(`${area}.`) && what.split(/[.-]/).includes(k.slice(area.length + 1)));
   return { key: near ?? WORDS.find(([r]) => r.test(what))?.[1] ?? FAMILIES[area] ?? WORDS.find(([r]) => r.test(area))?.[1] ?? 'ui.press', known: false };
 }
 

@@ -232,3 +232,19 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot M : son et musique
+- **Aucun fichier son** : chaque bruit est une recette de quelques lignes (`cues.ts`), calculée dans un worker au premier besoin et gardée (40 Mo au plus). Le même code tourne dans Node pour les tests, et le même moteur de mixage écrit les WAV : ce que l'on mesure est ce que l'on entend.
+- **La musique appelle et personne ne répond.** L'appel est `CQ` en morse, au rythme exact (27 doubles croches) : ré la sol la, do la sol mi. Sans tierce, il va au clair comme au sombre ; il finit sur mi, une question. La réponse est `K` (mi do ré) : elle n'est jouée que pour un contact radio réel ou une ville reconnectée, et un test l'interdit ailleurs. La mort finit sur `SK`, le signe par lequel les opérateurs disent qu'un des leurs est parti.
+- **Tout est accordé sur la note de la Porteuse** (ré, 587,33 Hz) : avis de l'interface, sauts d'un message, musique.
+- **Le silence fait partie de la musique** : un morceau calme dure moins de 70 secondes, puis se tait de une à quatre minutes. Une journée d'exploration est silencieuse à plus de 60 % (test). Combat, raid et boss, eux, ne s'arrêtent pas, et changent sur le temps ; le calme revient après un vrai silence.
+- **La musique se tait pour la radio** : elle baisse à 30 % sous une voix ou un message, et ne commence aucun morceau calme pendant les 30 secondes qui suivent un contact.
+- **Un récepteur dans la poche ne souffle pas.** Le souffle s'ouvre (squelch) quand on tourne le cadran, quand la feuille Radio est dépliée ou quand quelqu'un parle, puis se referme seul. Un souffle permanent ferait couper le son de la radio, donc le cœur du jeu.
+- **Une voix lointaine est un murmure sans mots**, propre à chaque indicatif, avec des trous là où le texte en a : aucune synthèse vocale, et rien que l'écran ne dise déjà.
+- **Un paquet LoRa est un vrai chirp**, rampes montantes puis descendantes ; chaque saut d'un message monte d'un degré, la livraison arrive en haut.
+- **Le son ne révèle rien de plus que la vue** : il ne part que de ce que le serveur a envoyé à ce joueur, et s'arrête à la portée de chaque bruit. La bête de nuit au loin (loup, hibou, cerf) est un décor tiré au hasard, sans bête derrière.
+- **Ce module écoute seul** les messages et les entités ; quand un autre lot donne lui-même un bruit pour le même instant (90 ms), le sien l'emporte. Un nom inconnu joue le bruit le plus proche de sa famille, et un test le nomme. `BML_CUES=strict npm test` refuse les inconnus et les sons sans emploi : à passer à la fin de la phase 3.
+- **Chaque son utile se voit** : chaque entrée de la liste dit où. Ce qui ne se voyait pas (coup de feu, bête, moteur, roche, sirène) peut être écrit à l'écran, et l'est toujours quand le son est coupé. La direction est celle de l'écran (« à gauche »), pas un point cardinal : la boussole reste un objet à gagner.
+- **Rien ne surprend** : le son entre en une seconde, aucun bruit ne dépasse -17 LUFS, un limiteur ferme la sortie. Au plus 24 voix et 16 sons qui durent ; la moins utile se tait.
+- **Le son démarre au premier geste** (les navigateurs l'imposent) et s'arrête quand la page est cachée.
+- **Le bouton Son est toujours là**, sans objet à posséder : c'est un réglage, pas une information gagnée.
