@@ -462,14 +462,17 @@ test('a pack surrounds: nobody stands on anybody', async () => {
   const c = await join(fresh());
   const pack = await spawn(c, 'wolf', 4, 4);
   const body = setInterval(() => void (real(c).comps.hp!.now = 100), 50);
-  // The gallery is five tiles high: room for one on each side.
-  await c.until('all round him', () => {
-    const on = pack.filter((w) => distance(w.pos, c.pos) < 2.2);
-    // Wherever he turns, one of them is behind him.
+  // The gallery is five tiles high: room for one on each side. Once they are on him, wherever he turns there is soon one behind him.
+  await c.until('on him', () => pack.every((w) => distance(w.pos, c.pos) < 2.2), 20_000);
+  let [round, n] = [0, 0];
+  for (; n < 60; n++) {
+    await wait(100);
     const turns = pack.map((w) => dirOf(c.pos, w.pos)).toSorted((a, b) => a - b);
-    const gaps = turns.map((d, i) => ((turns[(i + 1) % 4]! - d + 256) % 256));
-    return on.length === 4 && Math.max(...gaps) < 110 && pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
-  }, 20_000).finally(() => clearInterval(body));
+    const apart = pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
+    round += apart && Math.max(...turns.map((d, i) => (turns[(i + 1) % 4]! - d + 256) % 256)) < 110 ? 1 : 0;
+  }
+  clearInterval(body);
+  expect(round / n).toBeGreaterThan(0.25);
 });
 
 test('a boar that misses runs into the rock, and pays for it', async () => {

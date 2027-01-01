@@ -379,7 +379,8 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
       // Between two bites each goes round to his own side: nobody keeps four of them in front of him.
       const mine = dirOf(p.pos, b.e.pos);
       const turn = ((dirOf(p.pos, all[0]!.e.pos) + (at * 256) / all.length - mine + 384) % 256) - 128;
-      if (Math.abs(turn) > 12) b.go = ahead(p.pos, mine + Math.min(Math.max(turn, -40), 40), reach(b, p) - 0.35);
+      const off = reach(b, p) - 0.35;
+      if (Math.abs(turn) > 12 || distance(b.e.pos, p.pos) < off - 0.4) b.go = ahead(p.pos, mine + Math.min(Math.max(turn, -40), 40), off);
     },
     ambush(b, seen, t) {
       const p = seen[0];
@@ -699,8 +700,8 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     // Healed by time, once it is left alone.
     if (t > b.calmAt && b.target === undefined && b.e.comps.hp!.now < b.def.hp && behavior !== 'mow') ctx.entities.set(b.e, { hp: { now: Math.min(b.e.comps.hp!.now + Math.ceil(b.def.hp / 20), b.def.hp), max: b.def.hp } });
     (DO[behavior as Behavior] ?? (attack ? DO.territorial : DO.flee))(b, seen, t);
-    // Nobody stands on anybody.
-    if (!b.strike && b.mode !== 'run' && (b.go || b.target !== undefined)) {
+    // Nobody stands on anybody. A pack that attacks has already given each his side.
+    if (!b.strike && b.mode !== 'run' && b.mode !== 'rush' && (b.go || b.target !== undefined)) {
       const crowd = ctx.entities.near(b.e.pos, 1.1, 'mob').find((o) => o.id < b.e.id);
       const quarry = b.target === undefined ? undefined : ctx.entities.get(b.target);
       // Around the same prey, each finds his own side of it. Exactly on the same spot too.
