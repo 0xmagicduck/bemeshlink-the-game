@@ -19,7 +19,7 @@ function asked(): Map<string, string> {
   const found = new Map<string, string>();
   for (const file of sources) {
     const text = readFileSync(file, 'utf8');
-    for (const [, call] of text.matchAll(/\b(?:cue|sustain|blow)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
+    for (const [, call] of text.matchAll(/\b(?:cue|sustain|blow)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]|\)/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
     for (const [, name] of text.matchAll(/'effect', \{[^}]*?\bkey: '(\w+\.[\w.-]+)'/g)) found.set(name!, file);
     // Here the names come from tables.
     if (/m-audio\/(listen|around|panel)\.tsx?$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine|music)\.[\w-]+)'/g)) if (CUES[name!]) found.set(name!, file);
@@ -32,8 +32,7 @@ function asked(): Map<string, string> {
  * played by its lot by then, or deleted.
  */
 const AWAITED: Record<string, string> = {
-  'inv.drop': 'g-survival', 'body.drink': 'g-survival', 'gather.break': 'g-survival', 'build.place': 'g-survival', 'build.remove': 'g-survival', 'combat.block': 'h-combat', 'combat.explosion': 'h-combat',
-  'life.letter': 'n-economy', 'world.siren': 'j-director',
+  'gather.break': 'g-survival', 'build.place': 'g-survival', 'build.remove': 'g-survival', 'combat.block': 'h-combat', 'combat.explosion': 'h-combat',
   'combat.parry': 'h-combat', 'combat.glance': 'h-combat', 'combat.empty': 'h-combat', 'mob.rustle': 'h-combat', 'ui.refuse': 'g-survival', 'ui.switch': 'g-survival', 'chest.close': 'q-homes', 'home.paint': 'q-homes',
   'mine.echo': 'p-mines', 'mine.dull': 'p-mines', 'mine.water': 'p-mines', 'animal.whistle': 'r-animals',
   'play.strings': 'q-homes', 'play.piano': 'q-homes', 'play.reed': 'q-homes', 'play.record': 'q-homes', 'play.key': 'q-homes', 'play.clock': 'q-homes', 'play.chime': 'q-homes', 'play.pieces': 'q-homes',
@@ -41,14 +40,15 @@ const AWAITED: Record<string, string> = {
 
 describe('the list and the code', () => {
   test('every cue of the code is in the list; if not, it falls back on its family and is named here', () => {
-    const missing = [...asked()].filter(([name]) => !(name.endsWith('.') ? Object.keys(CUES).some((k) => k.startsWith(name)) : name in CUES || name in SAME || name.startsWith('home.play.')));
+    const missing = [...asked()].filter(([name]) => !(name.startsWith('home.play.') || (name.endsWith('.') ? Object.keys(CUES).some((k) => k.startsWith(name)) : name in CUES || name in SAME)));
     for (const [name, file] of missing) console.warn(`m-audio: "${name}" (${file.slice(root.length + 1)}) has no sound of its own: plays "${resolve(name).key}"`);
     for (const [name] of missing) expect(CUES[resolve(name).key], name).toBeDefined();
     // At the end of phase 3: `BML_CUES=strict npm test`.
     if (process.env.BML_CUES === 'strict') expect(missing.map(([name]) => name)).toEqual([]);
   });
   test('every cue of the list is played by somebody, or waits for a lot that is named', () => {
-    const names = [...asked().keys()].map((n) => SAME[n] ?? n);
+    // What plays in a home is named by its furniture.
+    const names = [...asked().keys()].map((n) => SAME[n] ?? (n === 'home.play.' ? 'play.' : n));
     const idle = Object.keys(CUES).filter((k) => !names.some((n) => n === k || (n.endsWith('.') && k.startsWith(n))));
     expect(idle.filter((k) => !(k in AWAITED))).toEqual([]);
     expect(Object.keys(AWAITED).filter((k) => !idle.includes(k)), 'played now: take it off the list').toEqual([]);

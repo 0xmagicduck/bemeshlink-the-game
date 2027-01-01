@@ -305,10 +305,10 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
 /** Names of other lots for a sound that is already here. */
 export const SAME: Record<string, string> = {
   'ui.move': 'inv.move', 'ui.paper': 'ui.open', 'item.gain': 'inv.pick', 'item.use': 'inv.use', 'door.move': 'door.open', 'story.note': 'ui.mark',
-  'home.crate.open': 'chest.open', 'home.crate.shut': 'chest.close', 'home.undo': 'inv.pick', 'home.hang': 'build.repair', 'home.key': 'ui.switch', 'home.light': 'ui.switch', 'home.unlight': 'ui.switch',
+  'home.crate.open': 'chest.open', 'home.crate.shut': 'chest.close', 'home.undo': 'inv.pick', 'home.hang': 'build.repair', 'home.curtain': 'inv.use', 'home.key': 'ui.switch', 'home.light': 'ui.switch', 'home.unlight': 'ui.switch',
   'combat.boom': 'combat.explosion', 'combat.crash': 'gather.break', 'combat.impact': 'gather.hit', 'combat.guard': 'inv.equip', 'combat.refused': 'ui.refuse',
   'mob.attack': 'mob.cry', 'mob.warn': 'mob.threat', 'mob.alarm': 'mob.threat', 'mob.dies': 'combat.kill', 'boss.tell': 'mob.threat', 'boss.phase': 'mob.threat', 'boss.leaves': 'mob.call', 'boss.hit': 'gather.break',
-  'mine.tap': 'gather.hit', 'mine.pick': 'gather.hit', 'mine.blast': 'combat.explosion', 'animal.eat': 'body.eat', 'animal.voice': 'mob.call', 'animal.step': 'step.hoof',
+  'mine.tap': 'gather.hit', 'mine.pick': 'gather.hit', 'mine.blast': 'combat.explosion', 'mine.spring': 'mine.water', 'animal.eat': 'body.eat', 'animal.voice': 'mob.call', 'animal.step': 'step.hoof',
 };
 /** `home.play.<furniture>`: what is heard of each. */
 const PLAYED: readonly (readonly [RegExp, string])[] = [[/guitar|zither|violin|harp/, 'play.strings'], [/gurdy|squeeze|accordion|organ/, 'play.reed'], [/gramophone|jukebox|record/, 'play.record'], [/piano/, 'play.piano'], [/morse|key/, 'play.key'], [/clock/, 'play.clock'], [/chime|bell/, 'play.chime'], [/^/, 'play.pieces']];

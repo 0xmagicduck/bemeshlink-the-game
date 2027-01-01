@@ -187,6 +187,47 @@ test('a thing taken is heard; a thing used up or worn is not', () => {
   slots(0, { ...apple, qty: 2 });
   expect(w.names()).toEqual(['inv.pick', 'inv.pick']);
 });
+test('what is put down is heard, not what one comes upon; what is drunk is not chewed', () => {
+  const w = world();
+  const [stone, water, bread] = [content.items.list[0]!, content.items.list.find((i) => (i.consume?.thirst ?? 0) > (i.consume?.hunger ?? 0))!, content.items.list.find((i) => i.consume?.hunger && !i.consume.thirst)!];
+  const item = (id: number, x: number): void => w.put({ id, kind: 'item', def: stone.id, comps: {}, x });
+  const stand = (x: number, act?: object): void => w.put({ id: 1, kind: 'player', def: 0, comps: { pos: AT, flags: 0, ...(act && { act }) }, x });
+  w.wait(1100);
+  stand(0);
+  item(20, 1);
+  item(21, 9);
+  // Taken elsewhere, where things lie.
+  w.entities.set(22, { id: 22, kind: 'item', def: stone.id, comps: {}, shown: { x: AT.x + 101, y: AT.y, level: 0 } });
+  stand(100);
+  w.entities.set(23, { id: 23, kind: 'item', def: stone.id, comps: {}, shown: { x: AT.x + 102, y: AT.y, level: 0 } });
+  stand(100.5);
+  w.wait(5);
+  expect(w.cues.map(([k, p]) => [k, p.material])).toEqual([['inv.drop', stone.key]]);
+  for (const [i, def] of [water, bread].entries()) {
+    w.engine.cue('item.use', { material: def.key });
+    w.wait(200);
+    stand(100.5, { kind: 'eat', seq: i + 1, dir: 0 });
+    w.wait(5);
+  }
+  expect(w.names().filter((n) => n.startsWith('body.'))).toEqual(['body.drink', 'body.eat']);
+});
+test('a letter that lands and a march that begins are heard once, not those of before', () => {
+  const w = world();
+  const letter = (id: number, outcome: string, mine = false): object => ({ id, outcome, mine });
+  vi.spyOn(content.events, 'byId').mockImplementation((id) => ({ key: id === 1 ? 'march-machine' : 'heat-wave' }) as never);
+  const list = (...letters: object[]): void => {
+    w.say('letter.list', { letters, more: false });
+    w.wait(5);
+  };
+  list(letter(1, 'arrived'));
+  list(letter(1, 'arrived'), letter(2, 'flying'), letter(3, 'arrived', true));
+  expect(w.names()).toEqual([]);
+  list(letter(2, 'arrived'));
+  list(letter(2, 'arrived'));
+  for (const [id, event, startsAt] of [[5, 2, w.clock()], [6, 1, w.clock() - 500_000], [7, 1, w.clock()], [7, 1, w.clock()]]) w.say('world.event', { id, event, startsAt });
+  w.wait(5);
+  expect(w.names()).toEqual(['life.letter', 'world.siren']);
+});
 test('a lift stops when it arrives or goes out of sight, the gas when one leaves the game', () => {
   const w = world();
   const on = (key: string): boolean => [...w.lasting.keys()].some((k) => k.startsWith(key));

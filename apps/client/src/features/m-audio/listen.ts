@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { FLAG, type ItemStack, type Vec, chunkIdAt, CHUNK_TILES, dayFraction, daylight, deltaX, distance, hash, seasonAt } from '@bml/shared';
+import { FLAG, type ItemStack, type Pos, type Vec, chunkIdAt, CHUNK_TILES, dayFraction, daylight, deltaX, distance, hash, seasonAt } from '@bml/shared';
 import { effect } from '@preact/signals';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import type { CueParams, SoundEngine, Situation } from '../../core/sound.ts';
@@ -23,7 +23,7 @@ const YIELD_TILES = 2;
 /** The blows of a body. A lot that has given one gives them all: nothing is found here any more, for him or for the others. */
 const BLOWS = new Set(['gather.hit', 'combat.swing', 'combat.shoot']);
 /** The tool is in the air until then. Time enough, too, for a lot that waits for the contact. */
-const CONTACT_MS = 150;
+const CONTACT_MS = 180;
 /** Seconds the receiver stays open after a hand has touched it. */
 const OPEN_MS = 9000;
 const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 1);
@@ -224,15 +224,34 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
     },
     craft: (e) => say.blow('craft.start', { at: e.shown }, 'gather.hit', CONTACT_MS),
     use: (e) => say.cue('inv.use', { at: e.shown }),
-    eat: (e) => say.cue('body.eat', { at: e.shown }),
+    eat: (e) => (e === me() && drinks ? say.cue('body.drink', { at: e.shown }) : say.cue('body.eat', { at: e.shown })),
     build: (e) => say.blow('build.repair', { at: e.shown }, 'gather.hit', CONTACT_MS),
     roar: (e) => say.cue('mob.threat', { at: e.shown, variant: creature(e) }),
     charge: (e) => say.cue('mob.threat', { at: e.shown, variant: creature(e) }),
     transmit: (e) => say.cue('radio.squelch', { at: e.shown }),
   };
+  /** What his hand has just taken to his mouth is to be drunk. */
+  let drinks = false;
+  let stood: Pos | undefined;
+  let arrived = 0;
+  const lying = new Set<number>();
+  /** What appears at the feet of somebody was put down; what one comes upon was there. */
+  const dropped = (): void => {
+    const at = me()?.shown;
+    if (!at || !stood || at.level !== stood.level || distance(at, stood) > 2) arrived = performance.now();
+    stood = at && { ...at };
+    for (const e of ctx.state.entities.values()) {
+      if (e.kind !== 'item' || lying.has(e.id)) continue;
+      lying.add(e.id);
+      // A second for the place to come in, after a stair, a border or a long fall.
+      if (at && performance.now() - arrived > 1000 && distance(at, e.shown) < 4) say.cue('inv.drop', { at: e.shown, material: itemKey(e.def) });
+    }
+    for (const id of lying) if (!entity(id)) lying.delete(id);
+  };
   const ANGRY = new Set(['chasing', 'attacking', 'winding', 'enraged']);
   effect(() => {
     void ctx.state.revision.value;
+    dropped();
     const now = performance.now();
     for (const e of ctx.state.entities.values()) {
       if (e.kind === 'item' || e.kind === 'projectile') continue;
@@ -324,6 +343,18 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   });
   ctx.on('trade.end', (m) => m.done && say.cue('trade.done'));
   ctx.on('notebook.entry', () => say.cue('ui.mark'));
+  let letters: Set<number> | undefined;
+  ctx.on('letter.list', (m) => {
+    // The first list tells what came while he was away.
+    if (letters && m.letters.some((l) => !l.mine && l.outcome === 'arrived' && !letters!.has(l.id))) say.cue('life.letter');
+    letters = new Set([...(letters ?? []), ...m.letters.filter((l) => l.outcome === 'arrived').map((l) => l.id)]);
+  });
+  const marches = new Set<number>();
+  // Told again to who comes back: a siren is for the beginning.
+  ctx.on('world.event', (m) => {
+    if (!marches.has(m.id) && content.events.byId(m.event)?.key.startsWith('march-') && ctx.state.now() - m.startsAt < 60_000) say.cue('world.siren');
+    marches.add(m.id);
+  });
   const needs = new Map<string, boolean>();
   ctx.on('vitals', (m) => {
     for (const [what, low] of [['hunger', m.hunger < 20], ['thirst', m.thirst < 20], ['cold', m.warmth < 20]] as const) {
@@ -464,6 +495,7 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
     // Another life on the same page: nothing of the one before.
     for (const known of [homes, held, done, needs, air]) known.clear();
     nodes = [];
+    letters = undefined;
   });
   ctx.on('radio.card', () => {
     const key = `${CONTACT}.${player}`;
@@ -484,6 +516,8 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       // A door that is open is being closed.
       const key = name === 'door.move' && params.at && [...ctx.state.entities.values()].some((e) => e.comps.open && distance(e.shown, params.at!) < 0.5) ? 'door.close' : name;
       const { key: sound, known } = resolve(key);
+      const eaten = name === 'item.use' && content.items.get(String(params.material))?.consume;
+      if (eaten) drinks = (eaten.thirst ?? 0) > (eaten.hunger ?? 0);
       const when = performance.now();
       spoke = [...spoke.filter((s) => when - s.when <= PRESSED_MS), { key: sound, known, at: params.at, when }];
       if (sound === 'step.hoof') hooves = false;
