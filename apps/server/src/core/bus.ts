@@ -92,7 +92,9 @@ export class Bus {
   async heartbeat(): Promise<void> {
     if (this.#left) return;
     this.peers = ((await this.valkey.eval(HEARTBEAT, 1, this.key('procs'), this.id, this.#leaseMs)) as string[]).toSorted();
-    if (!this.#lost || this.#sub.status !== 'ready') return;
+    if (!this.#lost) return;
+    // Nothing is worth doing while we do not hear the others.
+    if (this.#sub.status !== 'ready') throw new Error('not listening yet');
     this.#lost = false;
     this.onLost();
   }
@@ -155,7 +157,10 @@ export class Bus {
     for (const [to, packets] of out) {
       if (to !== this.id && !this.#stopped) {
         // Lost if Valkey is away: what matters goes through PostgreSQL.
-        this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).catch((e: Error) => {
+        this.valkey.publish(this.key(`to:${to}`), serialize([this.id, packets])).then((listeners) => {
+          // Dead, or cut from Valkey: whoever waits for an answer may try elsewhere at once.
+          if (!listeners) for (const { rpc, k } of packets) if (rpc !== undefined) this.#answered(rpc)?.reject(new Error(`${k}: ${to} is not there`));
+        }, (e: Error) => {
           if (!this.#lost) this.#log('warn', 'bus messages lost', { error: e.message });
           this.#lost = true;
         });
@@ -163,15 +168,18 @@ export class Bus {
       if (to === this.id || to === 'all') this.#receive(packets, this.id);
     }
   }
+  #answered(rpc: number): { resolve(v: unknown): void; reject(e: Error): void } | undefined {
+    const call = this.#calls.get(rpc);
+    this.#calls.delete(rpc);
+    clearTimeout(call?.timer);
+    return call;
+  }
   #receive(packets: Packet[], from: string): void {
     for (const p of packets) {
       if (p.re !== undefined) {
-        const call = this.#calls.get(p.re);
-        if (!call) continue;
-        this.#calls.delete(p.re);
-        clearTimeout(call.timer);
-        if (p.err === undefined) call.resolve(p.d);
-        else call.reject(new Error(p.err));
+        const call = this.#answered(p.re);
+        if (p.err === undefined) call?.resolve(p.d);
+        else call?.reject(new Error(p.err));
         continue;
       }
       void this.#handle(p, from);

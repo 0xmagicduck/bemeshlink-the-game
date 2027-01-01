@@ -152,6 +152,11 @@ export class Persistence {
   async flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
     return this.#run(this.#push(leaving, after));
   }
+  /** Tries the copies that wait for PostgreSQL once more. Without a new one: an outage would pile them up. */
+  async retry(): Promise<void> {
+    const last = this.#backlog.at(-1);
+    if (last) await this.#run(last);
+  }
   /** Like `flush`, but insists until it is written, and returns the transaction. Rejects only when another process has taken over. */
   async commit(leaving: Departure[] = [], after?: () => void): Promise<number> {
     const copy = this.#push(leaving, after);

@@ -27,6 +27,7 @@ const PERSISTENT = new Set(['structure', 'item', 'corpse', 'vehicle', 'animal'])
 /** Terrains kept for `readTerrain`, 0.8 MB each. */
 const READ_CACHE = 16;
 
+const RESTART_PAUSE_MS = 1000;
 /** Ten minutes. */
 const TICKS_KEPT = 6000;
 
@@ -199,6 +200,8 @@ export class Core {
       });
       // Written, or dropped by `reset`, which has then done the rest.
       await Promise.all([this.services.stop(), this.zones.releaseAll()]);
+      // When Valkey has restarted, it has forgotten everyone: the others need a moment to save too, before anybody takes their zones.
+      await new Promise((done) => setTimeout(done, RESTART_PAUSE_MS));
     } catch (e) {
       this.log('error', 'not saved before starting again', { error: (e as Error).message });
     } finally {
@@ -247,8 +250,7 @@ export class Core {
     if (performance.now() - this.#flushedAt >= this.config.flushMs && !this.#flushing) {
       this.#flushing = true;
       this.#flushedAt = performance.now();
-      void this.persistence
-        .flush()
+      void (this.persistence.pending ? this.persistence.retry() : this.persistence.flush())
         .then(() => this.mailbox.poll())
         .catch(() => undefined)
         .finally(() => (this.#flushing = false));
