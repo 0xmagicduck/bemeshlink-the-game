@@ -1,5 +1,5 @@
 import type { Ramp } from '@bml/shared/rules/f-art/index';
-import { type Draw, type Pic, type Point, dice } from './draw.ts';
+import { type Draw, type Pic, type Point, dice, ink } from './draw.ts';
 import { stone } from './items.ts';
 
 /** What stands on the map. A drawing stands on the bottom of its frame, in the middle; `w` and `h` leave room for its shadow. */
@@ -32,7 +32,12 @@ function crown(g: Pic, cx: number, cy: number, rx: number, ry: number, ramp: Ram
     if (roll(3)) g.f(Math.round(x), Math.round(y), 2, 2, ramp, (a > 130 && a < 300 ? 3 : 1) + lift);
   }
 }
-const snow = (g: Pic, ...on: [x: number, y: number, w: number][]): void => on.forEach(([x, y, w]) => void g.e(x + w / 2, y + 1, w / 2 + 0.8, 1.3, 'bone', 5, 5));
+/** On every branch, a little everywhere. */
+const snow = (g: Pic): void => {
+  const before = g.px.slice();
+  const roll = dice(3);
+  for (let y = 1; y < g.h * 0.75; y++) for (let x = 1; x < g.w - 1; x++) if (before[y * g.w + x] && !before[(y - 1) * g.w + x] && roll(5)) g.set(x, y - 1, ink('bone', 5));
+};
 /** Branches without leaves, from a fork. */
 const bare = (g: Pic, x: number, top: number, foot: number, spread: number, ramp: Ramp = 'wood', seed = 1): void => {
   const roll = dice(seed);
@@ -46,7 +51,7 @@ const bare = (g: Pic, x: number, top: number, foot: number, spread: number, ramp
 const TREE: Record<Season, [Ramp, number]> = { spring: ['leaf', 1], summer: ['pine', 1], autumn: ['rust', 0], winter: ['wood', 0] };
 const oak = (season: Season, seed: number): Piece =>
   piece(48, 58, (g) => {
-    if (season === 'winter') return bare(g, 24, 4, 55, 19, 'wood', seed), snow(g, [8, 15, 6], [34, 12, 6], [16, 8, 5]);
+    if (season === 'winter') return bare(g, 24, 4, 55, 19, 'wood', seed), snow(g);
     g.p([[21, 32], [27, 32], [28, 50], [32, 55], [17, 55], [20, 50]], 'wood', 2).l(22, 34, 15, 27, 2.6, 'wood', 2).l(26, 34, 33, 28, 2.6, 'wood', 2);
     crown(g, 24, 22, 20, 18, TREE[season][0], seed, TREE[season][1]);
   }, [26, 54, 17, 4]);
@@ -80,7 +85,7 @@ const pine = (season: Season, seed: number): Piece =>
   }, [20, 56, 13, 3.4]);
 const birch = (season: Season, seed: number): Piece =>
   piece(38, 58, (g) => {
-    if (season === 'winter') return bare(g, 19, 4, 55, 14, 'bone', seed), g.f(17, 30, 3, 1, 'coal', 2).f(18, 38, 3, 1, 'coal', 2).f(17, 46, 2, 1, 'coal', 2), snow(g, [8, 14, 4], [26, 10, 5]);
+    if (season === 'winter') return bare(g, 19, 4, 55, 14, 'bone', seed), g.f(17, 30, 3, 1, 'coal', 2).f(18, 38, 3, 1, 'coal', 2).f(17, 46, 2, 1, 'coal', 2), snow(g);
     g.p([[17, 26], [21, 26], [22, 55], [16, 55]], 'bone', 4).f(16, 33, 3, 1, 'coal', 2).f(19, 38, 3, 1, 'coal', 2).f(16, 44, 2, 1, 'coal', 2).f(19, 49, 3, 1, 'coal', 2);
     const ramp = season === 'autumn' ? 'lamp' : 'leaf';
     crown(g, 19, 19, 13.5, 17, ramp, seed, season === 'spring' ? 2 : 1);
@@ -103,13 +108,13 @@ const willow = (season: Season): Piece =>
 const hazel = (season: Season): Piece =>
   piece(38, 40, (g) => {
     for (const [x, y] of [[9, 8], [15, 4], [22, 5], [29, 10]] as const) g.l(19, 37, x, y, 2, 'wood', 3, 1);
-    if (season === 'winter') return g.d('straw', 4, [9, 11], [9, 12], [15, 8], [15, 9], [22, 9], [22, 10], [29, 13]), snow(g, [12, 9, 4]);
+    if (season === 'winter') return g.d('straw', 4, [9, 11], [9, 12], [15, 8], [15, 9], [22, 9], [22, 10], [29, 13]), snow(g);
     crown(g, 19, 18, 15.5, 14, season === 'autumn' ? 'lamp' : 'leaf', 9, season === 'autumn' ? 0 : 1);
     if (season !== 'spring') for (const [x, y] of [[11, 16], [18, 11], [26, 18], [16, 23], [23, 25]] as const) g.e(x, y, 2.2, 2.2, 'wood', 3, 5);
   });
 const appleTree = (season: Season): Piece =>
   piece(44, 48, (g) => {
-    if (season === 'winter') return bare(g, 22, 6, 45, 17, 'wood', 7), snow(g, [8, 16, 5], [31, 13, 5]);
+    if (season === 'winter') return bare(g, 22, 6, 45, 17, 'wood', 7), snow(g);
     g.p([[20, 26], [25, 26], [26, 42], [30, 45], [16, 45], [19, 42]], 'wood', 3);
     crown(g, 22, 18, 18.5, 14, season === 'autumn' ? 'straw' : 'leaf', 12, season === 'spring' ? 1 : 0);
     if (season === 'spring') for (const [x, y] of [[9, 14], [15, 7], [21, 12], [28, 8], [34, 15], [13, 22], [25, 21], [32, 24], [19, 17]] as const) g.e(x, y, 2, 1.8, 'bone', 4, 5).d('flesh', 4, [x - 0.5, y - 0.5]);

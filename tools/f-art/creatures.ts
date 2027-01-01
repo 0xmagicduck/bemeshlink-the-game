@@ -145,7 +145,8 @@ type Bird = { body: [Ramp, number]; wing: [Ramp, number]; head: [Ramp, number]; 
 const bird = ({ body, wing, head, beak, flat, tail: t, r, neck, extra, legs = ['lamp', 2] }: Bird): Creature => ({
   w: Math.ceil(r * 4 + t + 12), h: Math.ceil(r * 3 + neck + 14), wide: r * 1.2, flies: false,
   paint: (g, { step, act, rest, dead }) => {
-    if (dead) return void (g.over((g) => g.l(-1, -r, -4, -r * 2 - 2, 1, ...legs).l(2, -r, 3, -r * 2 - 2, 1, ...legs)), g.over((g) => g.m([[0, -r * 0.7, r * 1.4, r * 0.8]], body[0], body[1] - 2, body[1] + 1)), g.over((g) => g.e(r * 1.5, -2, r * 0.5, r * 0.45, head[0], head[1] - 1, head[1] + 1)), g.over((g) => g.p([[-r, -r], [r * 0.4, -r * 1.2], [-r * 1.6, 0]], wing[0], wing[1])));
+    // On its breast, a wing open.
+    if (dead) return void (g.over((g) => g.p([[-r - t * 0.6, -3], [-r * 0.5, -4], [-r * 0.5, -1], [-r - t * 0.6, 0]], wing[0], wing[1] - 1)), g.over((g) => g.m([[0, -r * 0.7, r * 1.4, r * 0.8]], body[0], body[1] - 2, body[1] + 1)), g.over((g) => g.p([[r * 1.9, -3], [r * 2.6, -0.6], [r * 1.8, -0.6]], ...beak)), g.over((g) => g.e(r * 1.5, -2, r * 0.5, r * 0.45, head[0], head[1] - 1, head[1] + 1)), g.over((g) => g.p([[r * 0.7, -r], [-r * 0.2, -r * 2.1], [-r * 1.5, -r * 1.7], [-r * 0.9, -r * 0.5]], wing[0], wing[1])).l(r * 0.2, -r * 1.1, -r * 1, -r * 1.3, 1, wing[0], wing[1] - 2));
     const air = act !== undefined || step % 2 === 1;
     const y = act !== undefined ? -r - 9 : -r - 4 - (step % 2);
     if (act === undefined) for (const s of [-1, 1]) g.l(s * 1.4, y + r * 0.7, s * 1.4 + (step ? s * (step - 2) * 2 : 0), -1, 1, ...legs).f(s * 1.4 + (step ? s * (step - 2) * 2 : 0), -1, 3, 1, ...legs);
