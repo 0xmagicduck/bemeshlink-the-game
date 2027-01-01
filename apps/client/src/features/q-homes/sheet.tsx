@@ -240,6 +240,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     };
     const list: Action[] = [];
     if (!def.power && !def.warmth && def.light && (use === 'light' || def.category === 'light')) list.push({ label: on ? 'home.unlight' : 'home.light', run: flip(!on) });
+    if (def.category === 'decor' && def.opaque) list.push({ label: e.comps.open ? 'home.draw' : 'home.part', run: () => { ctx.send('build.toggle', { entity: e.id, on: !e.comps.open }); ctx.sound.cue('home.curtain', { at: e.shown }); } });
     if (use === 'play' && !def.power) list.push({ label: on ? 'home.stop' : VERB[def.key] ?? 'home.play', run: flip(!on) });
     if (use === 'grow' && e.comps.stage) list.push({ label: 'home.pick', run: flip(true) });
     if (use === 'sit') list.push({ label: 'home.sit', run: () => ctx.send('rest', { on: true }) });

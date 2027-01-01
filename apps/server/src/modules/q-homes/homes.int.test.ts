@@ -302,6 +302,23 @@ test('a closed room tells nothing to who stands outside: neither people, nor che
   expect(spy.log.some((m) => m.name === 'home.room' && (m.data as { room?: unknown }).room)).toBe(false);
 });
 
+test('a window lets the neighbour look in; drawn curtains stop him, parted they let him look again', async () => {
+  const { c, x, y } = await settler();
+  await house(c, x, y, 5, 5);
+  const chest = await put(c, 'plank-chest', x + 3, y + 2);
+  c.send('build.remove', { entity: one(x + 3, y + 4, 'plank-wall')!.id });
+  await c.until('a hole', () => !one(x + 3, y + 4, 'plank-wall'));
+  await put(c, 'shutter-window', x + 3, y + 4);
+  // Right behind the glass: from there the line of sight does not touch the walls.
+  await go(c, x + 3, y + 3);
+  const spy = await guest({ x: x + 3, y: y + 6 });
+  await spy.until('the chest', () => spy.entities.has(chest.id) && spy.entities.has(c.id));
+  const curtain = await put(c, 'linen-curtains', x + 3, y + 4);
+  await spy.until('nothing more', () => !spy.entities.has(chest.id) && !spy.entities.has(c.id));
+  c.send('build.toggle', { entity: curtain.id, on: true });
+  await spy.until('the chest again', () => spy.entities.has(chest.id));
+});
+
 test('a plan copies a house of two floors, elsewhere, turned, with what the bag holds, and goes back in one step', async () => {
   const { c, x, y } = await settler();
   await house(c, x, y, 5, 4);

@@ -38,6 +38,7 @@ const structureOf = ({ n, key, name, desc, style, tier, extra }: Piece): Structu
 /** What is fixed to the house, whatever its style. */
 const FIXED: readonly (readonly [n: number, key: string, fr: string, en: string, descFr: string, descEn: string, tier: Tier, made: Record<string, number>, def: Partial<StructureDef> & Pick<StructureDef, 'category'>])[] = [
   [170, 'house-sign', 'Enseigne', 'House sign', 'Un nom, une flèche, une promesse. C’est vous qui écrivez.', 'A name, an arrow, a promise. You do the writing.', 1, { plank: 3, cord: 2, 'iron-black-dye': 1 }, { category: 'decor', solid: false, hp: 60, color: 0x9a7a50, furniture: { style: 'farm', use: 'display', comfort: 0 } }],
+  [172, 'linen-curtains', 'Rideaux de lin', 'Linen curtains', 'Tirés, la lampe reste un secret. Écartés, elle devient une invitation.', 'Drawn, they keep the lamp a secret. Parted, they turn it into an invitation.', 1, { 'linen-cloth': 2, thread: 2, stick: 1 }, { category: 'decor', solid: false, opaque: true, hp: 30, color: 0xcfc4a4, furniture: { style: 'parlour', comfort: 2 } }],
   [171, 'cellar-hatch', 'Trappe de cave', 'Cellar hatch', 'On creuse la place d’une échelle et de quelques bocaux. Le reste est affaire de mineurs.', 'Room dug for a ladder and a few jars. The rest is work for miners.', 2, { plank: 8, 'iron-ingot': 1, rope: 1 }, { category: 'stair', solid: false, leads: 'down', hp: 200, color: 0x6a5038 }],
 ];
 

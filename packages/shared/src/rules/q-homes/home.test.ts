@@ -12,6 +12,8 @@ const CHEST = thing('chest', { category: 'storage' });
 const TABLE = thing('table', { size: { w: 2, h: 1 } });
 const RUG = thing('rug', { category: 'floor', solid: false });
 const FRAME = thing('frame', { category: 'decor', solid: false, furniture: { style: 'farm', use: 'display', comfort: 4 } });
+const WINDOW = thing('window', { category: 'window', encloses: true });
+const CURTAIN = thing('curtain', { category: 'decor', solid: false, opaque: true, furniture: { style: 'parlour', comfort: 2 } });
 const STAIR = thing('stair', { category: 'stair', solid: false, leads: 'up' });
 const HATCH = thing('hatch', { category: 'stair', solid: false, leads: 'down' });
 
@@ -41,6 +43,12 @@ test('a frame wants a wall whose face is seen, and not a door', () => {
   expect(placing(FRAME, 3, 3, 0, 0, s)).toBe('home.no.door');
   // The side wall goes on towards the viewer: one sees its top.
   expect(placing(FRAME, 0, 1, 0, 0, s)).toBe('home.no.face');
+});
+
+test('a curtain hides a window, and nothing else', () => {
+  const s = site(['## ####', '#.....#', '###D###'], { '2,0': [WINDOW, ROOF] });
+  expect(placing(CURTAIN, 2, 0, 0, 0, s)).toBeUndefined();
+  expect(placing(CURTAIN, 4, 0, 0, 0, s)).toBe('home.no.window');
 });
 
 test('nothing stands in front of a door, nor shuts somebody in a corner', () => {

@@ -127,6 +127,8 @@ export function rooms({ ctx, warn }: Home): void {
       planters.set(e.id, e);
       plant(e);
     }
+    // One sees through it: its shutters are drawn back.
+    if (defOf(e)?.category === 'window') ctx.entities.set(e, { open: true });
     if (defOf(e)?.furniture?.use === 'play' && !defOf(e)?.power) ctx.entities.set(e, { power: { on: false, supplied: false } });
   });
   ctx.events.on('structure.removed', ({ entity }) => {
@@ -153,10 +155,12 @@ export function rooms({ ctx, warn }: Home): void {
     const use = def?.furniture?.use;
     // A lamp with a flame: what draws current belongs to lot G.
     const flame = !!def && !def.power && !def.warmth && !!def.light && (use === 'light' || def.category === 'light');
-    if (!e || !def || def.power || !(flame || use === 'play' || isPlanter(e))) return false;
+    const curtain = !!def && def.category === 'decor' && !!def.opaque;
+    if (!e || !def || def.power || !(flame || curtain || use === 'play' || isPlanter(e))) return false;
     const no = e.ghost ? 'error.acrossBorder' : !reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e) ? 'error.tooFar' : ctx.allowed('structure.use', p, e);
     if (no) return warn(p, no), true;
-    if (flame) ctx.entities.set(e, { power: { on, supplied: true } });
+    if (curtain) ctx.entities.set(e, { open: on });
+    else if (flame) ctx.entities.set(e, { power: { on, supplied: true } });
     else if (use === 'play') {
       ctx.entities.set(e, { power: { on, supplied: on } });
       if (on) playing.set(e.id, ctx.clock.now() + PLAY_MS);

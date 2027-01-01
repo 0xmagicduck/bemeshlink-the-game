@@ -94,8 +94,12 @@ export const RUINS: Scenery = {
 function leafy(g: Pic, x: number, y: number): void { g.l(x, y, x - 2, y - 5, 1, 'leaf', 3).e(x - 3, y - 6, 2.4, 1.6, 'leaf', 3, 4).l(x, y, x + 2, y - 4, 1, 'leaf', 3).e(x + 3, y - 5, 2.2, 1.4, 'leaf', 2, 4); }
 
 /** What is fixed to the house, and what somebody hid. */
+/** What curtains slide on. */
+const rod = (g: Pic): void => { g.over((g) => g.b(1, 2, 30, 2, 'wood', 3)).d('lamp', 3, [1, 2], [30, 2]); };
 export const FIXED: Scenery = {
   'house-sign': hung((g) => { g.over((g) => g.c([[4, 3], [28, 3]], 2, 'coal', 3)).l(8, 4, 8, 9, 1, 'steel', 4).l(23, 4, 23, 9, 1, 'steel', 4).over((g) => g.p([[3, 9], [26, 9], [31, 16], [26, 23], [3, 23]], 'straw', 4)).p([[5, 11], [25, 11], [28.6, 16], [25, 21], [5, 21]], 'straw', 3, 0); for (const [x, w] of [[7, 6], [14, 3], [18, 5]] as const) g.f(x, 14, w, 2, 'coal', 1); g.f(7, 18, 11, 1, 'coal', 2).d('coal', 1, [5, 10], [5, 21]); }),
+  'linen-curtains': hung((g) => { rod(g); g.over((g) => g.p([[4, 4], [28, 4], [29, 26], [3, 26]], 'bone', 3)); for (const [x, t] of [[6, 4], [9, 2], [12, 4], [15, 1], [18, 4], [21, 2], [24, 4], [26, 2]] as const) g.l(x, 6, x + (x > 15 ? 1 : x < 15 ? -1 : 0) * 0.6, 25, 1, 'bone', t); g.f(4, 23, 24, 1, 'rust', 3).f(4, 25, 24, 1, 'bone', 1); }),
+  'linen-curtains.open': hung((g) => { rod(g); for (const s of [0, 1]) { const x = (n: number): number => (s ? 32 - n : n); g.over((g) => g.p([[x(3), 4], [x(11), 4], [x(9), 11], [x(5.5), 16], [x(8), 26], [x(2), 26]], 'bone', s ? 2 : 3)); g.l(x(5), 6, x(4.5), 14, 1, 'bone', 4).l(x(8), 6, x(6), 13, 1, 'bone', 1).l(x(5), 18, x(5), 25, 1, 'bone', 4).f(Math.min(x(2.5), x(7.5)), 15, 5, 2, 'rust', 3); } }),
   'cellar-hatch': piece(32, 32, (g) => { g.over((g) => g.b(3, 6, 26, 23, 'wood', 1)).f(6, 9, 20, 17, 'coal', 0); for (const [y, t] of [[12, 4], [16, 3], [20, 2], [24, 1]] as const) g.f(9, y, 14, 2, 'wood', t).f(9, y + 2, 14, 1, 'coal', 0); g.f(8, 9, 1, 16, 'wood', 3).f(23, 9, 1, 16, 'wood', 2); g.over((g) => g.p([[2, 7], [30, 7], [28, 1], [4, 1]], 'wood', 3)).f(5, 3, 22, 1, 'wood', 2).f(13, 5, 6, 1, 'steel', 4); }, false),
   'old-trunk': piece(32, 30, (g) => { g.over((g) => g.p([[3, 9], [7, 4], [25, 4], [29, 9], [29, 13], [3, 13]], 'wood', 3)).over((g) => g.b(3, 13, 26, 13, 'wood', 2)); for (const x of [6, 23]) g.over((g) => g.b(x, 4.6, 3, 21, 'rust', 2)); g.over((g) => g.b(13, 11, 6, 5, 'steel', 3)).d('coal', 0, [15.5, 13]).f(4, 19, 24, 1, 'wood', 1).c([[3, 9], [7, 12], [5, 18]], 1, 'bone', 3).c([[3, 14], [7, 12], [10, 8]], 1, 'bone', 3); dust(g, 8, 5, 16, 4, 21, 9); }),
 };

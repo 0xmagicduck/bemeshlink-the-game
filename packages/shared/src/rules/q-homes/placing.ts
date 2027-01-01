@@ -44,6 +44,8 @@ export function placing(def: StructureDef, x: number, y: number, rot: number, le
     if (layer === 'wall') {
       if (!object?.encloses && !here.some((d) => d.encloses)) return 'home.no.wall';
       if (object?.toggles || here.some((d) => d.opens)) return 'home.no.door';
+      // A curtain hides a window: on a wall it would hide nothing.
+      if (def.opaque && (object?.encloses ? object.opaque : here.some((d) => d.opaque))) return 'home.no.window';
       // Its face looks south: nobody would see it above another wall.
       if (closes(s, t.x, t.y + 1, level)) return 'home.no.face';
       continue;
