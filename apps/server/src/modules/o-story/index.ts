@@ -218,6 +218,12 @@ export const module: ServerModule = {
       if (what === 'dry') story.cast('tend', { zone: zoneIdAt(p.pos.x, p.pos.y), dry: true });
       if (what === 'start') engine.begin(p, content.stories.need(key));
       if (what === 'done') engine.life(p).done[key] = more;
+      const at = what === 'go' ? engine.life(p).run[key]?.at : undefined;
+      if (at) void ctx.players.teleport(p, at);
+      if (what === 'forget') {
+        delete engine.life(p).run[key];
+        delete engine.life(p).done[key];
+      }
       if (what === 'fragment') engine.gainFragment(p, content.fragments.need(key));
       if (what === 'standing') engine.changeStanding(p, key, Number(more[0]));
       if (what === 'npc') spawn(content.characters.need(key), { ...p.pos, x: p.pos.x + 2 });

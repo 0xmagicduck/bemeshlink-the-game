@@ -188,7 +188,8 @@ export function createEngine(ctx: ServerContext) {
     l.run[story.key] = run;
     ctx.touch(p);
     if (!step.place) {
-      if (step.note) note(p, step.note, story);
+      // Two ways through a step: whoever has already taken the other one has nothing to write about this one.
+      if (step.note && !('any' in step.until && meets(step.until, seen(p, run, step)))) note(p, step.note, story);
       advance(p, story);
     } else if (at) settle(p, story, step, at);
     else void search(p.id, story, step);

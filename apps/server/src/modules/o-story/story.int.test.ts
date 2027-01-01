@@ -46,6 +46,11 @@ afterAll(async () => {
 test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', async () => {
   const ada = await TestClient.guest(game.ports[0]!, middle(8400), 'Ada');
   await ada.command('weather', 'clear', 0);
+  // The stand-in of the survival lot gives a receiver: this is somebody who has nothing.
+  const [bagId, bag] = await ada.until('the bag', () => [...ada.containers].find(([, c]) => c.slots.some((s) => s?.item === item('vhf-receiver'))));
+  ada.send('inv.drop', { container: bagId, slot: bag.slots.findIndex((s) => s?.item === item('vhf-receiver')), qty: 1 });
+  await ada.until('nothing', () => ada.count(item('vhf-receiver')) === 0);
+  await ada.command('story', 'forget', 'first-night');
   expect((await noted(ada, 'story.first-night.dusk')).params).toEqual([]);
   // A day in two minutes: night falls, then goes.
   await ada.command('clock', 60);
