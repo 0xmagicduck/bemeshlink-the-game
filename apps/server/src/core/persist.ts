@@ -10,11 +10,15 @@ import { type Box, type Ent, PlayerEnt, type World } from './world.ts';
 export class Fenced extends Error {
   override name = 'Fenced';
 }
+/** PostgreSQL may accept the same transaction later: conflicts, resources, shutdown, a replica taking over, internal errors. */
+const PASSING = /^(25|40|53|55|57|58|XX)/;
 
 type MailRow = { id: number; target: string; type: string; payload: unknown };
 type PlayerRow = { id: number; x: number; y: number; level: number; epoch: number; next: number; owner: string | null; comps: object; data: object };
 type Copy = {
   state: 'pending' | 'written' | 'dropped';
+  /** Transaction that wrote it: see `inSnapshot`. */
+  tx: number;
   now: number;
   zones: { id: number; epoch: number; data: object | null }[];
   services: { name: string; epoch: number }[];
@@ -54,7 +58,7 @@ export class Persistence {
   services: () => { name: string; epoch: number }[] = () => [];
   mailOut: MailRow[] = [];
   mailDone: number[] = [];
-  /** Called once when a write was refused: the whole process must forget its state. */
+  /** Called when a copy can never be written: the whole process must forget its state. */
   onFenced: (why: Fenced) => void = () => undefined;
   lastMs = 0;
 
@@ -75,6 +79,7 @@ export class Persistence {
     for (const { entity } of leaving) w.dirtyEntities.add(entity);
     const copy: Copy = {
       state: 'pending',
+      tx: 0,
       now: this.#now(),
       zones: [...w.zones.values()].map((z) => {
         const data = z.dataDirty ? structuredClone(z.data) : null;
@@ -116,7 +121,13 @@ export class Persistence {
   }
 
   #push(leaving: Departure[], after?: () => void): Copy {
-    const copy = this.#copy(leaving);
+    let copy: Copy;
+    try {
+      copy = this.#copy(leaving);
+    } catch (e) {
+      // Half of the dirty marks are gone: nothing can be saved from this memory any more.
+      throw this.#drop(`cannot be copied: ${(e as Error).message}`);
+    }
     this.#backlog.push(copy);
     after?.();
     return copy;
@@ -134,20 +145,27 @@ export class Persistence {
    * Saves everything dirty now. `leaving` entities go together, and players change epoch in the same transaction. `after` runs synchronously
    * right after the copy, before anything else can change the state: this is where departures leave memory.
    */
-  flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
+  async flush(leaving: Departure[] = [], after?: () => void): Promise<void> {
     return this.#run(this.#push(leaving, after));
   }
-  /** Like `flush`, but insists until it is written. Rejects only when another process has taken over. */
-  async commit(leaving: Departure[] = [], after?: () => void): Promise<void> {
+  /** Like `flush`, but insists until it is written, and returns the transaction. Rejects only when another process has taken over. */
+  async commit(leaving: Departure[] = [], after?: () => void): Promise<number> {
     const copy = this.#push(leaving, after);
     for (;;) {
       try {
-        return await this.#run(copy);
+        await this.#run(copy);
+        return copy.tx;
       } catch (e) {
         if (e instanceof Fenced) throw e;
         await new Promise((r) => setTimeout(r, 500));
       }
     }
+  }
+  #drop(why: string): Fenced {
+    const fenced = new Fenced(why);
+    this.forget();
+    this.onFenced(fenced);
+    return fenced;
   }
   forget(): void {
     for (const copy of this.#backlog) copy.state = 'dropped';
@@ -160,21 +178,39 @@ export class Persistence {
     // Several flushes may have been asked while one was running: one transaction takes them all.
     const copies = [...this.#backlog];
     const started = performance.now();
+    let refused = false;
     try {
       await transaction(this.#pool, async (tx) => {
-        for (const copy of copies) await write(tx, copy);
+        try {
+          for (const copy of copies) await write(tx, copy);
+          const { rows } = await tx.query<{ id: number }>('SELECT pg_current_xact_id()::text::bigint AS id');
+          for (const copy of copies) copy.tx = rows[0]?.id ?? 0;
+        } catch (e) {
+          // The connection still answers: the failure comes from what we write, not from the network.
+          refused = await tx.query('ROLLBACK').then(() => true, () => false);
+          throw e;
+        }
       });
     } catch (e) {
-      if (e instanceof Fenced) {
-        this.forget();
-        this.onFenced(e);
-      } else this.#log('error', 'flush failed, will retry', { error: (e as Error).message, pending: copies.length });
+      // Forgotten while it was being written: what has been loaded since is good.
+      if (copies.every((c) => c.state === 'dropped')) throw new Fenced('the state was dropped');
+      if (e instanceof Fenced) throw this.#drop(e.message);
+      // One value that PostgreSQL or a module refuses would come back for ever, and nobody would be saved any more.
+      if (refused && !PASSING.test((e as { code?: string }).code ?? '')) throw this.#drop(`cannot be written: ${(e as Error).message}`);
+      this.#log('error', 'flush failed, will retry', { error: (e as Error).message, pending: copies.length });
       throw e;
     }
-    this.#backlog.splice(0, copies.length);
+    // Not the first ones: the backlog may have been dropped, and filled again, while this was running.
+    this.#backlog = this.#backlog.filter((c) => !copies.includes(c));
     for (const copy of copies) copy.state = 'written';
     this.lastMs = performance.now() - started;
   }
+}
+
+/** Whether what a transaction wrote was visible to a query that also returned `pg_current_snapshot()`, `xmin:xmax:running`. */
+export function inSnapshot(tx: number, snapshot: string): boolean {
+  const [min, max, running] = snapshot.split(':') as [string, string, string];
+  return tx < Number(min) || (tx < Number(max) && !running.split(',').includes(String(tx)));
 }
 
 function containerRow(world: World, c: Box): Copy['containers'][number] {

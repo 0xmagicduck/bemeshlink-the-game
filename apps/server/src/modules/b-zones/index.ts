@@ -20,6 +20,10 @@ export const module: ServerModule = {
     /** Places each player is in, as `kind:key`. */
     const inside = new Map<number, Set<string>>();
     let next = 0;
+    ctx.onReset(() => {
+      biomes.clear();
+      inside.clear();
+    });
     ctx.system(950, () => {
       if (performance.now() < next) return;
       next = performance.now() + LOOK_MS;
