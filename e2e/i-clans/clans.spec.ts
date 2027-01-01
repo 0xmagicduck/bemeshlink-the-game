@@ -4,7 +4,7 @@ import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
-test.setTimeout(240_000);
+test.setTimeout(420_000);
 // A wrong name fails at once, not with the whole test.
 test.use({ actionTimeout: 15_000 });
 

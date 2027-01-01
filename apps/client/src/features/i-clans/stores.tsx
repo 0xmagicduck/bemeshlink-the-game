@@ -11,7 +11,7 @@ const heaps = (stacks: readonly ItemStack[]): ItemStack[] => {
   for (const s of stacks) all.set(s.item, { ...(all.get(s.item) ?? s), qty: (all.get(s.item)?.qty ?? 0) + s.qty });
   return [...all.values()];
 };
-export const goodsText = (c: Clans, goods: readonly { item: number; qty: number }[]): string => goods.map((g) => `${g.qty} × ${c.ctx.name(content.items.byId(g.item))}`).join(', ');
+export const goodsText = (c: Clans, goods: readonly { item: number; qty: number }[]): string => goods.map((g) => `${g.qty}\u00a0×\u00a0${c.ctx.name(content.items.byId(g.item))}`).join(', ');
 
 type Cell = { id: string; stack: ItemStack };
 /** Things one points at, one at a time. */

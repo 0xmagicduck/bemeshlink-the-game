@@ -7,6 +7,7 @@
 .clan-head p { font: italic 1.0625rem/1.3 var(--names); color: var(--muted); }
 .clan-name { font: 500 1.25rem/1.2 var(--names); color: var(--text); overflow-wrap: anywhere; }
 .clan-quiet { color: var(--muted); max-width: 52ch; }
+.clan-after { margin-top: 0.5rem; }
 .clan-rank { color: var(--muted); font-size: 0.8125rem; }
 .clan-line { display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: var(--muted); }
 .clan-choice { display: flex; flex-wrap: wrap; gap: 0.5rem; }

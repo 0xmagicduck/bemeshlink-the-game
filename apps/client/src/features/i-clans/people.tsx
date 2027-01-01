@@ -311,7 +311,7 @@ export function Flag({ c }: { c: Clans }) {
           {!leads && <Button tone="danger" onClick={() => void sure('leave', () => send('clan.leave', {}))}>{t('clan.leave')}</Button>}
           {leads && <Button tone="danger" onClick={() => void sure('disband', () => send('clan.disband', {}))}>{t('clan.disband')}</Button>}
         </div>
-        {leads && !last && <p class="clan-quiet">{t('clan.no.heir')}</p>}
+        {leads && !last && <p class="clan-quiet clan-after">{t('clan.leave.leader')}</p>}
       </Crease>
     </Over>
   );
