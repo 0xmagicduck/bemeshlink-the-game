@@ -4,7 +4,6 @@ import { beaconSignal, beaconsAround } from '../../apps/server/src/modules/d-rad
 import { content } from '../../packages/content/src/index.ts';
 import { Player } from '../game.ts';
 
-// In its own file: CI shares files between its jobs by their number of tests, and those of `mesh.spec.ts` are long.
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 test.setTimeout(240_000);
 test.use({ actionTimeout: 20_000 });

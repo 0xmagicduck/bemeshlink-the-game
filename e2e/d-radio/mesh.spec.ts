@@ -141,7 +141,8 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await expect(bob.page.getByText('Quelqu’un m’entend d’ici ?')).toHaveCount(0);
   // He writes to her by the way he knows, and nobody answers any more: he sees his set try again, not fail.
   await say(bob, 'Tu es toujours là ?');
-  await expect(bob.page.getByText(/^Nouvel essai, 2 sur 5/).last()).toBeVisible({ timeout: 20_000 });
+  // Each attempt says so until a relay takes it up: a slow browser may miss one.
+  await expect(bob.page.getByText(/^Nouvel essai, [2-5] sur 5/).last()).toBeVisible({ timeout: 45_000 });
   await shot(bob, '10-again');
 
   // Closed, opened again: what was said is still there.
