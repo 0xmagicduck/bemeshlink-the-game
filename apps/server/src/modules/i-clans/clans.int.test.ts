@@ -300,6 +300,8 @@ test('a war: notice, daily window, raid, and leaving the clan is not leaving the
   // The same victim pays once in half an hour.
   for (let i = 0; i < 2; i++) home(dan.id).events.emit('player.died', { player: dan.id, killer: bob.id, cause: { key: 'x', params: [] } });
   await ties(cara, 'two more, once', (s) => s.wars[0]?.theirScore === 5);
+  // Lot H tells its points too: what the events already said counts once.
+  for (const reason of ['kill', 'structure']) await ctx.service('clans').call('war.score', { by: watch, against: guild, points: 5, reason });
   await wait(300);
   expect(last(cara, 'diplomacy.state')?.wars[0]?.theirScore).toBe(5);
 });

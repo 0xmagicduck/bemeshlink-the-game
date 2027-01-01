@@ -1001,7 +1001,9 @@ export function clansService(ctx: ServerContext): void {
           return score(w, by, razePoints(def?.category ?? ''));
         }
       },
-      'war.score'({ by, against, points }) {
+      'war.score'({ by, against, points, reason }) {
+        // Counted from the events, which know the victim and the structure.
+        if (reason === 'kill' || reason === 'structure') return;
         const w = warWith(by, against);
         if (w && warActive(w, now()) && points > 0) score(w, by, Math.floor(points));
       },
