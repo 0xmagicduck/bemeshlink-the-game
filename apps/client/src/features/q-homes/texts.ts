@@ -1,7 +1,7 @@
 import type { Dictionary } from '../../core/api.ts';
 
 export const fr: Dictionary = {
-  'home.title': 'Chez soi',
+  'home.title': 'Maison',
   'home.parts': 'Parties de la maison',
   'keys.home': 'Votre pièce, vos invités',
   'keys.arrange': 'Aménager',
@@ -69,7 +69,6 @@ export const fr: Dictionary = {
   'home.turn': 'Tourner',
   'home.put': 'Poser',
   'home.take': 'Prendre',
-  'home.carry': 'Poser ici',
   'home.bag': 'Reprendre',
   'home.takeDown': 'Démonter',
   'home.leave': 'Laisser',
@@ -287,7 +286,6 @@ export const en: Dictionary = {
   'home.turn': 'Turn',
   'home.put': 'Put down',
   'home.take': 'Pick up',
-  'home.carry': 'Put here',
   'home.bag': 'Take back',
   'home.takeDown': 'Take down',
   'home.leave': 'Leave it',

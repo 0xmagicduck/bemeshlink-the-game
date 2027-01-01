@@ -34,9 +34,9 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   const Room = () => {
     void ctx.state.revision.value;
     const r = room.value;
-    const me = ctx.state.me.value;
+    const me = m.here();
     if (!r || !me) return <Empty title={t('home.outside')} text={t('home.outsideText')}><Button tone="primary" onClick={() => crate.start()}>{t('home.arrange')}</Button></Empty>;
-    const got = m.wants(me.shown);
+    const got = m.wants(me);
     const missing = got ? (Object.keys(WANTS) as Want[]).filter((w) => got[w] < WANTS[w] / 2).toSorted((a, b) => WANTS[b] - WANTS[a]) : [];
     const word = WORDS.filter((w) => r.comfort >= w).length;
     const warm = r.celsius < 5 ? 'cold' : r.celsius < 14 ? 'cool' : r.celsius < 27 ? 'mild' : 'hot';
@@ -46,7 +46,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
           <Progress label={t('home.room')} value={r.comfort} max={100} reading={t('home.of', { n: r.comfort })} />
           <p class="worth-word" style={{ color: 'var(--text)' }}>{t(`home.worth${word}`)}</p>
           <p>{t('home.rests')}</p>
-          <p>{ctx.state.readouts.value.has('temperature') && `${t('home.degrees', { n: r.celsius })}. `}{t(`home.${warm}`)} {m.doorOpen(me.shown) && t('home.draught')}</p>
+          <p>{ctx.state.readouts.value.has('temperature') && `${t('home.degrees', { n: r.celsius })}. `}{t(`home.${warm}`)} {m.doorOpen(me) && t('home.draught')}</p>
         </div>
         <Button tone="primary" onClick={() => crate.start()}>{t('home.arrange')}</Button>
         <Crease>
@@ -60,8 +60,8 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   // ---- The guests ------------------------------------------------------------------------------------------------------
   /** The post of this ground, when it is mine. */
   const post = (): ClientEntity | undefined => {
-    const me = ctx.state.me.value;
-    return me && [...ctx.state.entities.values()].find((e) => e.comps.build?.owner === me.id && distance(e.shown, me.shown) <= (defOf(e)?.claim?.radius ?? -1));
+    const [me, here] = [ctx.state.me.peek(), m.here()];
+    return me && here && [...ctx.state.entities.values()].find((e) => e.comps.build?.owner === me.id && distance(e.shown, here) <= (defOf(e)?.claim?.radius ?? -1));
   };
   const nameOf = ({ who, name }: Guest): string => (who.t === 'player' ? name : who.t === 'clan' ? name || t('home.who.clan') : t(`home.who.${who.t}`));
   const Guests = () => {
@@ -75,7 +75,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
       ctx.sound.cue(rights ? 'home.key' : 'ui.move');
     };
     const given = (kind: string, id?: number): boolean => list.some((g) => g.who.t === kind && (id === undefined || ('id' in g.who && g.who.id === id)));
-    const near = [...ctx.state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me.id && e.comps.name && distance(e.shown, me.shown) <= TALK && !given('player', e.id));
+    const near = [...ctx.state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me.id && e.comps.name && distance(e.shown, m.here()!) <= TALK && !given('player', e.id));
     const clan = me.comps.clan?.id;
     const groups = [...(clan !== undefined && !given('clan', clan) ? [{ t: 'clan' as const, id: clan }] : []), ...(clan !== undefined && !given('allies') ? [{ t: 'allies' as const }] : []), ...(given('everyone') ? [] : [{ t: 'everyone' as const }])] satisfies Guest['who'][];
     return (
@@ -150,9 +150,9 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
       ctx.send('home.display', { entity: e.id, ...(display && { display }) });
       ctx.sound.cue('home.hang', { at: e.shown });
     };
-    const me = ctx.state.me.value;
+    const me = m.here();
     const side = 2 ** (TILE_ZOOM - ZONE_ZOOM);
-    const here = me && Math.floor(me.shown.y / side) * WORLD_ZONES + Math.floor(me.shown.x / side);
+    const here = me && Math.floor(me.y / side) * WORLD_ZONES + Math.floor(me.x / side);
     const sheetsWalked = memories.value.sheets.toReversed().slice(0, 12);
     return (
       <>
@@ -210,8 +210,8 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   // Walked away, or gone: the sheet folds.
   ctx.state.revision.subscribe(() => {
     if (ctx.ui.opened.peek() !== 'q-homes.wall') return;
-    const [e, me] = [ctx.state.entities.get(thing.peek()), ctx.state.me.peek()];
-    if (!e || !me || distance(e.shown, me.shown) > 9) ctx.ui.close();
+    const [e, me] = [ctx.state.entities.get(thing.peek()), m.here()];
+    if (!e || !me || distance(e.shown, me) > 9) ctx.ui.close();
   });
 
   // ---- Pages of the ruins ----------------------------------------------------------------------------------------------

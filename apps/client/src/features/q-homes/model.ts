@@ -17,6 +17,8 @@ export type Model = ReturnType<typeof model>;
 /** What is built around, by tile, and the room one stands in, as this browser knows them. */
 export function model(ctx: ClientContext) {
   const { state } = ctx;
+  /** `me` itself only says where one was when something about him changed. */
+  const here = (): Pos | undefined => state.entities.get(state.me.peek()?.id ?? -1)?.shown;
   /** The part of the crate that is open, while one arranges. */
   const arranging = signal<string | undefined>(undefined);
   let covers = { revision: -1, by: new Map<string, ClientEntity[]>() };
@@ -42,15 +44,15 @@ export function model(ctx: ClientContext) {
     return t && { ground: content.grounds.byId(t.ground), object: content.objects.byId(t.object) };
   };
   const probe = {
-    covered: (x: number, y: number): boolean => (state.me.peek()?.shown.level ?? 0) < 0 || !!tile(x, y)?.ground?.cover || at(x, y).some((e) => defOf(e)?.roof),
+    covered: (x: number, y: number): boolean => (here()?.level ?? 0) < 0 || !!tile(x, y)?.ground?.cover || at(x, y).some((e) => defOf(e)?.roof),
     encloses: (x: number, y: number): boolean => {
       const t = tile(x, y);
       return !t || !!t.ground?.opaque || !!t.object?.encloses || at(x, y).some((e) => defOf(e)?.encloses);
     },
   };
   const site = (without?: number): Site => ({
-    tile: (x, y, level) => (level === state.me.peek()?.shown.level ? tile(x, y) : undefined),
-    structures: (x, y, level) => (level === state.me.peek()?.shown.level ? at(x, y).flatMap((e) => (e.id === without ? [] : (defOf(e) ?? []))) : []),
+    tile: (x, y, level) => (level === here()?.level ? tile(x, y) : undefined),
+    structures: (x, y, level) => (level === here()?.level ? at(x, y).flatMap((e) => (e.id === without ? [] : (defOf(e) ?? []))) : []),
     occupied: (x, y) => [...state.entities.values()].some((e) => BREATHES.has(e.kind) && Math.abs(e.shown.x - x - 0.5) < 0.8 && Math.abs(e.shown.y - y - 0.5) < 0.8),
   });
   /** Parts of the comfort of the room one is in, as the server counts them. */
@@ -93,6 +95,6 @@ export function model(ctx: ClientContext) {
     const cost = costOf(def);
     return cost.length ? Math.min(...cost.map((c) => Math.floor(count(c.item) / c.qty))) : 0;
   };
-  return { arranging, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
+  return { here, arranging, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
 }
 const PIECE = new Map(content.items.list.flatMap((i) => (i.places ? [[i.places, i.key] as const] : [])));

@@ -16,7 +16,8 @@ export function pieces(ctx: ClientContext): void {
     if (!d) return undefined;
     if (d.t === 'trophy') return `${content.bosses.byId(d.boss) ? 'bosses' : 'mobs'}.${(content.bosses.byId(d.boss) ?? content.mobs.byId(d.boss))?.key}`;
     if (d.t === 'card') return content.items.byId(d.card.equipment) ? `items.${content.items.byId(d.card.equipment)!.key}` : `structures.${content.structures.byId(d.card.equipment)?.key}`;
-    return 'items.paper';
+    // A line is read on the map itself.
+    return d.t === 'text' ? undefined : 'items.paper';
   };
   // Same place as the other structures; the picture is pinned in the middle.
   scene.draw('structure', {
@@ -43,8 +44,7 @@ export function pieces(ctx: ClientContext): void {
   }, (e) => defOf(e)?.category === 'decor' && defOf(e)?.furniture?.use === 'display');
 
   // What is written on a wall is read in front of it, as the names of places are on a map.
-  const words = new Text({ text: '', resolution: 2, style: { fontFamily: 'Alegreya, Georgia, serif', fontStyle: 'italic', fontSize: 20, fill: '#e0eee6', stroke: { color: '#08212a', width: 4, join: 'round' }, align: 'center', wordWrap: true, wordWrapWidth: 240, breakWords: true } });
-  words.anchor.set(0.5, 1);
+  const words = new Text({ text: '', resolution: devicePixelRatio, style: { fontFamily: 'Alegreya, Georgia, serif', fontStyle: 'italic', fontSize: 20, fill: '#e0eee6', stroke: { color: '#08212a', width: 4, join: 'round' }, align: 'center', wordWrap: true, wordWrapWidth: 240, breakWords: true } });
   scene.layer(400).addChild(words);
   const playing = new Set<number>();
   scene.onFrame((_ms, view) => {
@@ -69,6 +69,6 @@ export function pieces(ctx: ClientContext): void {
     if (!best || best.comps.display?.t !== 'text') return;
     if (words.text !== best.comps.display.v) words.text = best.comps.display.v;
     const at = scene.toScreen(best.shown);
-    words.position.set(Math.round(at.x), Math.round(at.y - view.scale * 0.9));
+    words.position.set(Math.round(at.x - words.width / 2), Math.round(at.y - view.scale * 0.9 - words.height));
   });
 }

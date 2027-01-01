@@ -28,7 +28,7 @@ const TABS = ['pieces', 'walls', 'floors', 'colours', 'plans'] as const;
 type Tool =
   | { do: 'none' }
   | { do: 'piece'; def: StructureDef; rot: number }
-  | { do: 'move'; id: number; def: StructureDef; rot: number; fixed: boolean }
+  | { do: 'move'; id: number; def: StructureDef; rot: number }
   | { do: 'cover'; item: number; from?: Vec | undefined }
   | { do: 'paint'; tint: number; pattern: number }
   | { do: 'copy'; from?: Vec | undefined; to?: Vec | undefined }
@@ -94,7 +94,7 @@ export function edit(ctx: ClientContext, m: Model) {
   // ---- What the thumb does ---------------------------------------------------------------------------------------------
   const turn = (): void => {
     const now = tool.peek();
-    if (now.do === 'piece' || now.do === 'plan' || (now.do === 'move' && !now.fixed)) hold({ ...now, rot: (now.rot + 1) % 4 });
+    if (now.do === 'piece' || now.do === 'plan' || now.do === 'move') hold({ ...now, rot: (now.rot + 1) % 4 });
   };
   const back = (): void => {
     if (!undo.peek()) return ctx.sound.cue('ui.refuse');
@@ -104,16 +104,19 @@ export function edit(ctx: ClientContext, m: Model) {
   };
   const store = (): void => {
     const now = tool.peek();
-    if (now.do !== 'move') return;
-    ctx.send('build.remove', { entity: now.id });
+    const id = now.do === 'move' ? now.id : now.do === 'none' && fixed(over.peek()) ? over.peek()!.id : undefined;
+    if (id === undefined) return;
+    ctx.send('build.remove', { entity: id });
     ctx.sound.cue('build.remove', { at: aim.peek() });
     tool.value = { do: 'none' };
   };
+  /** Mine to take down, and nothing one carries: a wall, a door, a roof. */
+  const fixed = (e: ClientEntity | undefined): boolean => e?.comps.build?.owner !== undefined && !movable(defOf(e)!);
   /** Takes what stands there. */
   function take(e: ClientEntity | undefined): void {
     const def = defOf(e);
-    if (!e || !def) return ctx.sound.cue('ui.refuse');
-    hold({ do: 'move', id: e.id, def, rot: e.comps.build?.rot ?? 0, fixed: !movable(def) });
+    if (!e || !def || !movable(def)) return;
+    hold({ do: 'move', id: e.id, def, rot: e.comps.build?.rot ?? 0 });
     [aim.value, aimed] = [corner(e), 'finger'];
   }
   const area = (a: Vec, b: Vec): { x: number; y: number; w: number; h: number } => {
@@ -126,7 +129,6 @@ export function edit(ctx: ClientContext, m: Model) {
     const at = aim.peek();
     const to = { x: wrapX(at.x), y: at.y };
     if (now.do === 'none') return take(over.peek());
-    if (now.do === 'move' && now.fixed) return;
     if (refused.peek()) return ctx.sound.cue('ui.refuse');
     const sound = (): void => ctx.sound.cue('build.place', { at });
     if (now.do === 'piece') {
@@ -193,13 +195,9 @@ export function edit(ctx: ClientContext, m: Model) {
     aim.value = at;
     look();
     // What can be undone in one touch is done in one touch. What one carries is first shown in its place.
-    if (now.do === 'none' || now.do === 'paint' || now.do === 'cover' || now.do === 'copy' || (again && !(now.do === 'move' && now.fixed))) {
+    if (now.do === 'none' || now.do === 'paint' || now.do === 'cover' || now.do === 'copy' || again) {
       act();
       if (aimed !== 'mouse') aimed = 'finger';
-    } else if (now.do === 'move' && now.fixed) {
-      const other = m.touched(at.x, at.y);
-      if (other && other.id !== now.id) take(other);
-      else tool.value = { do: 'none' };
     } else aimed = 'finger';
     return true;
   });
@@ -224,7 +222,7 @@ export function edit(ctx: ClientContext, m: Model) {
     if (now.do === 'paint') return !e ? undefined : far > MOVE_REACH ? no('tooFar') : e.comps.build?.owner === undefined ? no('map') : !PAINTED.has(defOf(e)!.category) ? no('paint') : undefined;
     if (now.do === 'move') {
       const moved = ctx.state.entities.get(now.id);
-      if (now.fixed || !moved) return undefined;
+      if (!moved) return undefined;
       if (moved.comps.build?.owner === undefined) return no('map');
     } else {
       const short = lacking(now.def);
@@ -235,11 +233,11 @@ export function edit(ctx: ClientContext, m: Model) {
     return key ? { key } : undefined;
   }
   function look(): void {
-    const me = ctx.state.me.peek();
+    const me = m.here();
     if (!me) return;
     const e = m.touched(aim.peek().x, aim.peek().y);
     if (over.peek() !== e) over.value = e;
-    const why = judge(tool.peek(), me.shown);
+    const why = judge(tool.peek(), me);
     if (why?.key !== refused.peek()?.key || why?.params?.cost !== refused.peek()?.params?.cost) refused.value = why;
   }
 
@@ -251,10 +249,9 @@ export function edit(ctx: ClientContext, m: Model) {
   layer.addChild(frame, shape);
   ctx.scene.onFrame((_ms, view) => {
     frame.clear();
-    const me = ctx.state.me.peek();
     const open = on.peek();
     shape.visible = false;
-    if (!open || !me) return;
+    if (!open) return;
     const now = tool.peek();
     const here = { x: view.centre.x, y: view.centre.y };
     const size = sizeOf(now);
@@ -262,12 +259,12 @@ export function edit(ctx: ClientContext, m: Model) {
     if (before) {
       const far = distance(before, here);
       if (far > 0.02 && far < 2) heading = { x: deltaX(before.x, here.x) / far, y: (here.y - before.y) / far };
-      if (far > 0.02 && !(now.do === 'move' && now.fixed) && (aimed === 'finger' ? distance(aim.peek(), here) > MOVE_REACH : performance.now() - moved > STILL_MS)) aimed = 'walk';
+      if (far > 0.02 && (aimed === 'finger' ? distance(aim.peek(), here) > MOVE_REACH : performance.now() - moved > STILL_MS)) aimed = 'walk';
     }
     before = here;
     const p = aimed === 'mouse' ? ctx.scene.pointer() : undefined;
     const far = 0.9 + Math.max(size.w, size.h) / 2;
-    const next = p && !(now.do === 'move' && now.fixed) ? around(p) : aimed === 'walk' ? { x: Math.floor(here.x + heading.x * far - (size.w - 1) / 2), y: Math.floor(here.y + heading.y * far - (size.h - 1) / 2) } : aim.peek();
+    const next = p ? around(p) : aimed === 'walk' ? { x: Math.floor(here.x + heading.x * far - (size.w - 1) / 2), y: Math.floor(here.y + heading.y * far - (size.h - 1) / 2) } : aim.peek();
     if (!same(next, aim.peek())) aim.value = next;
     look();
     const at = aim.peek();
@@ -289,11 +286,10 @@ export function edit(ctx: ClientContext, m: Model) {
       if (why) frame.moveTo(px + pw * 0.3, py + ph * 0.3).lineTo(px + pw * 0.7, py + ph * 0.7).moveTo(px + pw * 0.7, py + ph * 0.3).lineTo(px + pw * 0.3, py + ph * 0.7).stroke({ width: line, color });
     };
     const e = over.peek();
-    if (now.do === 'none' || now.do === 'paint' || (now.do === 'move' && now.fixed)) {
-      const of = now.do === 'move' ? ctx.state.entities.get(now.id) : e;
-      const def = defOf(of);
-      const [c, rot] = [of ? corner(of) : at, of?.comps.build?.rot ?? 0];
-      box(c.x, c.y, (rot % 2 ? def?.size.h : def?.size.w) ?? 1, (rot % 2 ? def?.size.w : def?.size.h) ?? 1, of ? 0.16 : 0.06, 2);
+    if (now.do === 'none' || now.do === 'paint') {
+      const def = defOf(e);
+      const [c, rot] = [e ? corner(e) : at, e?.comps.build?.rot ?? 0];
+      box(c.x, c.y, (rot % 2 ? def?.size.h : def?.size.w) ?? 1, (rot % 2 ? def?.size.w : def?.size.h) ?? 1, e ? 0.16 : 0.06, 2);
       return;
     }
     if (now.do === 'cover' || now.do === 'copy') {
@@ -387,9 +383,9 @@ export function edit(ctx: ClientContext, m: Model) {
   function hint(now: Tool): { name: string | undefined; text: string } {
     const e = over.value;
     const say = (key: string, params?: Params): string => t(`home.hint.${key}`, params);
-    if (now.do === 'none') return { name: defOf(e) && ctx.name(defOf(e)), text: e && e.comps.build?.owner === undefined ? say('map') : say('none') };
+    if (now.do === 'none') return { name: defOf(e) && ctx.name(defOf(e)), text: say(!e ? 'none' : e.comps.build?.owner === undefined ? 'map' : fixed(e) ? 'fixed' : 'none') };
     if (now.do === 'piece') return { name: ctx.name(now.def), text: m.times(now.def) > 1 ? say('piece', { n: m.times(now.def) }) : say('last') };
-    if (now.do === 'move') return { name: ctx.name(now.def), text: say(now.fixed ? 'fixed' : 'move') };
+    if (now.do === 'move') return { name: ctx.name(now.def), text: say('move') };
     if (now.do === 'paint') return { name: ctx.name(TINTS[now.tint]), text: say('paint') };
     const size = (from: Vec, to: Vec = aim.value): Params => ({ w: area(from, to).w, h: area(from, to).h });
     if (now.do === 'cover') return { name: now.item ? ctx.name(content.items.byId(now.item)) : t('home.takeUp'), text: now.from ? say('other', size(now.from)) : say('corner') };
@@ -402,8 +398,8 @@ export function edit(ctx: ClientContext, m: Model) {
     return { name: now.plan.name, text: say(missing.length ? 'plan' : 'planReady', { ...sizeOf(now), cost: missing.slice(0, 4).join(', ') + (missing.length > 4 ? '…' : '') }) };
   }
   const label = (now: Tool): string | undefined => {
-    if (now.do === 'none') return over.value && over.value.comps.build?.owner !== undefined ? 'home.take' : undefined;
-    if (now.do === 'move') return now.fixed ? undefined : 'home.carry';
+    if (now.do === 'none') return over.value?.comps.build?.owner !== undefined && !fixed(over.value) ? 'home.take' : undefined;
+    if (now.do === 'move') return 'home.put';
     if (now.do === 'paint') return 'home.paintIt';
     if (now.do === 'cover') return !now.from ? 'home.start' : now.item ? 'home.lay' : 'home.takeUp';
     return now.do === 'copy' ? (now.to ? undefined : now.from ? 'home.copyIt' : 'home.start') : 'home.put';
@@ -447,8 +443,9 @@ export function edit(ctx: ClientContext, m: Model) {
         )}
         <div class="crate-hand">
           <button type="button" class="more" aria-disabled={!undo.value} onClick={back}>{t('home.undo')}{undo.value > 0 && ` ${undo.value}`}</button>
-          {('rot' in now && !(now.do === 'move' && now.fixed)) && <button type="button" class="more" onClick={turn}>{t('home.turn')}{key('F')}</button>}
-          {now.do === 'move' && <button type="button" class={now.fixed ? 'more crate-down' : 'more'} onClick={store}>{t(now.fixed ? 'home.takeDown' : 'home.bag')}{key('R')}</button>}
+          {'rot' in now && <button type="button" class="more" onClick={turn}>{t('home.turn')}{key('F')}</button>}
+          {now.do === 'move' && <button type="button" class="more" onClick={store}>{t('home.bag')}{key('R')}</button>}
+          {now.do === 'none' && fixed(over.value) && <button type="button" class="more crate-down" onClick={store}>{t('home.takeDown')}{key('R')}</button>}
           {now.do === 'plan' && <button type="button" class="more" onClick={() => forget(now)}>{t('home.planForget')}</button>}
           {go && <button type="button" class="main-action crate-go" aria-disabled={!!why} onClick={act}><span>{t(go)}</span>{key('E')}</button>}
         </div>

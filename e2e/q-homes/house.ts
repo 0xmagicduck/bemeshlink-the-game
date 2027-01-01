@@ -1,0 +1,65 @@
+import { content } from '../../packages/content/src/index.ts';
+import type { Vec } from '../../packages/shared/src/index.ts';
+import type { Player } from '../game.ts';
+
+declare const bml: {
+  world: { containers: { value: Map<number, { slots: ({ item: number; qty: number } | undefined)[] }> }; entities: Map<number, { kind: string; def: number; shown: Vec & { level: number } }>; predicted: Vec & { level: number } };
+  scene: { toPage(at: Vec): Vec; view: { scale: number } };
+};
+export const structure = (key: string): number => content.structures.need(key).id;
+/** In the bag, for sure: the order goes through another process. */
+export async function give(p: Player, key: string, qty = 1): Promise<void> {
+  const id = content.items.need(key).id;
+  const count = (): Promise<number> => p.page.evaluate((i) => [...bml.world.containers.value.values()].reduce((n, c) => n + c.slots.reduce((m, s) => m + (s?.item === i ? s.qty : 0), 0), 0), id);
+  const before = await count();
+  await p.command('give', id, qty);
+  for (let i = 0; i < 100 && (await count()) < before + qty; i++) await p.page.waitForTimeout(20);
+}
+
+/** One who builds by the same intents as the crate, standing wherever his arm needs. */
+export class Builder {
+  readonly p: Player;
+  constructor(p: Player) {
+    this.p = p;
+  }
+  there = (key: string, x: number, y: number): Promise<number | undefined> =>
+    this.p.page.evaluate(([def, x, y]) => [...bml.world.entities].find(([, e]) => e.kind === 'structure' && e.def === def && Math.floor(e.shown.x) === x && Math.floor(e.shown.y) === y)?.[0], [structure(key), x, y] as const);
+  async stand(x: number, y: number, level = 0): Promise<void> {
+    await this.p.command('tp', x + 0.5, y + 0.5, level);
+    await this.p.page.waitForFunction(([x, y, level]) => Math.hypot(bml.world.predicted.x - x - 0.5, bml.world.predicted.y - y - 0.5) < 0.7 && bml.world.predicted.level === level, [x, y, level] as const);
+  }
+  /** Gives what it costs, puts it down, and waits to see it. */
+  async put(key: string, x: number, y: number, rot = 0): Promise<number> {
+    const piece = content.items.list.find((i) => i.places === key);
+    for (const { item, qty } of piece ? [{ item: piece.key, qty: 1 }] : content.structures.need(key).cost) await give(this.p, item, qty);
+    await this.p.send('build.place', { structure: structure(key), x, y, rot });
+    for (let i = 0; i < 60; i++) {
+      const id = await this.there(key, x, y);
+      if (id) return id;
+      await this.p.page.waitForTimeout(50);
+    }
+    throw new Error(`${key} is not at ${x}, ${y}: ${await this.p.page.locator('.toasts').innerText()}`);
+  }
+  /** Walls of `w` by `h` tiles, a door in the south, windows, and a roof. Built by parts, from inside. */
+  async house(x: number, y: number, w: number, h: number, o: { wall?: string; roof?: string; door?: number; windows?: readonly number[] } = {}): Promise<void> {
+    const { wall = 'plank-wall', roof = 'plank-roof', door = 1, windows = [] } = o;
+    const level = await this.p.position().then((p) => p.level);
+    for (let part = 0; part < w; part += 4) {
+      await this.stand(Math.min(x + part + 2, x + w - 2), y + Math.floor(h / 2), level);
+      for (let dx = part; dx < Math.min(part + 4, w); dx++) for (let dy = 0; dy < h; dy++) {
+        const south = dy === h - 1;
+        if (!dx || !dy || dx === w - 1 || south) await this.put(south && dx === door ? 'plank-door' : south && windows.includes(dx) ? 'shutter-window' : wall, x + dx, y + dy);
+      }
+    }
+    for (let part = 0; part < w; part += 4) {
+      await this.stand(Math.min(x + part + 2, x + w - 2), y + Math.floor(h / 2), level);
+      for (let dx = part; dx < Math.min(part + 4, w); dx++) for (let dy = 0; dy < h; dy++) await this.put(roof, x + dx, y + dy);
+    }
+  }
+  page = (at: Vec): Promise<Vec> => this.p.page.evaluate((a) => bml.scene.toPage(a), at);
+  /** A finger on a tile. */
+  async touch(x: number, y: number): Promise<void> {
+    const at = await this.page({ x: x + 0.5, y: y + 0.5 });
+    await this.p.page.touchscreen.tap(at.x, at.y);
+  }
+}
