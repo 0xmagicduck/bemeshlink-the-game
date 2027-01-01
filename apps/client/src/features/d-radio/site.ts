@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type Pos, type Vec, type Weather, WORLD_TILES, ZONE_TILES, clampY, wrapX, zoneIdAt, zoneOrigin } from '@bml/shared';
-import { type Link, gameLink, shownSignal } from '@bml/shared/rules/d-radio/index';
+import { type Link, gameLink, shownSignal, weatherLoss } from '@bml/shared/rules/d-radio/index';
 import { LORA_KHZ } from '@bml/shared/rules/d-radio/lora';
 import { type Site, siteAt } from '@bml/shared/rules/d-radio/site';
 import { noiseFloor } from '@bml/shared/rules/d-radio/sky';
@@ -31,6 +31,7 @@ export function planSite(structure: string, here: Pos, clutter: number, weather:
   const radio = def.radio!;
   const noise = noiseFloor(LORA_KHZ, { ...(weather && { weather }) });
   const from = { pos: { ...here, level: 0 }, height: def.mast?.height ?? 2, gain: radio.gain, clutter, txPower: radio.txPower };
+  const sky = weather?.kind ?? 'clear';
   const companion = content.items.need('mesh-companion').radio!;
   const cells = new Uint8Array(side * side);
   const half = Math.floor(side / 2);
@@ -38,13 +39,14 @@ export function planSite(structure: string, here: Pos, clutter: number, weather:
     const at = { x: wrapX(here.x + ((i % side) - half) * ZONE_TILES), y: here.y + (Math.floor(i / side) - half) * ZONE_TILES };
     if (at.y < 0 || at.y >= WORLD_TILES) continue;
     const ground = placeIn(zoneIdAt(at.x, clampY(at.y)), 'slope');
-    const got = shownSignal({ from, to: { pos: { ...ground, level: 0 }, height: 1.5, gain: companion.gain, clutter, sensitivity: companion.sensitivity }, freq: LORA_KHZ, now, noise });
+    const to = { pos: { ...ground, level: 0 }, height: 1.5, gain: companion.gain, clutter, sensitivity: companion.sensitivity };
+    const got = shownSignal({ from, to, freq: LORA_KHZ, now, noise, loss: weatherLoss(from, to, [sky, sky], LORA_KHZ) });
     cells[i] = !got ? 0 : got.snr >= 12 ? 3 : got.snr >= 0 ? 2 : 1;
   }
   const repeaters = known.map(({ id, cell }) => {
     // Somebody put it there with the same idea: on a crest.
     const to = { pos: { ...placeIn(cell, 'crest'), level: 0 }, height: 3, gain: 6, clutter, sensitivity: radio.sensitivity };
-    const link = gameLink({ from, to, freq: LORA_KHZ, now, noise });
+    const link = gameLink({ from, to, freq: LORA_KHZ, now, noise, loss: weatherLoss(from, to, [sky, sky], LORA_KHZ) });
     return link.ok ? { id, snr: link.snr } : { id, why: link.why };
   });
   return { site: siteAt(here.x, here.y), side, cells, repeaters };

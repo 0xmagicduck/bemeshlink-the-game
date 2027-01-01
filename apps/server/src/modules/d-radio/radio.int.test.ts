@@ -192,20 +192,20 @@ test('a room keeps what was said for who comes back, and its password keeps the 
   bob = await TestClient.resume(game.ports[1]!, bob!.token);
   expect((await bob.next('radio.room', (r) => r.messages.length > 0)).messages).toMatchObject([{ text: 'changement de plan' }]);
   // His set is off for two messages: he gets both, in order, and the one that follows does not hide them.
-  const set_ = await lora(bob);
-  bob.send('radio.power', { node: set_.id, on: false });
-  await bob.until('off', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === set_.id && !n.on));
+  const muted = await lora(bob);
+  bob.send('radio.power', { node: muted.id, on: false });
+  await bob.until('off', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === muted.id && !n.on));
   for (const text of ['au pont', 'non, au gué']) {
     await wait(1600);
     expect((await send(ada!, { t: 'room', room }, text)).at(-1)?.result).toBe('delivered');
   }
-  bob.send('radio.power', { node: set_.id, on: true });
-  await bob.until('on', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === set_.id && n.on));
+  bob.send('radio.power', { node: muted.id, on: true });
+  await bob.until('on', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === muted.id && n.on));
   const had: string[] = [];
   const all = async (): Promise<void> => {
     while (had.length < 2) had.push(...(await bob!.next('radio.room', (r) => r.messages.length > 0)).messages.map((m) => m.text));
   };
-  bob.send('radio.room.history', { node: set_.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? Math.max(n, ...(m.data as ServerMessages['radio.room']).messages.map((x) => x.id)) : n), 0) });
+  bob.send('radio.room.history', { node: muted.id, room, after: bob.log.reduce((n, m) => (m.name === 'radio.room' ? Math.max(n, ...(m.data as ServerMessages['radio.room']).messages.map((x) => x.id)) : n), 0) });
   await all();
   expect(had).toEqual(['au pont', 'non, au gué']);
 

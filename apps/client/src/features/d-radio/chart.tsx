@@ -1,4 +1,4 @@
-import { type Vec, ZONE_TILES, deltaX, zoneOrigin } from '@bml/shared';
+import { type Vec, ZONE_TILES, deltaX, wrapX, zoneOrigin } from '@bml/shared';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
@@ -6,11 +6,12 @@ import { drawContours } from '../../core/contours.ts';
 import { Button, List } from '../../core/kit.tsx';
 import { planSite } from './site.ts';
 import { type Radio, strength } from './state.ts';
-import { wayOf } from './threads.ts';
+import { type Line, wayOf } from './threads.ts';
 
 /** Tiles across the sheet. */
 const SPANS = [16_384, 32_768, 65_536, 131_072, 262_144];
 const HEIGHT = 300;
+const FOLLOW_HEIGHT = 160;
 const PLAN_SIDE = 41;
 /** How long a hop takes to be drawn, once it is known. */
 const HOP_MS = 420;
@@ -20,41 +21,59 @@ const middle = (cell: number): Vec => {
 };
 const compass = (from: Vec, to: Vec): number => ((Math.round((Math.atan2(to.y - from.y, deltaX(from.x, to.x)) / Math.PI) * 4) % 8) + 8) % 8;
 
-/** The network as he has earned it: repeaters he heard, links between them, bearings taken, and his message on its way. */
-export function Network({ r }: { r: Radio }) {
-  const { ctx } = r;
-  const { t } = ctx;
+/** Draws the sheet again and again: waves move, and so does he. */
+function Canvas({ r, center, span, height, label, line }: { r: Radio; center: Vec; span: number; height: number; label: string; /** Shows the way of this message alone */ line?: Line }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const zoom = useSignal(1);
-  const me = ctx.state.me.value?.shown;
-  useEffect(() => ctx.send('radio.map', {}), []);
+  const shown = useRef(line);
+  shown.current = line;
   useEffect(() => {
-    if (!me) return;
     const c = canvas.current!;
     const sheet = document.createElement('canvas');
-    const span = SPANS[zoom.value]!;
     const ratio = Math.min(devicePixelRatio, 2);
-    const began = performance.now();
     let width = 0;
     const draw = (): void => {
       // The sheet may close between two drawings.
       if (!c.clientWidth) return;
-      const at = ctx.state.me.peek()?.shown ?? me;
       if (c.clientWidth !== width) {
         width = c.clientWidth;
-        [c.width, c.height] = [sheet.width, sheet.height] = [width * ratio, HEIGHT * ratio];
+        [c.width, c.height] = [sheet.width, sheet.height] = [width * ratio, height * ratio];
         const s = sheet.getContext('2d')!;
         s.scale(ratio, ratio);
         // A square sheet, of which a strip is shown.
-        s.translate(0, (HEIGHT - width) / 2);
-        drawContours(s, { x: me.x - span / 2, y: me.y - span / 2 }, span, width, { cell: span / 64, step: span > 100_000 ? 100 : 50, color: '#2f5f63', strong: '#4f8f88' });
+        s.translate(0, (height - width) / 2);
+        drawContours(s, { x: center.x - span / 2, y: center.y - span / 2 }, span, width, { cell: span / 64, step: span > 100_000 ? 100 : 50, color: '#2f5f63', strong: '#4f8f88' });
       }
-      paintNetwork(c.getContext('2d')!, r, { me: at, span, width, ratio, sheet, since: performance.now() - began });
+      paintNetwork(c.getContext('2d')!, r, { center, me: r.where() ?? center, span, width, height, ratio, sheet, ...(shown.current && { line: shown.current }) });
     };
     draw();
     const timer = setInterval(draw, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1000 : 80);
     return () => clearInterval(timer);
-  }, [zoom.value, me === undefined, me && Math.floor(me.x / 256), me && Math.floor(me.y / 256), r.map.value, r.plan.value, r.bearings.value]);
+  }, [span, Math.floor(center.x / 256), Math.floor(center.y / 256), r.map.value, r.plan.value, r.bearings.value]);
+  return <canvas ref={canvas} style={{ height: `${height}px` }} role="img" aria-label={label} />;
+}
+/** His message on its way, from relay to relay, on a map just large enough. Its steps are also written below it. */
+export function Follow({ r, line }: { r: Radio; line: Line }) {
+  const me = r.here.value;
+  if (!me) return null;
+  const places = (line.steps ?? []).flatMap((s) => (s.cell === undefined ? [] : [middle(s.cell)]));
+  const [dx, ys] = [places.map((p) => deltaX(me.x, p.x)), places.map((p) => p.y)];
+  const [left, right, top, bottom] = [Math.min(0, ...dx), Math.max(0, ...dx), Math.min(me.y, ...ys), Math.max(me.y, ...ys)];
+  // Wide enough for the names on each side, and the strip is not as high as it is wide.
+  const span = SPANS.find((x) => x > (right - left) * 2 && x > (bottom - top) * 3) ?? SPANS.at(-1)!;
+  return (
+    <div class="chart chart-follow">
+      <Canvas r={r} center={{ x: wrapX(me.x + (left + right) / 2), y: (top + bottom) / 2 }} span={span} height={FOLLOW_HEIGHT} label={r.ctx.t('radio.onMap.label')} line={line} />
+    </div>
+  );
+}
+
+/** The network as he has earned it: repeaters he heard, links between them, bearings taken, and his message on its way. */
+export function Network({ r }: { r: Radio }) {
+  const { ctx } = r;
+  const { t } = ctx;
+  const zoom = useSignal(1);
+  const me = r.here.value;
+  useEffect(() => ctx.send('radio.map', {}), []);
   if (!me) return null;
 
   const plan = r.plan.value;
@@ -71,7 +90,7 @@ export function Network({ r }: { r: Radio }) {
   return (
     <>
       <div class="chart">
-        <canvas ref={canvas} height={HEIGHT} role="img" aria-label={t('radio.map.label', { n: rows.length })} />
+        <Canvas r={r} center={me} span={SPANS[zoom.value]!} height={HEIGHT} label={t('radio.map.label', { n: rows.length })} />
         <div class="chart-zoom">
           <button type="button" aria-label={t('radio.map.closer')} disabled={zoom.value === 0} onClick={() => zoom.value--}>+</button>
           <button type="button" aria-label={t('radio.map.wider')} disabled={zoom.value === SPANS.length - 1} onClick={() => zoom.value++}>−</button>
@@ -81,7 +100,7 @@ export function Network({ r }: { r: Radio }) {
         <p aria-live="polite">{plan ? `${t(`radio.site.${plan.site}`)} ${t('radio.plan.covered', { km: Math.round(Math.sqrt((covered! * (metresBetween({ x: me.x, y: me.y }, { x: me.x + ZONE_TILES, y: me.y }) / 1000) ** 2) / Math.PI)) })}` : t('radio.plan.explain')}</p>
         <Button
           onClick={() => {
-            const pos = { ...ctx.state.me.peek()!.shown };
+            const pos = { ...r.where()! };
             r.plan.value = { ...planSite('repeater', pos, r.clutter(), ctx.state.weather.peek(), r.map.value.repeaters, PLAN_SIDE, ctx.state.now()), from: pos };
             zoom.value = Math.max(zoom.value, 1);
           }}
@@ -95,17 +114,17 @@ export function Network({ r }: { r: Radio }) {
   );
 }
 
-type Sheet = { me: Vec; span: number; width: number; ratio: number; sheet: HTMLCanvasElement; since: number };
-function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, ratio, sheet }: Sheet): void {
+type Sheet = { center: Vec; me: Vec; span: number; width: number; height: number; ratio: number; sheet: HTMLCanvasElement; line?: Line };
+function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { center, me, span, width, height, ratio, sheet, line: only }: Sheet): void {
   const scale = width / span;
-  const at = (p: Vec): [number, number] => [Math.round(width / 2 + deltaX(me.x, p.x) * scale), Math.round(HEIGHT / 2 + (p.y - me.y) * scale)];
+  const at = (p: Vec): [number, number] => [Math.round(width / 2 + deltaX(center.x, p.x) * scale), Math.round(height / 2 + (p.y - center.y) * scale)];
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = '#0c2b33';
   c.fillRect(0, 0, sheet.width, sheet.height);
   c.drawImage(sheet, 0, 0);
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   const plan = r.plan.peek();
-  if (plan) {
+  if (plan && !only) {
     // Hatching, as on a printed map: tighter where it is heard better.
     const half = Math.floor(plan.side / 2);
     c.fillStyle = '#e11d48';
@@ -117,7 +136,7 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, 
       for (let dx = (x % step) * -1; dx < size; dx += step) for (let dy = (y % step) * -1; dy < size; dy += step) if (dx >= 0 && dy >= 0) c.fillRect(x - size / 2 + dx, y - size / 2 + dy, 1, 1);
     });
   }
-  for (const b of r.bearings.peek()) {
+  for (const b of only ? [] : r.bearings.peek()) {
     if (b.spread >= 128) continue;
     const [x, y] = at(b.from);
     c.fillStyle = 'rgb(225 29 72 / 22%)';
@@ -143,20 +162,32 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, 
     c.stroke();
   }
   c.setLineDash([]);
+  const crosses: { place: [number, number]; note?: string }[] = [];
   const followed = r.followed.peek();
-  const line = followed && r.threads.peek()[followed.thread]?.find((l) => l.ref === followed.ref);
+  const line = only ?? (followed && r.threads.peek()[followed.thread]?.find((l) => l.ref === followed.ref));
+  /** What is written beside a place: how well that relay heard, and when. */
+  const notes = new Map<string, string>();
+  const { t, lang } = r.ctx;
   if (line) {
     const way = wayOf(line.steps);
-    const stops = way.through.filter((s) => s.cell !== undefined).map((s) => ({ place: at(middle(s.cell!)), at: s.at }));
+    const stops = way.through.filter((s) => s.cell !== undefined).map((s) => ({ place: at(middle(s.cell!)), at: s.at, name: s.callsign ?? '', note: `${s.signal ? `${t(`radio.quality.${strength(s.signal.snr)}`)}, ` : ''}${(Math.max(s.at - line.at, 0) / 1000).toLocaleString(lang.peek(), { maximumFractionDigits: 1 })} s` }));
     let from = at(me);
     for (const s of stops) {
       // Drawn at the pace it was learned, in steps: the only animation of the game that takes its time.
       const age = r.ctx.state.now() - s.at;
-      const t = Math.min(Math.floor((Math.max(age, 0) / HOP_MS) * 6) / 6, 1);
-      arc(c, from, s.place, t, []);
+      arc(c, from, s.place, Math.min(Math.floor((Math.max(age, 0) / HOP_MS) * 6) / 6, 1), []);
+      notes.set(s.name, s.note);
       from = s.place;
     }
-    if (way.state === 'failed' && way.last?.cell !== undefined) arc(c, from, at(middle(way.last.cell)), 1, [3, 6]);
+    // Where it stopped, and where it is about to try again.
+    const stop = way.last?.why && way.state !== 'delivered' ? way.last : undefined;
+    if (stop) {
+      const place = stop.cell === undefined ? from : at(middle(stop.cell));
+      if (stop.cell !== undefined) arc(c, from, place, 1, [3, 6]);
+      const note = t(`radio.short.${stop.why!}`);
+      if (stop.callsign) notes.set(stop.callsign, note);
+      crosses.push({ place, ...(!stop.callsign && { note }) });
+    }
   }
   c.font = '13px B612, sans-serif';
   c.textBaseline = 'middle';
@@ -164,24 +195,47 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, 
   const [x, y] = at(me);
   for (const { id, callsign } of repeaters) {
     const [px, py] = places.get(id)!;
-    if (px < -20 || px > width + 20 || py < -20 || py > HEIGHT + 20) continue;
+    if (px < -20 || px > width + 20 || py < -20 || py > height + 20) continue;
     c.fillStyle = '#e0eee6';
     c.beginPath();
     for (const [i, [dx, dy]] of ([[0, -6], [6, 0], [0, 6], [-6, 0]] as const).entries()) c[i ? 'lineTo' : 'moveTo'](px + dx, py + dy);
     c.fill();
     if (taken.some(([a, b]) => Math.abs(a - px) < 90 && Math.abs(b - py) < 16)) continue;
     taken.push([px, py]);
-    const left = px > width - 110 || (x > px && x < px + 110 && Math.abs(y - py) < 14);
+    const left = px + 15 + c.measureText(callsign).width > width || (x > px && x < px + 110 && Math.abs(y - py) < 14);
     c.textAlign = left ? 'right' : 'left';
     c.strokeStyle = '#08212a';
     c.lineWidth = 3;
     c.strokeText(callsign, px + (left ? -11 : 11), py);
     c.fillText(callsign, px + (left ? -11 : 11), py);
+    const note = notes.get(callsign);
+    if (!note) continue;
+    c.strokeText(note, px + (left ? -11 : 11), py + 16);
+    c.fillText(note, px + (left ? -11 : 11), py + 16);
   }
   c.fillStyle = '#08212a';
   c.fillRect(x - 6, y - 6, 12, 12);
   c.fillStyle = '#f2b65c';
   c.fillRect(x - 4, y - 4, 8, 8);
+  for (const { place: [px, py], note } of crosses) {
+    for (const [color, size] of [['#08212a', 6], ['#e11d48', 2]] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = size;
+      c.beginPath();
+      for (const s of [1, -1]) {
+        c.moveTo(px - 9, py - 9 * s);
+        c.lineTo(px + 9, py + 9 * s);
+      }
+      c.stroke();
+    }
+    if (!note) continue;
+    c.textAlign = px > width - 110 ? 'right' : 'left';
+    c.strokeStyle = '#08212a';
+    c.lineWidth = 3;
+    c.fillStyle = '#e0eee6';
+    c.strokeText(note, px + (px > width - 110 ? -14 : 14), py + 16);
+    c.fillText(note, px + (px > width - 110 ? -14 : 14), py + 16);
+  }
 }
 function arc(c: CanvasRenderingContext2D, [ax, ay]: [number, number], [bx, by]: [number, number], share: number, dash: number[]): void {
   const [cx, cy] = [(ax + bx) / 2, (ay + by) / 2 - Math.hypot(bx - ax, by - ay) * 0.18];

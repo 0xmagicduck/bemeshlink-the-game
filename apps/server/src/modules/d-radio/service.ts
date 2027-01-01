@@ -5,7 +5,7 @@ import {
   deltaX, hash, weatherAt, zoneIdAt, zoneOrigin,
 } from '@bml/shared';
 import { callsignError, callsignKey, drawCallsign } from '@bml/shared/rules/d-radio/callsign';
-import { hearVoice, weatherLoss } from '@bml/shared/rules/d-radio/index';
+import { hearVoice } from '@bml/shared/rules/d-radio/index';
 import { ADVERT_BYTES, LORA_KHZ, OVERHEAD_BYTES } from '@bml/shared/rules/d-radio/lora';
 import { middleOf } from '@bml/shared/rules/d-radio/site';
 import { solarStorm, strikes } from '@bml/shared/rules/d-radio/sky';
@@ -783,7 +783,7 @@ export function radioService(ctx: ServerContext): void {
         hears(p.id, n, undefined, n.radio.freq[0], n.radio.band, { rssi: -60, snr: 30 }, 'beacon');
         ctx.effect(p.id, 'radio.fact', { received: { kind: 'beacon', freq: n.radio.freq[0], beacon: CARRIER } });
       }
-      if (jam && rarely(`jam:${p.id}:${jam.by.id}`, 15_000)) hears(p.id, n, cellOf(jam.by), jam.by.freq, n.radio.band, { rssi: Math.round(jam.db / 6) * 6, snr: 6 }, 'jam');
+      if (jam && jam.by.owner !== p.id && rarely(`jam:${p.id}:${jam.by.id}`, 15_000)) hears(p.id, n, cellOf(jam.by), jam.by.freq, n.radio.band, { rssi: Math.round(jam.db / 6) * 6, snr: 6 }, 'jam');
       const view: ServerMessages['radio.signal'] = { node: id, noise: Math.round(noise / 6) * 6, jammed: jam !== undefined, ...(best && { signal: best }) };
       const key = JSON.stringify(view);
       if (p.signals.get(id) === key) continue;

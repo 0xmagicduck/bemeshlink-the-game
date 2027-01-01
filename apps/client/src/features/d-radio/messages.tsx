@@ -3,9 +3,11 @@ import { useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Button, Crease, Empty, Field, List } from '../../core/kit.tsx';
 import { heard } from './heard.ts';
-import { type Radio, strength, why } from './state.ts';
+import { type Radio, strength } from './state.ts';
+import { Follow } from './chart.tsx';
+import { fr } from './texts.ts';
 import { withUnit } from './dial.tsx';
-import { type Line, type Target, wayOf } from './threads.ts';
+import { type Line, type Target, isLost, isRefused, wayOf } from './threads.ts';
 
 export const read = (r: Radio, l: Line): Heard => heard(l.text, r.ctx.text, l.id, l.signal?.snr ?? Infinity);
 export const Said = ({ r, text }: { r: Radio; text: Heard }) => (
@@ -17,23 +19,76 @@ export const Said = ({ r, text }: { r: Radio; text: Heard }) => (
   </p>
 );
 /** From his set to the end of the route: a full line as far as it went, and what to do when it stopped. */
-export function WayLine({ r, line }: { r: Radio; line: Line }) {
-  const { t } = r.ctx;
-  const { done, total, state, last, through } = wayOf(line.steps);
-  const far = through.at(-1);
-  const failed = state === 'failed';
-  const place = failed ? last?.callsign : far?.callsign;
-  const said = failed
-    ? `${t(last?.hop === 0 ? 'radio.stopped.home' : last?.callsign ? 'radio.stopped.at' : far?.callsign ? 'radio.stopped.after' : 'radio.stopped', { name: last?.callsign ?? far?.callsign ?? '' })} ${t(why(last?.why))}`
-    : state === 'relayed' ? t(done === 1 ? 'radio.relayed.one' : 'radio.relayed', { n: done, name: place ?? '', quality: t(`radio.quality.${strength(far?.signal?.snr ?? 0)}`) })
-    : state === 'delivered' && line.steps?.some((s) => s.of) ? t(done > 2 ? 'radio.acknowledged.far' : done === 2 ? 'radio.acknowledged.one' : 'radio.acknowledged', { n: done - 1 }) : t(`radio.${state}`);
+export function WayLine({ r, line, id }: { r: Radio; line: Line; /** Conversation */ id: string }) {
+  const { done, total, state } = wayOf(line.steps);
   return (
     <div class={`way way-${state}`}>
       <div class="way-line" aria-hidden="true">
         {Array.from({ length: total }, (_, i) => <i key={i} class={i < done ? 'way-done' : ''} />)}
         <b />
       </div>
-      <small>{said}</small>
+      <small>{wayText(r, line, id)}</small>
+    </div>
+  );
+}
+/** Something to draw: a relay that had it, or the one that did not. */
+const hasWay = (l: Line): boolean => {
+  const { through, last } = wayOf(l.steps);
+  return through.some((s) => s.cell !== undefined) || last?.cell !== undefined;
+};
+/** What to do about a failure depends on the waves: nothing relays a voice, and short waves follow the sun. */
+function advice(r: Radio, line: Line, why: string): string {
+  const own = `radio.why.${why}.${line.band === 'hf' && (r.storm.value?.storm ?? 0) > 40 ? 'storm' : line.band}`;
+  return r.ctx.t(own in fr ? own : `radio.why.${why}`);
+}
+export function wayText(r: Radio, line: Line, id: string): string {
+  const { t } = r.ctx;
+  const { done, state, last, through } = wayOf(line.steps);
+  const far = through.at(-1);
+  const final = state === 'delivered' || state === 'failed';
+  // Read only while it is under way: a finished one does not change any more.
+  if (!final && (void r.beat.value, isLost(id, line, r.ctx.state.now()))) return t('radio.noNews');
+  if (isRefused(id, last)) return t('radio.refused', { name: last!.callsign! });
+  if (state === 'failed') {
+    const name = last?.callsign ?? far?.callsign ?? '';
+    return `${t(last?.hop === 0 ? 'radio.stopped.home' : last?.callsign ? 'radio.stopped.at' : far?.callsign ? 'radio.stopped.after' : 'radio.stopped', { name })} ${advice(r, line, last?.why ?? 'nobody')}`;
+  }
+  if (state === 'relayed') return t(done === 1 ? 'radio.relayed.one' : 'radio.relayed', { n: done, name: far?.callsign ?? '', quality: t(`radio.quality.${strength(far?.signal?.snr ?? 0)}`) });
+  if (state === 'delivered') {
+    const got = typeof last?.of === 'number' ? t(done > 2 ? 'radio.acknowledged.far' : done === 2 ? 'radio.acknowledged.one' : 'radio.acknowledged', { n: done - 1 }) : t('radio.delivered');
+    return line.band === 'lora' ? `${got}, ${t('radio.in', { time: seconds(r, last!.at - line.at) })}` : got;
+  }
+  if (last?.why) return t(last.callsign ? 'radio.again.at' : 'radio.again', { n: line.tries ?? 2, of: line.most ?? 2, name: last.callsign ?? '', why: t(`radio.short.${last.why}`) });
+  return t(`radio.${state}`);
+}
+const seconds = (r: Radio, ms: number): string => `${(Math.max(ms, 0) / 1000).toLocaleString(r.ctx.lang.value, { maximumFractionDigits: ms < 10_000 ? 1 : 0 })} s`;
+/** The same way as on the map, read: each relay, when it had it, and how well it heard. */
+function Hops({ r, line }: { r: Radio; line: Line }) {
+  const { t } = r.ctx;
+  const { through } = wayOf(line.steps);
+  return (
+    <ol class="way-hops">
+      {through.map((s) => (
+        <li key={s.hop}>
+          <span>{s.callsign ?? t('radio.station')}</span>
+          <small>{s.signal && `${t(`radio.signal.${strength(s.signal.snr)}`)}, `}{t('radio.in', { time: seconds(r, s.at - line.at) })}</small>
+        </li>
+      ))}
+    </ol>
+  );
+}
+/** Any signal of the band he listens to, a jammer or a message he cannot read included: all of them come from somewhere. */
+export function LastSignal({ r }: { r: Radio }) {
+  const { t } = r.ctx;
+  const node = r.node.value!;
+  void r.beat.value;
+  if (!r.has('direction-finder')) return null;
+  const ago = (c: { at: number }): number => r.ctx.state.now() - c.at;
+  const last = r.caught.value.filter((c) => c.band === node.band && (c.band === 'lora' || Math.abs(c.freq - node.freq) <= 50) && ago(c) < 10 * 60_000).toSorted((a, b) => b.at - a.at)[0];
+  return (
+    <div class="radio-last">
+      <span>{last ? t('radio.last', { kind: t(`radio.kind.${last.kind}`), freq: withUnit(last.freq, r.ctx.lang.value), time: ago(last) < 60_000 ? seconds(r, Math.floor(ago(last) / 1000) * 1000) : `${Math.floor(ago(last) / 60_000)} min` }) : t('radio.last.none')}</span>
+      {last && <button type="button" class="radio-side" onClick={() => r.ctx.send('radio.bearing', { node: node.id, heard: last.id })}>{t('radio.bearing.take')}</button>}
     </div>
   );
 }
@@ -58,14 +113,17 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
   const { t } = r.ctx;
   const end = useRef<HTMLLIElement>(null);
   const lines = r.threads.value[id] ?? [];
-  useLayoutEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [lines.length, id]);
+  useLayoutEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [lines.length, lines.at(-1)?.steps?.length, id]);
   const node = r.node.value!;
   const target = (): Target => (id === 'air' ? { t: 'clear' } : id.startsWith('c:') ? { t: 'channel', channel: Number(id.slice(2)) } : id.startsWith('p:') ? { t: 'contact', contact: Number(id.slice(2)) } : { t: 'room', room: Number(id.slice(2)) });
   const room = id.startsWith('r:');
+  /** The last message he sent here: the map follows it. */
+  const mine = lines.findLast((l) => l.ref !== undefined);
+  const following = r.followed.value?.ref === mine?.ref;
   return (
     <>
       <ol class="radio-log" aria-live="polite" aria-label={r.titleOf(id)}>
-        {lines.length === 0 && <li class="radio-quiet">{t(room ? 'radio.room.door' : id === 'air' ? 'radio.quiet' : 'radio.silent')}</li>}
+        {lines.length === 0 && <li class="radio-quiet">{t(room ? (r.entered.value[Number(id.slice(2))] ? 'radio.room.empty' : 'radio.room.door') : id === 'air' ? 'radio.quiet' : 'radio.silent')}</li>}
         {lines.map((l) => {
           const text = read(r, l);
           return (
@@ -75,13 +133,20 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
                 {r.time(l.at) && <time>{r.time(l.at)}</time>}
               </header>
               <Said r={r} text={text} />
-              {l.signal || l.from ? <Received r={r} l={l} text={text} /> : <WayLine r={r} line={l} />}
+              {l.signal || l.from ? <Received r={r} l={l} text={text} /> : <WayLine r={r} line={l} id={id} />}
+              {l === mine && hasWay(l) && (
+                <details class="radio-more" open={following}>
+                  <summary>{t('radio.onMap')}</summary>
+                  <Follow r={r} line={l} />
+                  <Hops r={r} line={l} />
+                </details>
+              )}
             </li>
           );
         })}
         <li ref={end} aria-hidden="true" />
       </ol>
-      {room && <Door r={r} room={Number(id.slice(2))} known={lines.length > 0} />}
+      {room && <Door r={r} room={Number(id.slice(2))} known={r.entered.value[Number(id.slice(2))] ?? false} />}
       {node.txPower > 0 ? (
         <Crease class="radio-foot">
           <form
@@ -109,23 +174,18 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
     </>
   );
 }
-/** One enters with a password, then the room hands over what was missed. */
+/** One enters with a password, then the room hands over what was missed. The password may be changed by its owner: the form stays within reach. */
 function Door({ r, room, known }: { r: Radio; room: number; known: boolean }) {
   const { t, send } = r.ctx;
   const node = r.node.value!;
-  if (known) {
-    return (
-      <Button tone="quiet" onClick={() => send('radio.room.history', { node: node.id, room, after: r.threads.value[`r:${room}`]!.reduce((n, l) => Math.max(n, l.from ? l.id : 0), 0) })}>
-        {t('radio.room.more')}
-      </Button>
-    );
-  }
-  return (
+  const asked = (): void => r.ctx.ui.toast('info', 'radio.room.asked');
+  const form = (
     <form
       class="radio-send"
       onSubmit={(e) => {
         e.preventDefault();
         send('radio.room.login', { node: node.id, room, password: (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value });
+        asked();
       }}
     >
       <Field label={t('radio.room.password')} hint={t('radio.room.hint')}>
@@ -134,12 +194,31 @@ function Door({ r, room, known }: { r: Radio; room: number; known: boolean }) {
       <Button type="submit">{t('radio.room.enter')}</Button>
     </form>
   );
+  if (!known) return form;
+  return (
+    <>
+      <Button
+        tone="quiet"
+        onClick={() => {
+          send('radio.room.history', { node: node.id, room, after: (r.threads.value[`r:${room}`] ?? []).reduce((n, l) => Math.max(n, l.from ? l.id : 0), 0) });
+          asked();
+        }}
+      >
+        {t('radio.room.more')}
+      </Button>
+      <details class="radio-more">
+        <summary>{t('radio.room.again')}</summary>
+        {form}
+      </details>
+    </>
+  );
 }
 
 /** Mesh: everybody one can write to. On voice, there is only the air. */
 export function Conversations({ r }: { r: Radio }) {
   const { t, send } = r.ctx;
   const adding = useSignal(false);
+  const wrongKey = useSignal(false);
   const node = r.node.value!;
   const people = r.contacts.value.filter((c) => c.role === 'companion' || c.role === 'room');
   const row = (key: string, title: string, fallback: string) => {
@@ -168,8 +247,10 @@ export function Conversations({ r }: { r: Radio }) {
           onSubmit={(e) => {
             e.preventDefault();
             const field = (name: string): string => (e.currentTarget.elements.namedItem(name) as HTMLInputElement).value.trim();
-            const [name, key] = [field('name'), field('key')];
-            if (!name) return;
+            // It is shown and dictated by groups of four.
+            const [name, key] = [field('name'), field('key').replace(/\s/g, '')];
+            wrongKey.value = key !== '' && !/^[0-9a-f]{32}$/i.test(key);
+            if (!name || wrongKey.value) return;
             if (key) send('radio.channel.join', { name, key });
             else send('radio.channel.create', { name });
             adding.value = false;
@@ -178,8 +259,8 @@ export function Conversations({ r }: { r: Radio }) {
           <Field label={t('radio.channel.label')} hint={t('radio.channel.again')}>
             <input name="name" maxLength={24} autoComplete="off" required />
           </Field>
-          <Field label={t('radio.channel.keyLabel')} hint={t('radio.channel.keyHint')}>
-            <input name="key" maxLength={32} minLength={32} pattern="[0-9a-fA-F]{32}" autoComplete="off" spellcheck={false} />
+          <Field label={t('radio.channel.keyLabel')} hint={t('radio.channel.keyHint')} {...(wrongKey.value && { error: t('radio.channel.key') })}>
+            <input name="key" autoComplete="off" spellcheck={false} />
           </Field>
           <Button type="submit">{t('radio.channel.go')}</Button>
         </form>

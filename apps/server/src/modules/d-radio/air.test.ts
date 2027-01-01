@@ -1,4 +1,4 @@
-import { ZONE_TILES } from '@bml/shared';
+import { ZONE_TILES, rng } from '@bml/shared';
 import { TRIES } from '@bml/shared/rules/d-radio/lora';
 import { expect, test } from 'vitest';
 import { Sky, chain, companion, repeater, HERE } from './air.fixture.ts';
@@ -99,6 +99,22 @@ test('nothing of a message stays in the database once it is over, whenever the s
   expect(sky.ended.filter((e) => e.done).length).toBeGreaterThan(30);
   expect(most).toBeGreaterThan(0);
   expect([...sky.stored.keys()]).toEqual([]);
+});
+
+test('among many repeaters, the first answer is not covered by the message that still spreads', () => {
+  const sky = new Sky();
+  const draw = rng(3);
+  for (let i = 1; i <= 90; i++) sky.node(i, { x: HERE.x + Math.floor((draw.next() - 0.5) * 30 * ZONE_TILES), y: HERE.y + Math.floor((draw.next() - 0.5) * 30 * ZONE_TILES) }, i <= 40 ? repeater : companion);
+  let [got, known] = [0, 0];
+  for (let i = 1; i <= 20; i++) {
+    sky.air.send(sky.text(i, 40 + i, { node: 90 - i }));
+    sky.run(120_000);
+    if (!sky.arrived.some((a) => a.p.id === i)) continue;
+    got++;
+    if (sky.ended.some((e) => e.id === i && e.done)) known++;
+  }
+  expect(got).toBeGreaterThan(15);
+  expect(known).toBeGreaterThanOrEqual(got * 0.9);
 });
 
 test('a channel never says that a stranger without its key stands there', () => {

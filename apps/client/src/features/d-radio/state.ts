@@ -1,12 +1,12 @@
 import { content } from '@bml/content';
 import { RADIO_PARTS } from '@bml/content/e-content/radio';
-import type { HopFailure, ItemDef, RadioDef, ServerMessages, StructureDef } from '@bml/shared';
+import { type ItemDef, type Pos, type RadioBand, type RadioDef, type ServerMessages, type StructureDef, distance } from '@bml/shared';
 import { type Signal, computed, effect, signal } from '@preact/signals';
 import type { ClientContext } from '../../core/api.ts';
 import { clockText } from '../../core/time.ts';
 import { type Peak, alive } from './dial.tsx';
 import type { Plan } from './site.ts';
-import { type Line, type Target, type Threads, addLine, addStep, restore, save, threadOf } from './threads.ts';
+import { type Line, type Target, type Threads, addLine, addStep, isRefused, restore, save, threadOf } from './threads.ts';
 
 export type NodeView = ServerMessages['radio.nodes']['nodes'][number];
 export type Channel = ServerMessages['radio.channels']['list'][number];
@@ -18,8 +18,8 @@ export type Radio = ReturnType<typeof createRadio>;
 /** 0 to 1, from the noise floor to a perfect copy. */
 export const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 1);
 export const strength = (snr: number): 'good' | 'fair' | 'weak' => (snr >= 12 ? 'good' : snr >= 0 ? 'fair' : 'weak');
-/** What to do about it is told with the reason. */
-export const why = (w: HopFailure | undefined): string => `radio.why.${w ?? 'nobody'}`;
+/** Something heard: a bearing can be taken on it, whatever it was and whoever could read it. */
+export type Caught = { id: number; at: number; band: RadioBand; freq: number; kind: ServerMessages['radio.heard']['kind'] };
 
 /** All the radio of a player, as this client knows it. */
 export function createRadio(ctx: ClientContext) {
@@ -41,6 +41,24 @@ export function createRadio(ctx: ClientContext) {
   const open = signal<string | undefined>(undefined);
   /** The last message he sent: the one the map follows. */
   const followed = signal<{ ref: number; thread: string; until: number } | undefined>(undefined);
+  /** Rooms that let him in, by id. */
+  const entered = signal<Record<number, boolean>>({});
+  /** By frequency. */
+  const caught = signal<Caught[]>([]);
+  /** For what depends on the time that passes. */
+  const beat = signal(0);
+  /** Where he is drawn. `me` only follows what the server says of him, which may be far behind. */
+  const where = (): Pos | undefined => ctx.state.entities.get(ctx.state.me.peek()?.id ?? -1)?.shown;
+  /** The same, to the tile, for what redraws itself when he walks. */
+  const here = signal<Pos | undefined>(undefined);
+  const look = (): void => {
+    const at = where();
+    if (at && (!here.peek() || distance(at, here.peek()!) >= 1)) here.value = { ...at };
+  };
+  setInterval(() => {
+    beat.value++;
+    look();
+  }, 1000);
   /** Mean loss of the land around him, chunk by chunk. */
   const land = new Map<number, number>();
   let ref = Date.now() % 1_000_000;
@@ -81,7 +99,8 @@ export function createRadio(ctx: ClientContext) {
     if (player === m.player) return;
     player = m.player;
     threads.value = restore(player);
-    for (const s of [nodes, contacts, bearings, peaks] as Signal<unknown[]>[]) s.value = [];
+    entered.value = restore(player, 'rooms.');
+    for (const s of [nodes, contacts, bearings, peaks, caught] as Signal<unknown[]>[]) s.value = [];
     plan.value = undefined;
   });
   ctx.on('chunk', (m) => {
@@ -101,25 +120,37 @@ export function createRadio(ctx: ClientContext) {
   });
   ctx.on('radio.bearing', (m) => {
     bearings.value = [...bearings.value.filter((b) => b.heard !== m.heard), m].slice(-8);
-    ctx.ui.toast('info', m.spread >= 128 ? 'radio.bearing.all' : 'radio.bearing.taken', { side: ctx.t(`radio.side.${Math.round(m.dir / 32) % 8}`) });
+    ctx.ui.toast('info', m.spread >= 128 ? 'radio.bearing.all' : 'radio.bearing.taken', { side: ctx.t(`radio.from.${Math.round(m.dir / 32) % 8}`) });
   });
   ctx.on('radio.heard', (m) => {
     peak(m.freq, m.signal.snr);
-    last.set(m.freq, m.id);
+    caught.value = [...caught.value.filter((c) => c.freq !== m.freq), { id: m.id, at: m.at, band: m.band, freq: m.freq, kind: m.kind }].slice(-40);
     // A voice also comes as a message, with its name: here, what has none.
     if (m.text) arrive('air', { id: m.id, at: m.at, text: m.text, signal: m.signal, heard: m.id }, m.signal.snr);
     else if (m.kind === 'jam') ctx.ui.toast('warning', 'radio.jammed');
   });
-  /** Last signal heard on each frequency: what a bearing is taken on. */
-  const last = new Map<number, number>();
   ctx.on('radio.message', (m) => {
     const here = nodes.value.find((n) => n.id === m.node);
     if (here) peak(here.freq, m.signal.snr);
-    const heardAs = here && last.get(here.freq);
+    // A packet comes from the relay that was heard, not from who wrote it.
+    const heardAs = here && here.band !== 'lora' ? caught.value.find((c) => c.freq === here.freq)?.id : undefined;
     arrive(threadOf(m.to), { id: m.id, at: m.at, from: m.from, text: m.text, signal: m.signal, hops: m.hops, ...(heardAs !== undefined && { heard: heardAs }) }, m.signal.snr);
+  });
+  const door = (room: number, inside: boolean): void => {
+    if (entered.value[room] === inside) return;
+    entered.value = { ...entered.value, [room]: inside };
+    save(player, entered.value, 'rooms.');
+  };
+  ctx.on('toast', ({ text }) => {
+    if (text.key !== 'radio.room.refused') return;
+    const name = text.params.find((p) => p.key === 'name')?.value;
+    const room = contacts.value.find((c) => c.role === 'room' && name?.t === 'text' && c.callsign === name.v);
+    if (room) door(room.id, false);
   });
   ctx.on('radio.room', (m) => {
     const key = `r:${m.room}`;
+    door(m.room, true);
+    if (!m.messages.length) ctx.ui.toast('success', 'radio.room.in', { name: m.name });
     const mine = new Set(nodes.value.map((n) => n.callsign));
     threads.value = { ...threads.value, [key]: threads.value[key] ?? [] };
     for (const post of m.messages) {
@@ -130,6 +161,7 @@ export function createRadio(ctx: ClientContext) {
   });
   ctx.on('radio.progress', (m) => {
     threads.value = addStep(threads.value, m);
+    for (const [key, lines] of Object.entries(threads.value)) if (isRefused(key, m) && lines.some((l) => l.ref === m.ref)) door(Number(key.slice(2)), false);
     save(player, threads.value);
     if (followed.value?.ref === m.ref) followed.value = { ...followed.value, until: performance.now() + 9000 };
     ctx.sound.cue(`radio.${m.result}`, { variant: m.hop });
@@ -146,11 +178,11 @@ export function createRadio(ctx: ClientContext) {
     if (!n) return;
     ref++;
     const key = threadOf(to);
-    add(key, { id: -ref, ref, at: ctx.state.now(), text: [{ t: 'said', v: text }], steps: [] });
+    add(key, { id: -ref, ref, band: n.band, at: ctx.state.now(), text: [{ t: 'said', v: text }], steps: [] });
     followed.value = { ref, thread: key, until: performance.now() + 15_000 };
     ctx.send('radio.send', { node: n.id, ref, to, text });
   };
-  const time = (at: number): string | undefined => (ctx.state.readouts.value.has('clock') ? clockText(at, ctx.state.me.value?.shown.x ?? 0, ctx.lang.value) : undefined);
+  const time = (at: number): string | undefined => (ctx.state.readouts.value.has('clock') ? clockText(at, here.value?.x ?? 0, ctx.lang.value) : undefined);
   const titleOf = (key: string): string => {
     const id = Number(key.slice(2));
     if (key === 'air') return ctx.t('radio.air');
@@ -158,5 +190,5 @@ export function createRadio(ctx: ClientContext) {
     return contacts.value.find((c) => c.id === id)?.callsign ?? ctx.t('radio.contact.lost');
   };
   const clutter = (): number => (land.size ? [...land.values()].reduce((a, b) => a + b, 0) / land.size : 0);
-  return { ctx, nodes, node, chosen, channels, contacts, map, cards, storm, signals, bearings, plan, threads, unread, peaks, open, followed, last, defOf, nameOf, has, send, time, titleOf, clutter };
+  return { ctx, nodes, node, chosen, channels, contacts, map, cards, storm, signals, bearings, plan, threads, unread, peaks, open, followed, entered, caught, beat, where, here, defOf, nameOf, has, send, time, titleOf, clutter };
 }

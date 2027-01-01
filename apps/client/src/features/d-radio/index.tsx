@@ -4,11 +4,12 @@ import type { ClientFeature } from '../../core/api.ts';
 import { Tabs } from '../../core/kit.tsx';
 import { Network } from './chart.tsx';
 import { Dial } from './dial.tsx';
-import { Conversations, Said, Thread, ThreadTools, WayLine, read } from './messages.tsx';
+import { Conversations, LastSignal, Said, Thread, ThreadTools, WayLine, read, wayText } from './messages.tsx';
 import { createRadio } from './state.ts';
 import { Book, Station } from './station.tsx';
 import './style.css';
 import * as i18n from './texts.ts';
+import { wayOf } from './threads.ts';
 import { drawWaves } from './waves-view.ts';
 
 export const feature: ClientFeature = {
@@ -28,7 +29,10 @@ export const feature: ClientFeature = {
       if (mesh && r.open.value === 'air') queueMicrotask(() => (r.open.value = undefined));
       const talk = () =>
         key === undefined || (mesh && key === 'air') ? (
-          <Conversations r={r} />
+          <>
+            <LastSignal r={r} />
+            <Conversations r={r} />
+          </>
         ) : (
           <>
             {mesh && (
@@ -37,6 +41,7 @@ export const feature: ClientFeature = {
                 <h3>{r.titleOf(key)}</h3>
               </div>
             )}
+            <LastSignal r={r} />
             <Thread r={r} id={key} />
             {mesh && <ThreadTools r={r} id={key} />}
           </>
@@ -77,11 +82,10 @@ export const feature: ClientFeature = {
     ctx.ui.hud('dock', { order: 10, component: Ruler, needs: 'dial' });
 
     // For those who keep the set closed: the way of his last message, and the last thing heard.
-    const beat = signal(0);
-    setInterval(() => beat.value++, 1000);
     const Glance = () => {
-      void beat.value;
-      if (ctx.ui.opened.value === 'radio') return null;
+      void r.beat.value;
+      // The open conversation announces itself. The region stays: one that appears with its text is not read.
+      if (ctx.ui.opened.value === 'radio') return <p class="radio-live" aria-live="polite" />;
       const f = r.followed.value;
       const mine = f && performance.now() < f.until ? r.threads.value[f.thread]?.find((l) => l.ref === f.ref) : undefined;
       const [key] = Object.entries(r.unread.value).findLast(([, n]) => n > 0) ?? [];
@@ -91,12 +95,16 @@ export const feature: ClientFeature = {
         tab.value = 'talk';
         ctx.ui.open('radio');
       };
+      const end = mine && ['delivered', 'failed'].includes(wayOf(mine.steps).state) ? wayText(r, mine, f!.thread) : '';
+      const said = latest && `${latest.from ?? t('radio.station')}. ${read(r, latest).map((p) => (p.t === 'said' ? p.v : '…')).join(' ')}`;
       return (
-        <>
+        <div class="radio-glance">
+          <p class="radio-live" aria-live="polite">{said}</p>
+          <p class="radio-live" aria-live="polite">{end}</p>
           {mine && (
             <button type="button" class="radio-heard" onClick={() => show(f!.thread)}>
               <b>{t('radio.sentTo', { name: r.titleOf(f!.thread) })}</b>
-              <WayLine r={r} line={mine} />
+              <WayLine r={r} line={mine} id={f!.thread} />
             </button>
           )}
           {latest && (
@@ -105,7 +113,7 @@ export const feature: ClientFeature = {
               <Said r={r} text={read(r, latest)} />
             </button>
           )}
-        </>
+        </div>
       );
     };
     ctx.ui.hud('topLeft', { order: 50, component: Glance });

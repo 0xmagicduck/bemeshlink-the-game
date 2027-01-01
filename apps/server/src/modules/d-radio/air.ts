@@ -100,6 +100,8 @@ export type World = {
 };
 
 const MAX_HOPS = 32;
+/** Times the length of a flooded packet, until it is far enough not to cover most of the answer. */
+const QUIET = 4;
 const KEPT_LOSS = 190;
 /** Tiles. Beyond, the relief and the curve of the Earth have the last word. */
 const FARTHEST: Record<RadioBand, number> = { lora: 60_000, vhf: 130_000, hf: Infinity, crystal: Infinity };
@@ -360,24 +362,24 @@ export class Air {
     }
     this.#events.splice(low, 0, e);
   }
-  /** `route`: the way that worked last time. Without it, repeaters pass the packet to each other. */
-  send(p: Packet, route?: number[]): void {
+  /** `route`: the way that worked last time. Without it, repeaters pass the packet to each other. `wait`: silence before, in ms. */
+  send(p: Packet, route?: number[], wait = 0): void {
     const f: Flight = { p, ...(route && { route }), attempt: 0, left: route ? TRIES.direct : TRIES.flood, steps: [], seen: new Set(), got: new Set(), relays: 0, far: 0 };
     this.flights.set(p.id, f);
-    this.#begin(f);
+    this.#begin(f, wait);
   }
-  #begin(f: Flight): void {
+  #begin(f: Flight, wait = 0): void {
     const now = this.#now();
     const ms = airtime(f.p.bytes);
     Object.assign(f, { attempt: f.attempt + 1, steps: [], seen: new Set([f.p.origin]), relays: 0, far: 0 });
     if (acknowledges(f.p)) {
-      f.deadline = now + (f.route ? 2 * ms * (f.route.length + 2) + 1500 : 16 * ms + 4000);
+      f.deadline = now + (f.route ? 2 * ms * (f.route.length + 2) + 1500 : 24 * ms + 4000);
       this.#push({ at: f.deadline, id: f.p.id, what: 'deadline', attempt: f.attempt });
     }
     const { why, node } = f.trouble ?? {};
     delete f.trouble;
     this.#world.progress(f.p, { hop: 0, result: 'sent', ...(f.route && { of: f.route.length + 1 }), ...(why && { why }), ...(node !== undefined && { node }) });
-    this.#step(f, { node: f.p.origin, at: now, path: [] });
+    this.#step(f, { node: f.p.origin, at: now + wait, path: [] });
     this.#save(f);
   }
   /** Acknowledgements and adverts are too short-lived to be written. */
@@ -542,7 +544,8 @@ export class Air {
         if (!route && attended && goal === undefined) this.#arrive(f, other, signal, path);
         const way = [...path, id];
         this.#world.progress(p, { hop, result: 'relayed', node: id, signal, path: way, ...(route && { of: route.length + 1 }) });
-        this.#step(f, { node: id, at: now + 20 + this.#world.rng.next() * (route ? 0.3 : 2) * ms, path: way });
+        // Whoever heard it badly speaks last: the way that is learned then goes through the good links.
+        this.#step(f, { node: id, at: now + 20 + (this.#world.rng.next() * (route ? 0.3 : 2) + (!route && signal.snr < 0 ? 1 : 0)) * ms, path: way });
       } else if (!route && (id === goal || (goal === undefined && (attended || p.local)))) {
         f.seen.add(id);
         this.#arrive(f, other, signal, path);
@@ -558,9 +561,8 @@ export class Air {
   #arrive(f: Flight, node: Node, signal: Signal, path: number[]): void {
     const { p } = f;
     if (p.kind === 'ack') {
-      const { of, refused } = p.body as { of: number; refused?: boolean };
+      const { of, refused, way } = p.body as { of: number; refused?: boolean; way: number[] };
       const first = this.flights.get(of);
-      const way = path.toReversed();
       if (first?.deadline) {
         if (refused) first.refused = true;
         this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, path: way, ...(refused ? { result: 'failed', why: 'noRoute', node: p.origin, refused } : { result: 'delivered' }) });
@@ -574,7 +576,7 @@ export class Air {
       // To a channel, only those it was for count: a stranger who hears without the key is none of the sender's business.
       if (acknowledges(p) || verdict === 'got') f.got.add(node.id);
     }
-    // The sender learns the way with the acknowledgement, which comes back by it.
-    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id, ...(f.refused && { refused: true }) } }, path.toReversed());
+    // The sender learns the way with the acknowledgement. After a flood it is flooded too: by one way alone, the repeaters that still pass the message on would cover it nine times in ten.
+    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id, way: path, ...(f.refused && { refused: true }) } }, f.route && path.toReversed(), f.route ? 0 : QUIET * airtime(p.bytes));
   }
 }

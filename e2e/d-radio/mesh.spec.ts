@@ -1,18 +1,43 @@
-import { type BrowserContextOptions, expect, test } from '@playwright/test';
+import { type Browser, type BrowserContextOptions, type TestInfo, expect, test } from '@playwright/test';
+import { Redis } from 'ioredis';
 import { HERE, Sky, chain } from '../../apps/server/src/modules/d-radio/air.fixture.ts';
 import { beaconSignal, beaconsAround } from '../../apps/server/src/modules/d-radio/beacons.ts';
 import { content } from '../../packages/content/src/index.ts';
-import { ZONE_TILES } from '../../packages/shared/src/index.ts';
+import { ZONE_TILES, zoneIdAt } from '../../packages/shared/src/index.ts';
+import { valkeyUrl } from '../../tools/ports.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 test.setTimeout(240_000);
+// A wrong name fails at once, not with the whole test.
+test.use({ actionTimeout: 20_000 });
 
 const item = (key: string): number => content.items.need(key).id;
 const phone: BrowserContextOptions = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const computer: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
 /** Where to keep the pictures: with the results, unless somebody wants to look at them. */
 const shots = process.env.BML_SHOTS;
+
+type Size = BrowserContextOptions;
+async function people(browser: Browser, ...sizes: Size[]): Promise<Player[]> {
+  return Promise.all(sizes.map(async (o) => {
+    const p = new Player(await (await browser.newContext({ ...o, locale: 'fr-BE' })).newPage());
+    await p.enter();
+    return p;
+  }));
+}
+const picture = async (p: Player, info: TestInfo, name: string): Promise<void> => {
+  await p.page.waitForTimeout(350);
+  await p.page.screenshot({ path: shots ? `${shots}/${name}.png` : info.outputPath(`${name}.png`) });
+};
+const open = (p: Player): Promise<void> => p.page.getByRole('button', { name: /^Radio/ }).click();
+const pick = async (p: Player, label: string): Promise<void> => void (await p.page.getByLabel('Poste en main').selectOption({ label }));
+const show = (p: Player, name: string): Promise<void> => p.page.getByRole('tab', { name }).click();
+const overlap = (p: Player, a: string, b: string): Promise<boolean> =>
+  p.page.evaluate(([x, y]) => {
+    const [q, r] = [document.querySelector(x!)?.getBoundingClientRect(), document.querySelector(y!)?.getBoundingClientRect()];
+    return !!q && !!r && q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom;
+  }, [a, b]);
 
 test('two people out of reach, a repeater between them: a message crosses an empty zone, hop by hop', async ({ browser }, info) => {
   const [west, ridge, east] = chain(1) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
@@ -48,6 +73,9 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await bob.command('give', item('mesh-companion'), 1);
   await bob.teleport(east);
   await bob.page.waitForTimeout(1500);
+  // The cell of the repeater sleeps: no process holds it any more.
+  const valkey = new Redis(valkeyUrl);
+  await expect.poll(async () => (await valkey.keys(`*zone:${zoneIdAt(ridge.x, ridge.y)}`)).length, { timeout: 90_000 }).toBe(0);
 
   await radio(ada);
   await ada.page.getByLabel('Poste en main').selectOption({ label: 'Compagnon de maillage' });
@@ -66,16 +94,24 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await expect(ada.page.getByText(/Repris par|Entendu par quelqu’un/)).toBeVisible();
   await shot(ada, '5-under-way');
   await expect(ada.page.getByText('Entendu par quelqu’un')).toBeVisible();
-  await expect(bob.page.getByText('Le pont tient encore. Je laisse du cuivre au pied du mât.')).toBeVisible();
+  await expect(bob.page.locator('.radio-heard').getByText('Le pont tient encore. Je laisse du cuivre au pied du mât.')).toBeVisible();
+  expect((await valkey.keys(`*zone:${zoneIdAt(ridge.x, ridge.y)}`)).length).toBe(0);
+  valkey.disconnect();
+  // The same way on the map, and in words: who passed it on, when, and how well that relay heard.
+  await expect(ada.page.getByRole('img', { name: /^Carte du chemin/ })).toBeVisible();
+  await expect(ada.page.locator('.way-hops li')).toHaveText(/signal (bon|correct|faible), en [\d,]+ s/);
+  await shot(ada, '5-way');
+  // He has not walked yet: his first message covers neither the hint nor the credits. And it is announced.
+  await expect(bob.page.locator('.radio-live').first()).toHaveText(/Le pont tient encore/);
   await shot(bob, '5-received');
 
   // He answers her alone, by the way the message came.
   await radio(bob);
   await bob.page.getByLabel('Poste en main').selectOption({ label: 'Compagnon de maillage' });
-  const contact = bob.page.getByRole('button', { name: /Compagnon, par 1 relais|Compagnon, par un relais/ });
+  const contact = bob.page.getByRole('button', { name: /Compagnon, chemin encore inconnu/ });
   await contact.click();
   await say(bob, 'Reçu. J’arrive par l’est avec deux batteries.');
-  await expect(bob.page.getByText('Reçu, par un relais')).toBeVisible({ timeout: 30_000 });
+  await expect(bob.page.getByText(/^Reçu, par un relais, en/)).toBeVisible({ timeout: 30_000 });
   await shot(bob, '6-acknowledged');
   await ada.page.getByRole('button', { name: 'Toutes les conversations' }).click();
   await shot(ada, '6-conversations');
@@ -136,6 +172,7 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await expect(bob.page.locator('.radio-heard .lost').first()).toBeVisible();
   await bob.page.getByRole('button', { name: /^Radio/ }).click();
   await expect(bob.page.getByText(/signal faible/).first()).toBeVisible();
+  await bob.page.waitForTimeout(350);
   await bob.page.screenshot({ path: shots ? `${shots}/390-voice-lost.png` : info.outputPath('voice.png') });
   await ada.page.screenshot({ path: shots ? `${shots}/1440-voice.png` : info.outputPath('voice-sent.png') });
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
@@ -161,4 +198,127 @@ test('with the receiver of the first day, a station of the game answers the dial
   await expect(ada.page.getByText(/^Voice, .* signal/).first()).toBeVisible({ timeout: 90_000 });
   await ada.page.screenshot({ path: shots ? `${shots}/390-beacon-en.png` : info.outputPath('beacon.png') });
   await ada.page.context().close();
+});
+
+test('the first voice of a walker pushes nothing, and a jammer is found by its noise', async ({ browser }, info) => {
+  const [cat, dan] = (await people(browser, phone, computer)) as [Player, Player];
+  const { x, y } = chain(1)[0]!;
+  await cat.teleport({ x, y });
+  await dan.teleport({ x: x - 2 * ZONE_TILES, y: y + 120 });
+  for (const key of ['vhf-handheld', 'vhf-jammer', 'hf-suitcase']) await dan.command('give', item(key), 1);
+  await cat.command('give', item('direction-loop'), 1);
+  await dan.page.waitForTimeout(3000);
+  await open(dan);
+  await pick(dan, 'Portatif VHF');
+  const field = dan.page.getByRole('textbox', { name: /^Message/ });
+  await field.fill('Ici le pont. Quelqu’un m’entend ?');
+  await field.press('Enter');
+  await expect(dan.page.getByText('Entendu par quelqu’un')).toBeVisible();
+  await expect(cat.page.locator('.radio-heard')).toBeVisible();
+  await expect(cat.page.locator('.hint')).toBeVisible();
+  for (const b of ['.hint', '.hud-topLeft > :last-child']) expect(await overlap(cat, '.radio-heard', b), b).toBe(false);
+  expect(await overlap(cat, '.hint', '.hud-topLeft > :last-child')).toBe(false);
+  await picture(cat, info, '390-first-voice');
+
+  await pick(dan, 'Brouilleur VHF');
+  await show(dan, 'Poste');
+  await dan.page.getByRole('button', { name: 'Brouiller' }).click();
+  await picture(dan, info, '1440-jamming');
+  await open(cat);
+  await expect(cat.page.getByText(/^Dernier signal : un brouillage sur/)).toBeVisible({ timeout: 30_000 });
+  await cat.page.getByRole('button', { name: 'Relever la direction' }).first().click();
+  await expect(cat.page.getByText(/^Le signal vient (du|de l’)/)).toBeVisible();
+  await picture(cat, info, '390-bearing');
+  await show(cat, 'Réseau');
+  await cat.page.getByRole('button', { name: 'Rapprocher' }).click();
+  await picture(cat, info, '390-bearing-map');
+  await dan.page.getByRole('button', { name: 'Cesser de brouiller' }).click();
+
+  // Short waves: nobody there, and the advice speaks of the hour, not of relays.
+  await pick(dan, 'Valise à ondes courtes');
+  await expect(dan.page.getByText('Soleil')).toBeVisible({ timeout: 20_000 });
+  await picture(dan, info, '1440-hf-set');
+  await show(dan, 'Écoute');
+  await field.fill('Ici les Ardennes, qui reçoit ?');
+  await field.press('Enter');
+  await expect(dan.page.getByText(/Personne ne l’a entendu\. (Les ondes courtes|Le soleil)/)).toBeVisible();
+  await picture(dan, info, '1440-hf');
+  await Promise.all([cat, dan].map((p) => p.page.context().close()));
+});
+
+test('a room opens with its password, says so when it is empty, and a cable shows on the map', async ({ browser }, info) => {
+  const [ada, bob] = (await people(browser, phone, computer)) as [Player, Player];
+  const { x, y } = chain(1)[1]!;
+  for (const p of [ada, bob]) {
+    await p.teleport({ x, y });
+    await p.command('give', item('mesh-companion'), 1);
+  }
+  await ada.page.waitForTimeout(2000);
+  for (const [key, dx, dy] of [['room-server', 1, -1], ['repeater', -1, -1], ['repeater', -1, 1]] as const) await ada.command('radio.test', 'place', key, dx, dy);
+  await ada.command('give', item('field-cable'), 1);
+  await ada.page.waitForTimeout(3000);
+  await open(ada);
+  await pick(ada, 'Salle des messages');
+  await show(ada, 'Poste');
+  await ada.page.getByLabel('Nouveau mot de passe').fill('mousse');
+  await ada.page.getByRole('button', { name: 'Changer l’accès' }).click();
+  await expect(ada.page.getByText('La salle a un nouvel accès.')).toBeVisible();
+  await show(ada, 'Messages');
+  await ada.page.getByRole('button', { name: 'M’annoncer au loin' }).click();
+
+  await open(bob);
+  await pick(bob, 'Compagnon de maillage');
+  await bob.page.getByRole('button', { name: /Salle des messages,/ }).click();
+  const enter = async (password: string): Promise<void> => {
+    await bob.page.getByLabel('Mot de passe de la salle').fill(password);
+    await bob.page.getByRole('button', { name: 'Entrer', exact: true }).click();
+  };
+  const field = bob.page.getByRole('textbox', { name: /^Message/ });
+  // Without the password, the room receives and refuses: nothing says it was delivered.
+  await field.fill('Ouvrez-moi.');
+  await field.press('Enter');
+  await expect(bob.page.getByText(/l’a reçu sans le garder/)).toBeVisible({ timeout: 30_000 });
+  await picture(bob, info, '1440-room-refused');
+  await enter('fougère');
+  await expect(bob.page.getByText(/refuse ce mot de passe/)).toBeVisible({ timeout: 30_000 });
+  await bob.page.waitForTimeout(1500);
+  await enter('mousse');
+  await expect(bob.page.getByText(/vous ouvre : rien de nouveau/)).toBeVisible({ timeout: 30_000 });
+  await field.fill('Rendez-vous à l’aube, au gué.');
+  await field.press('Enter');
+  await expect(bob.page.getByText(/^Reçu, en direct, en/)).toBeVisible({ timeout: 30_000 });
+  // The password stays within reach: its owner may change it.
+  await bob.page.getByText('Donner un autre mot de passe').click();
+  await expect(bob.page.getByLabel('Mot de passe de la salle')).toBeVisible();
+  await picture(bob, info, '1440-room');
+
+  // Two stations joined: the cable is not drawn like a link of the air.
+  await open(ada);
+  const ends = await ada.page.evaluate((def) => {
+    const all = (globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string; def?: number }>; containers: { value: Map<number, { slots: ({ item: number } | undefined)[] }> } } } }).bml.world;
+    return [...all.entities].filter(([, e]) => e.kind === 'structure' && e.def === def).map(([id]) => id).slice(-2);
+  }, content.structures.need('repeater').id);
+  expect(ends).toHaveLength(2);
+  for (const entity of ends) {
+    const slot = await ada.page.evaluate((cable) => {
+      const all = (globalThis as unknown as { bml: { world: { containers: { value: Map<number, { slots: ({ item: number } | undefined)[] }> } } } }).bml.world;
+      return [...all.containers.value].flatMap(([container, c]) => c.slots.flatMap((s, i) => (s?.item === cable ? [{ container, slot: i }] : [])))[0]!;
+    }, item('field-cable'));
+    await ada.send('inv.useOn', { ...slot, entity });
+    await ada.page.waitForTimeout(400);
+  }
+  await expect(ada.page.getByText(/^Câble tiré/)).toBeVisible();
+  // A key is shown by groups of four, and given back as it is shown.
+  await open(ada);
+  await pick(ada, 'Compagnon de maillage');
+  await ada.page.getByRole('button', { name: 'Ajouter un canal' }).click();
+  await ada.page.getByLabel('Nom du canal').fill('Crête');
+  await ada.page.getByLabel('Clé reçue').fill('0123 4567');
+  await ada.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(ada.page.getByRole('alert').filter({ hasText: 'Cette clé n’est pas complète' })).toBeVisible();
+  await picture(ada, info, '390-key');
+  await ada.page.getByLabel('Clé reçue').fill('0123 4567 89ab cdef 0123 4567 89AB CDEF');
+  await ada.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(ada.page.getByRole('button', { name: /^Crête/ })).toBeVisible();
+  await Promise.all([ada, bob].map((p) => p.page.context().close()));
 });
