@@ -7,7 +7,7 @@ import type { Body } from './body.ts';
 import type { Claims } from './build.ts';
 import type { Craft } from './craft.ts';
 import type { Rights } from './rights.ts';
-import type { Survival } from './state.ts';
+import { type Survival, ofUse } from './state.ts';
 
 type Base = { id: number; label: string; owner: number; name: string; x: number; y: number; radius: number };
 type Row = { id: number; owner_id: number; clan_id: number | null; zone_id: number; x: number; y: number; radius: number; label: string; upkeep_until: number; last_defender_at: number; shared_with: number[] };
@@ -105,6 +105,8 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
       if (s.mine(p).death) ctx.send(p.id, 'death', { cause, pos: { x, y, level }, respawnAt, bases: list.slice(0, 16).map(({ id, label }) => ({ id, label })) });
     });
   }
+  /** All he carries, but what he wears and what serves at his belt. */
+  const goods = (p: Player) => p.containers.filter((c) => c.kind === 'bag' || c.kind === 'hotbar').flatMap((box) => box.slots.flatMap((stack, slot) => (stack && (box.kind === 'bag' || !ofUse(stack.item)) ? [{ box, slot, qty: stack.qty }] : [])));
   ctx.events.on('player.died', ({ player, cause }) => {
     const p = ctx.players.get(player);
     if (!p || s.mine(p).death) return;
@@ -112,9 +114,8 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
     ctx.riding.dismount(p);
     body.getUp(p);
     cancel(p);
-    // The bag falls. What one wears and what hangs at the belt stays.
-    const bag = ctx.inventory.of(p, 'bag');
-    const slots: ItemStack[] = (bag?.slots ?? []).flatMap((stack, i) => (stack ? [ctx.inventory.takeSlot(bag!, i, stack.qty)!] : []));
+    // The bag falls. What one wears, and the tools and food at the belt, stay.
+    const slots: ItemStack[] = goods(p).map(({ box, slot, qty }) => ctx.inventory.takeSlot(box, slot, qty)!);
     slots.push(...craft.back(data.jobs));
     data.jobs = [];
     const { x, y, level } = p.pos;
@@ -197,7 +198,7 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
   });
   const barred = (p: Player): string | undefined => ((p.comps.flags ?? 0) & FLAG.inCombat ? 'travel.combat' : p.comps.ride ? 'body.riding' : loaded(p) ? 'travel.loaded' : ctx.allowed('travel', p));
   /** Goods go by road: one leaves with his belt and his clothes. */
-  const loaded = (p: Player): boolean => !!ctx.inventory.of(p, 'bag')?.slots.some(Boolean);
+  const loaded = (p: Player): boolean => goods(p).length > 0 || s.mine(p).jobs.length > 0;
   ctx.intent('travel.go', async (p, { base }) => {
     const why = barred(p);
     if (why) return s.warn(p, why);

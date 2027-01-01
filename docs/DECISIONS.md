@@ -246,9 +246,11 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Trois territoires par personne**, en surface, sans recouvrement. L'avertissement sur les vraies adresses revient à chaque borne, et le serveur refuse une borne posée sans l'avoir lu.
 - **L'entretien se paie sur place, par semaine du jeu (14 heures réelles)**, la première offerte, jusqu'à douze d'avance, soit sept jours réels. Tant qu'il est payé, rien ne s'use sur le terrain ; ensuite, et partout ailleurs, chaque ouvrage suit son `decayDays`.
 - **Un piège prend tout le monde**, son propriétaire aussi, puis se retend : il ne sait pas lire.
-- **La mort ne laisse tomber que le sac.** Ce qui est en main et sur soi reste, sinon on se relève sans rien pour survivre. Le sac attend trois jours du jeu ; pendant un quart d'heure, seuls son propriétaire et son clan l'ouvrent.
+- **La mort laisse tomber les marchandises : le sac entier et les matériaux rangés à la ceinture.** Habits, outils, armes, vivres et radio de la ceinture restent, sinon on se relève sans rien pour survivre. Le sac attend trois jours du jeu ; pendant un quart d'heure, seuls son propriétaire et son clan l'ouvrent.
+- **Rebâtir ce qu'on vient de démonter n'apprend rien**, sinon un seul mur posé et repris ferait un maître bâtisseur.
+- **Annuler le travail d'un autre dans un atelier, c'est prendre ce qu'il y a mis** : il faut le droit de prendre dans un coffre.
 - **On se relève à quelques dizaines de pas, ou dans une base**, avec 60 points de vie. La direction du sac est retenue par l'appareil, jamais annoncée à d'autres.
-- **On voyage entre bases le sac vide** : sinon les marchandises se téléporteraient. Il faut que le réseau radio relie les antennes des deux bases, que personne ne se batte, et rester douze secondes sans bouger.
+- **On voyage entre bases le sac vide**, sans matériaux à la ceinture ni pièce en cours à la main : sinon les marchandises se téléporteraient. Il faut que le réseau radio relie les antennes des deux bases, que personne ne se batte, et rester douze secondes sans bouger.
 - **Le courant est compté par dates**, comme les files d'attente : rien ne tourne quand personne ne regarde. Un feu brûle 240 W et garde quatre heures de bois au plus. Un ouvrage électrique posé à moins de douze pas d'une installation à soi s'y relie tout seul.
 - **On ne répond à `power` que pour ce que l'on a bâti** : les stations de test et celles du jeu restent nourries par le lot D.
 - **Un véhicule sans carburant roule au pas** (0,15 de sa vitesse) : bloqué loin de tout, on perdrait tout pour un oubli.

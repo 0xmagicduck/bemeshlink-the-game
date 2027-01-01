@@ -9,6 +9,8 @@ import { type Game, TestClient, plainWorld, startGame } from '../../core/testing
 let game: Game;
 let ctx: ServerContext;
 let home: Vec;
+/** Stands in for a member of a clan who may not empty its chests. */
+let noTaking = 0;
 const clients: TestClient[] = [];
 const item = (key: string): number => content.items.need(key).id;
 const def = (key: string): number => content.structures.need(key).id;
@@ -39,6 +41,13 @@ async function place(c: TestClient, key: string, dx: number, dy = 0, rot = 0): P
 }
 const slotOf = (c: TestClient, key: string): { container: number; slot: number } => [...c.containers].flatMap(([container, b]) => b.slots.flatMap((s, slot) => (s?.item === item(key) ? [{ container, slot }] : [])))[0]!;
 const object = (at: Vec, key: string, dx: number, dy = 0): void => void ctx.tiles.set({ x: Math.floor(at.x) + dx, y: Math.floor(at.y) + dy, level: 0, object: content.objects.need(key).id });
+/** Puts a whole stack in the last slot of the belt. */
+async function toBelt(c: TestClient, key: string): Promise<void> {
+  const [container, belt] = [...c.containers].find(([, b]) => b.kind === 'hotbar')!;
+  const slot = belt.slots.length - 1;
+  c.send('inv.move', { from: slotOf(c, key), to: { container, slot }, qty: c.count(item(key)) });
+  await c.until(`${key} at the belt`, () => c.containers.get(container)!.slots[slot]?.item === item(key));
+}
 const at = (c: TestClient, dx: number, dy = 0): { x: number; y: number } => ({ x: Math.floor(c.pos.x) + dx, y: Math.floor(c.pos.y) + dy });
 
 beforeAll(async () => {
@@ -52,6 +61,7 @@ beforeAll(async () => {
     };
   });
   ctx = createContext(game.cores[0]!, 'l-accounts');
+  ctx.guard('item.move', (p) => (p.id === noTaking ? 'build.noTake' : undefined));
   const t = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
   const z = zoneOf(zoneIdAt(t.x, t.y));
   home = { x: z.x * ZONE_TILES + 60, y: z.y * ZONE_TILES + 250 };
@@ -125,6 +135,15 @@ test('the crystal receiver is made by hand, from things one picks up; a job give
   c.send('craft.queue', { recipe: r.id, times: 1, ...(bench !== undefined && { station: bench }) });
   const job = (await c.next('craft.state', (s) => s.jobs.some((j) => j.recipe === r.id))).jobs[0]!;
   expect(job.endsAt - job.startedAt).toBeLessThanOrEqual(r.seconds * 1000);
+  if (bench !== undefined) {
+    // A passer-by who may not take from it cannot take the job back either.
+    c.send('build.access', { entity: bench, access: 'everyone' });
+    const other = await person({ x: c.pos.x, y: c.pos.y + 1 });
+    await other.until('shared', () => other.entities.get(bench!)?.comps.build?.access === 'everyone');
+    noTaking = other.id;
+    other.send('craft.cancel', { station: bench, index: 0 });
+    await refusal(other, 'build.noTake');
+  }
   await c.command('clock', 30);
   if (bench !== undefined) {
     await c.until('ready', () => c.entities.get(bench!)!.comps.work === undefined && last(c, 'craft.state')!.done.length > 0, 20_000);
@@ -164,6 +183,12 @@ test('a shelter: walls, a door one opens, a chest, a bed; one pays, and gets it 
   c.send('build.remove', { entity: wall });
   await c.until('gone', () => !c.entities.has(wall));
   await c.until('given back', () => c.count(item('plank')) === now + 4);
+  // The same wall twice teaches once.
+  const known = (): unknown => last(c, 'skills')!.list.find((s) => s.skill === content.skills.need('building').id);
+  const learnt = known();
+  await place(c, 'plank-wall', 2);
+  await wait(300);
+  expect(known()).toEqual(learnt);
   // A better one takes its place, with what it held.
   await give(c, { 'iron-ingot': 4, nails: 10 });
   await wait(260);
@@ -226,10 +251,11 @@ test('a repeater is fed by what one connects to it, and says so to the radio', a
   await c.until('off', () => power()?.on === false);
 });
 
-test('he dies: his bag stays there, his belt does not; he gets up elsewhere and takes it back', async () => {
+test('he dies: his goods stay there, even those at the belt, what serves does not; he gets up elsewhere and takes it back', async () => {
   const c = await person(corner(4), { stone: 9 });
   const flask = c.count(item('water-flask'));
   expect(flask).toBe(1);
+  await toBelt(c, 'stone');
   const there = { ...c.pos };
   await c.command('survival.test', 'die', 'cold');
   const death = await c.next('death');
@@ -308,6 +334,13 @@ test('two bases that hear each other are one walk apart; a third, silent one is 
   await refusal(c, 'travel.loaded');
   for (const [container, b] of c.containers) if (b.kind === 'bag') for (const [slot, s] of b.slots.entries()) if (s) c.send('inv.drop', { container, slot, qty: s.qty });
   await c.until('empty', () => [...c.containers.values()].every((b) => b.kind !== 'bag' || b.slots.every((x) => !x)));
+  // The belt is no second bag.
+  await give(c, { stone: 3 });
+  await toBelt(c, 'stone');
+  c.send('travel.go', { base: posts[1]! });
+  await refusal(c, 'travel.loaded');
+  c.send('inv.drop', { ...slotOf(c, 'stone'), qty: 3 });
+  await c.until('no stone', () => c.count(item('stone')) === 0);
   c.send('travel.go', { base: posts[2]! });
   await refusal(c, 'travel.silent');
   c.send('travel.go', { base: posts[1]! });

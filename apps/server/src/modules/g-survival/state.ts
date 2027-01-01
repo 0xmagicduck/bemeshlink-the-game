@@ -118,6 +118,11 @@ export function toolOf(ctx: ServerContext, p: Player, kind: string): { container
     return def ? [{ container, slot, stack: stack!, def }] : [];
   })).toSorted((a, b) => (b.def.tier ?? 1) - (a.def.tier ?? 1))[0];
 }
+/** What serves as it is, in the hand or in the mouth. The rest is goods: it goes by road, and falls with its bearer. */
+export const ofUse = (item: number): boolean => {
+  const d = content.items.byId(item);
+  return !!(d?.tool ?? d?.weapon ?? d?.ammo ?? d?.consume ?? d?.radio ?? d?.armor ?? d?.readouts);
+};
 /** Uses of a tool, then it breaks. True when it did. */
 export function wearTool(s: Survival, p: Player, tool: NonNullable<ReturnType<typeof toolOf>>, uses: number): boolean {
   const { ctx } = s;

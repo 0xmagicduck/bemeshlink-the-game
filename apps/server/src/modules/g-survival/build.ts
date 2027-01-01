@@ -65,6 +65,8 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     return close ? 'claim.tooClose' : undefined;
   }
   const waiting = new Set<number>();
+  /** Taken down and not yet built again, by player: doing the same wall twice teaches once. */
+  const undone = new Map<number, number>();
   ctx.intent('build.place', async (p, { structure, x, y, rot }) => {
     const def = content.structures.byId(structure);
     const vehicle = content.vehicles.byId(structure);
@@ -108,7 +110,9 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     keep(e);
     power.first(e, s.built(e)!);
     ctx.touch(e);
-    skills.learn(p, def.crop ? 'farming' : 'building', def.crop ? 2 : RECIPE_XP[(def.tier ?? 1) - 1]! / 2);
+    const again = undone.get(p.id) ?? 0;
+    if (again) undone.set(p.id, again - 1);
+    else skills.learn(p, def.crop ? 'farming' : 'building', def.crop ? 2 : RECIPE_XP[(def.tier ?? 1) - 1]! / 2);
     ctx.events.emit('structure.built', { entity: e.id, structure: def.key, by: p.id });
     if (def.claim) claims.changed(e);
     return e;
@@ -171,6 +175,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     slow.clear();
     traps.clear();
     waiting.clear();
+    undone.clear();
   });
 
   // ---- Taking down -----------------------------------------------------------------------------------------------------
@@ -226,6 +231,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const back = 'crop' in def && def.crop ? [] : pieceOf(def.key) ? costOf(def) : salvage(def.cost, health(e));
     s.act(p, 'build');
     const gone = s.stacks(back);
+    undone.set(p.id, (undone.get(p.id) ?? 0) + 1);
     fall(e, { by: p.id, destroyed: false });
     s.hand(p, gone);
   });

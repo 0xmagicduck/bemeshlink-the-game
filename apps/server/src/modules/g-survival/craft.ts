@@ -128,8 +128,12 @@ export function craft(s: Survival, skills: Skills) {
     const e = station === undefined ? undefined : atHand(p, station);
     if (typeof e === 'string') return s.warn(p, e);
     const jobs = e ? (s.built(e)!.jobs ?? []) : s.mine(p).jobs;
-    const [job] = jobs.splice(index, 1);
+    const job = jobs[index];
     if (!job) return;
+    // What another put in is his: giving it up is taking it.
+    const veto = e && job.by !== p.id ? back([job]).map((stack) => ctx.allowed('item.move', p, output(e)!, ctx.inventory.of(p, 'bag'), stack)).find(Boolean) : undefined;
+    if (veto) return s.warn(p, veto);
+    jobs.splice(index, 1);
     if (index === 0 && jobs[0]) jobs[0].startedAt = s.now();
     s.hand(p, back([job]));
     ctx.touch(e ?? p);
