@@ -248,4 +248,5 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **79 stations**, toutes les villes où l'on peut naître et de quoi donner à chacune une voisine à moins de 60 km : un test le vérifie. La place dans la liste est l'identifiant.
 - **La chronique se lit devant une station, nulle part ailleurs.** Muette ou seule, elle ne montre que les nouvelles des environs (une région et ses huit voisines) ; reliée, elle montre aussi ce que les autres ont écrit d'important. De même, l'état d'une ville voisine n'est donné que par une station reliée.
 - **La chronique est écrite par des gens, pas par le jeu** : trois façons de dire chaque chose, prises à tour de rôle, jamais un nom de joueur ni un lieu plus précis que « vers Liège ». La même phrase est punaisée et lue à l'antenne.
+- **La station laisse libre la place la plus proche du centre** (douze tuiles autour de son milieu) : c'est là que les gens arrivent et se retrouvent, et une baraque en travers y arrêtait les marcheurs.
 - **La station ne se casse pas et ne se démonte pas** : elle est à tout le monde.

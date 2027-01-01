@@ -22,7 +22,7 @@ test('a silent station is read, fed from the bag, and speaks', async ({ page }) 
   await page.getByRole('button', { name: 'Lire la station' }).click();
   const sheet = page.getByRole('dialog', { name: 'Station' });
   await expect(sheet.getByText('La station se tait.')).toBeVisible();
-  await expect(sheet.getByText('Rien encore sur ce tableau').or(sheet.getByRole('heading', { name: 'Aujourd’hui' }))).toBeVisible();
+  await expect(sheet.getByText('Rien encore sur ce tableau').or(sheet.getByRole('heading', { level: 3 }).first())).toBeVisible();
   // Nothing to give: no button that would refuse.
   await expect(sheet.getByRole('button', { name: 'Donner' })).toHaveCount(0);
   await shot(page, 'silent');

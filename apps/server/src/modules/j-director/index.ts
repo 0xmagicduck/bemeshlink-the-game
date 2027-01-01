@@ -42,6 +42,8 @@ const CARE = 48;
 const RUIN = 0.5;
 /** Nobody builds across a street while there is a square next to it. */
 const STREET = new Set(['asphalt', 'track', 'rails', 'ballast']);
+/** Tiles kept free around the middle of a square. */
+const SQUARE = 12;
 const STATION = content.structures.need('city-station');
 const CRATE = content.structures.get('forgotten-crate')?.id;
 
@@ -168,7 +170,7 @@ export const module: ServerModule = {
     // ---- Stations -----------------------------------------------------------------------------------------------------------
     const stationOf = (id: number): Replicas['j-director.station'] | undefined => ctx.replica('j-director.station').get(id);
     const isStation = (e: Entity): boolean => e.kind === 'structure' && e.def === STATION.id;
-    /** Open and dry, with room to walk around it, as near as can be to the middle of the town. */
+    /** Open and dry, with room to walk around it, as near as can be to the middle of the town, but never on its nearest square: that is where people arrive and meet. */
     function site(pos: Vec): Vec | undefined {
       const zone = zoneIdAt(pos.x, pos.y);
       const fits = (x: number, y: number, street: boolean): boolean => {
@@ -180,8 +182,21 @@ export const module: ServerModule = {
         }
         return true;
       };
+      const clear = (x: number, y: number): boolean => {
+        const t = ctx.tiles.get(x, y, 0);
+        const g = t && content.grounds.byId(t.ground);
+        return !!t && !t.object && !!g && !g.solid && !g.water && !g.cover;
+      };
+      const middle = { x: Infinity, y: Infinity };
+      let far = Infinity;
+      for (let dy = -90; dy <= 90; dy++) for (let dx = -90; dx <= 90; dx++) {
+        if (Math.hypot(dx, dy) >= far) continue;
+        let open = true;
+        for (let i = 0; open && i < 121; i++) open = clear(pos.x + dx - 5 + (i % 11), pos.y + dy - 5 + Math.floor(i / 11));
+        if (open) [far, middle.x, middle.y] = [Math.hypot(dx, dy), pos.x + dx, pos.y + dy];
+      }
       for (const street of [false, true]) for (let r = 0; r < (street ? ZONE_TILES : 90); r++) for (let i = -r; i <= r; i++) {
-        for (const [x, y] of [[pos.x + i, pos.y - r], [pos.x + i, pos.y + r], [pos.x - r, pos.y + i], [pos.x + r, pos.y + i]] as const) if (fits(x, y, street)) return { x, y };
+        for (const [x, y] of [[pos.x + i, pos.y - r], [pos.x + i, pos.y + r], [pos.x - r, pos.y + i], [pos.x + r, pos.y + i]] as const) if (Math.hypot(x + 1 - middle.x, y - middle.y) > SQUARE && fits(x, y, street)) return { x, y };
       }
       return undefined;
     }
