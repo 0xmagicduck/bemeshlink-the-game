@@ -58,21 +58,36 @@ export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: Li
   return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: rock > 20 ? 'rock' : relief > 20 ? 'relief' : noise > QUIET_NOISE ? 'noise' : 'distance' };
 }
 
+/** Middle of the zoom 14 cell: all that radio may say of a place. */
+const blurred = <A extends Antenna>(antenna: A): A => {
+  const cell = zoneOrigin(zoneIdAt(antenna.pos.x, antenna.pos.y));
+  return { ...antenna, pos: { ...antenna.pos, x: cell.x + ZONE_TILES / 2, y: cell.y + ZONE_TILES / 2 } };
+};
 /**
- * Strength that the listener is told, once `linkBudget` has said that he hears. It is the one he would have if the
- * transmitter stood in the middle of its zoom 14 cell, in coarse steps: whatever the number of readings and of
- * listeners, they locate that cell and nothing finer. The place of the listener counts, he knows it.
+ * In one gallery rock kills the waves within some forty tiles, less than what one sees around: the exact place decides,
+ * a cell would be far too wide.
  */
-export function shownSignal(input: LinkInput): { snr: number; rssi: number } {
+const inGallery = ({ from, to }: LinkInput): boolean => from.pos.level < 0 && from.pos.level === to.pos.level;
+
+/**
+ * What the listener gets, undefined when he hears nothing. Both the fact of hearing and the strength, in coarse steps,
+ * are those of a transmitter in the middle of its zoom 14 cell: the edge of a listening area is as good a measure as a
+ * needle, and any error drawn at random wears off with enough readings. The place of the listener counts, he knows it.
+ */
+export function shownSignal(input: LinkInput): { snr: number; rssi: number } | undefined {
   const { from, to, noise = QUIET_NOISE } = input;
-  const cell = zoneOrigin(zoneIdAt(from.pos.x, from.pos.y));
-  // In one gallery, rock weakens the signal so fast that it would measure the distance.
-  const [a, b] = from.pos.level === to.pos.level ? [0, 0] : [from.pos.level, to.pos.level];
-  const { rssi } = linkBudget({ ...input, from: { ...from, pos: { x: cell.x + ZONE_TILES / 2, y: cell.y + ZONE_TILES / 2, level: a } }, to: { ...to, pos: { ...to.pos, level: b } } });
-  // Heard, so never below what the receiver needs, even if the middle of the cell is behind a hill.
+  const gallery = inGallery(input);
+  if (gallery && !linkBudget(input).ok) return undefined;
+  const far = { ...input, from: blurred(from) };
+  // There, the strength would measure the distance: it is the one they would have in the open.
+  const { rssi, ok } = linkBudget(gallery ? { ...far, from: { ...far.from, pos: { ...far.from.pos, level: 0 } }, to: { ...to, pos: { ...to.pos, level: 0 } } } : far);
+  if (!gallery && !ok) return undefined;
   const shown = coarse(Math.min(Math.max(rssi, to.sensitivity, noise - 10), 0));
   return { rssi: shown, snr: coarse(shown - noise) };
 }
+
+/** Whether the sender is told that this listener heard him: from cell to cell, or his calls would locate who listens. */
+export const acknowledged = (input: LinkInput): boolean => shownSignal(inGallery(input) ? input : { ...input, to: blurred(input.to) }) !== undefined;
 
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */
 const CLEAR_SNR = 15;

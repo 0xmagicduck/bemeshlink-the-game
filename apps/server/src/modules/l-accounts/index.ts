@@ -12,6 +12,8 @@ export const module: ServerModule = {
   setup(ctx) {
     /** Token each socket came in with, revoked when it logs out. */
     const tokens = new WeakMap<Session, Buffer>();
+    /** Refused as suspended: playing on as a new guest would be one click away. */
+    const suspended = new WeakSet<Session>();
     async function open(session: Session, account: { id: number; name: string; guest: boolean; role: string }, token?: string): Promise<void> {
       const admin = account.role === 'admin';
       session.login({ account: account.id, admin });
@@ -22,6 +24,7 @@ export const module: ServerModule = {
 
     ctx.session('session.guest', async (session, { name }) => {
       if (session.account !== undefined) return session.refuse('error.alreadyLoggedIn');
+      if (suspended.has(session)) return session.refuse('error.banned');
       const wanted = ctx.cleanText(name ?? '');
       const token = randomBytes(32).toString('base64url');
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -49,7 +52,10 @@ export const module: ServerModule = {
       );
       if (!rows[0]) return session.refuse('error.sessionExpired');
       // Not "expired": the client would throw away the only key of a guest.
-      if (rows[0].banned) return session.refuse('error.banned');
+      if (rows[0].banned) {
+        suspended.add(session);
+        return session.refuse('error.banned');
+      }
       tokens.set(session, hashToken(token));
       await open(session, rows[0]);
     });

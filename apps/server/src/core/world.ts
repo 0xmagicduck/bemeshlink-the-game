@@ -324,15 +324,18 @@ export class World {
     const s = this.structureAt(x, y, level);
     return s !== undefined && !!content.structures.byId(s.def)?.opaque && !s.comps.open;
   }
-  /** Nothing opaque in between. With `blocked`, whether a body gets there straight: a window or a fence stops it. */
+  /** Nothing opaque in between, and no passing where two walls touch by a corner. With `blocked`, whether a body gets there straight: a window or a fence stops it. */
   sight(from: Pos, to: Pos, stops: 'opaque' | 'blocked' = 'opaque'): boolean {
     if (from.level !== to.level) return false;
     const dx = deltaX(from.x, to.x);
     const dy = to.y - from.y;
     const steps = Math.ceil(Math.hypot(dx, dy) * 4);
-    for (let i = 1; i < steps; i++) {
-      const x = Math.floor(wrapX(from.x + (dx * i) / steps));
-      const y = Math.floor(from.y + (dy * i) / steps);
+    let [px, py] = [Math.floor(from.x), Math.floor(from.y)];
+    for (let i = 1; i <= steps; i++) {
+      const x = Math.floor(wrapX(from.x + dx * (i / steps)));
+      const y = Math.floor(from.y + dy * (i / steps));
+      if (x !== px && y !== py && this[stops](px, y, from.level) && this[stops](x, py, from.level)) return false;
+      [px, py] = [x, y];
       // The end tiles do not count: one can look at a wall.
       if ((x !== Math.floor(to.x) || y !== Math.floor(to.y)) && (x !== Math.floor(from.x) || y !== Math.floor(from.y)) && this[stops](x, y, from.level)) return false;
     }

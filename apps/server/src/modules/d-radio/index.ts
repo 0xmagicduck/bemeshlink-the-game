@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import type { RadioDef, Pos } from '@bml/shared';
-import { type LinkInput, hearVoice, linkBudget, shownSignal } from '@bml/shared/rules/d-radio/index';
+import { type LinkInput, acknowledged, hearVoice, shownSignal } from '@bml/shared/rules/d-radio/index';
 import type { Player, ServerModule } from '../../core/api.ts';
 
 declare module '@bml/shared/registry' {
@@ -119,10 +119,10 @@ export const module: ServerModule = {
             if (performance.now() - rx.at > EXPIRY_MS) receivers.delete(player);
             else if (player !== tx.player && rx.freq === tx.freq && !ctx.allowed('hear', player, tx.player)) {
               const path: LinkInput = { from: { pos: tx.pos, height: HANDHELD_HEIGHT, gain: tx.gain, txPower: tx.txPower }, to: { pos: rx.pos, height: HANDHELD_HEIGHT, gain: rx.gain, sensitivity: rx.sensitivity }, freq: tx.freq, now };
-              if (!linkBudget(path).ok) continue;
+              if (acknowledged(path)) heard++;
               // The words that go through tell no more than the needle.
               const signal = shownSignal(path);
-              heard++;
+              if (!signal) continue;
               ctx.effect(player, 'radio.fact', { received: { kind: 'voice', freq: tx.freq } });
               ctx.send(player, 'radio.message', { id, at: now, node: player, from: tx.callsign, to: { t: 'channel', channel: PUBLIC_CHANNEL }, text: hearVoice(tx.text, signal.snr, () => ctx.rng.next()), signal, hops: 0 });
             }

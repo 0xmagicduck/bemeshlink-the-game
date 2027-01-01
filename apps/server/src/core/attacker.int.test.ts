@@ -143,6 +143,10 @@ test('a banned guest keeps his token, and a token does not outlive its logout', 
   };
   await core.db.query(`UPDATE accounts SET banned_until = now() + interval '1 hour' WHERE id = $1`, [account]);
   expect(await resume()).toBe('error.banned');
+  const suspended = clients.at(-1)!;
+  suspended.log = [];
+  suspended.send('session.guest', {});
+  expect((await suspended.next('error')).code).toBe('error.banned');
   await core.db.query('UPDATE accounts SET banned_until = NULL WHERE id = $1', [account]);
   expect(await resume()).toBe('welcome');
   clients.at(-1)!.send('session.logout', { everywhere: false });
@@ -209,6 +213,19 @@ test('nobody takes a stair, a door or a saddle through a wall, a window or a fen
     ring(wall, ground);
     expect(await climb(), wall).toBe('error.tooFar');
   }
+  // Four walls that touch by their corners only, and the player on one of these corners.
+  ring('house-wall', 'floorboards');
+  for (const [dx, dy] of [[1, -1], [3, -1], [1, 1], [3, 1]] as const) put(dx, dy, '');
+  const corner = { x: x + 1.5, y: y - 0.5, level: 0 };
+  core.world.place(avatar(c), corner);
+  expect(core.world.roomOf({ x: x + 2.5, y: y + 0.5, level: 0 })).toBeGreaterThan(0);
+  expect(core.world.canPerceive(avatar(c), { x: x + 2.5, y: y + 0.5, level: 0 })).toBe(false);
+  expect(await climb(), 'corner').toBe('error.tooFar');
+  // One wall less, and the way is open.
+  put(2, -1, '');
+  expect(core.world.sight(corner, { x: x + 2.5, y: y + 0.5, level: 0 }, 'blocked')).toBe(true);
+  core.world.place(avatar(c), at);
+  ring('boulder', 'meadow');
   const horse = core.spawn({ kind: 'animal', def: content.animals.need('horse').id, pos: { x: x + 2.5, y: y + 0.5, level: 0 } }, 'r-animals')!;
   await c.until('see the horse', () => c.entities.has(horse.id));
   c.send('ride.mount', { entity: horse.id });
