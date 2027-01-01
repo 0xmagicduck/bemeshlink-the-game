@@ -95,6 +95,12 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
   const state = (): Promise<string> => p.page.evaluate(() => bmlSound.context.state);
   await hide(true);
   await expect.poll(state).toBe('suspended');
+  // A minute of shots while nobody is there, and none of them waits for the one who comes back.
+  await p.page.evaluate(() => {
+    for (let i = 0; i < 40; i++) setTimeout(() => bmlSound.engine.cue('combat.shoot', { at: undefined, variant: 'rifle' }), i * 50);
+  });
+  await p.page.waitForTimeout(2500);
+  expect((await counts(p.page)).playing).not.toContain('combat.shoot');
   await hide(false);
   await expect.poll(state).toBe('running');
   expect(problems).toEqual([]);

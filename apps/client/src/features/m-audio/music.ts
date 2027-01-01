@@ -25,11 +25,13 @@ const urgent = (p: Piece): boolean => compose(p, 0).rest === undefined || p === 
 const CALM = [14, 30] as const;
 const PAUSE = [3, 7] as const;
 const AHEAD = 0.5;
+/** Seconds: notes are made this long before they are played, not the whole piece at once. */
+const MADE_AHEAD = 8;
 /** The notes are made quiet, like everything else; this sets the band against the world around it. */
 const LEVEL = 3.5;
 const MAX_NOTES = 48;
 
-type Turn = { piece: Piece; phrase: Phrase; from: number; next: number; out: GainNode; /** The same, towards the hall */ wet: GainNode; seats: Map<InstrumentKey, AudioNode>; /** Nothing starts after */ until: number; ready: boolean; /** What the danger was at each bar */ danger: number; bar: number };
+type Turn = { piece: Piece; phrase: Phrase; from: number; next: number; /** Notes already asked of the workshop */ ordered: number; out: GainNode; /** The same, towards the hall */ wet: GainNode; seats: Map<InstrumentKey, AudioNode>; /** Nothing starts after */ until: number; ready: boolean; /** What the danger was at each bar */ danger: number; bar: number };
 
 /** Plays the score: one piece at a time, changes on the beat or on the bar, and mostly keeps quiet. */
 export class Music {
@@ -121,21 +123,23 @@ export class Music {
     const [out, wet] = [this.#ctx.createGain(), this.#ctx.createGain()];
     out.connect(this.#out);
     wet.connect(this.#hall);
-    this.#turn = { piece, phrase, from, next: 0, out, wet, seats: new Map(), until: Infinity, ready: false, danger: 0, bar: -1 };
+    this.#turn = { piece, phrase, from, next: 0, ordered: 0, out, wet, seats: new Map(), until: Infinity, ready: false, danger: 0, bar: -1 };
     this.piece = piece;
-    for (const n of phrase.notes) this.#buffer(n.by, n.midi);
+    this.#opens(phrase);
   }
+  /** The first bars are made before the first note: a late one would limp. */
+  #opens = ({ notes, bar }: Phrase): boolean => notes.filter((n) => n.at < bar * 2).map((n) => this.#buffer(n.by, n.midi)).every(Boolean);
   #buffer = (by: InstrumentKey, midi: number): AudioBuffer | undefined => this.#bank.get({ t: 'note', by, midi: drawn(by, midi) });
 
   #play(turn: Turn, now: number): void {
     const { phrase } = turn;
     const dot = secondsPerDot(phrase.bpm);
     if (!turn.ready) {
-      // The first bars are made before the first note: a late one would limp.
-      if (!phrase.notes.filter((n) => n.at < phrase.bar * 2).every((n) => this.#buffer(n.by, n.midi))) return void (turn.from = Math.max(turn.from, now + 0.1));
+      if (!this.#opens(phrase)) return void (turn.from = Math.max(turn.from, now + 0.1));
       turn.ready = true;
       turn.from = Math.max(turn.from, now + 0.05);
     }
+    for (; turn.ordered < phrase.notes.length && turn.from + phrase.notes[turn.ordered]!.at * dot < now + MADE_AHEAD; turn.ordered++) this.#buffer(phrase.notes[turn.ordered]!.by, phrase.notes[turn.ordered]!.midi);
     for (; turn.next < phrase.notes.length; turn.next++) {
       const n = phrase.notes[turn.next]!;
       const at = turn.from + n.at * dot;

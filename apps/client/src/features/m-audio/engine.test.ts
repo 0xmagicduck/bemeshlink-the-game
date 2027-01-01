@@ -1,7 +1,10 @@
+import { hash } from '@bml/shared/rules/rng';
 import { afterAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Situation, Volumes } from '../../core/sound.ts';
+import { workshop } from './bank.ts';
 import { Engine, MAX_LASTING, MAX_VOICES } from './engine.ts';
-import type { Piece } from './score.ts';
+import { drawn } from './instruments.ts';
+import { type Piece, compose } from './score.ts';
 
 /** Enough of WebAudio to write down what is asked of it. */
 const started: { at: number; buffer: { length: number } }[] = [];
@@ -40,18 +43,20 @@ afterAll(() => vi.unstubAllGlobals());
 
 let t = 0;
 let heard: string[] = [];
+let awake = true;
 const VOLUMES: Volumes = { music: 1, ambience: 1, effects: 1, radio: 1, interface: 1, muted: false };
 const CALM: Situation = { time: 'day', biome: 'plain', danger: 0, combat: false, boss: undefined, base: false, raid: false, dead: false, radioContact: false };
 /** Every sound lasts two seconds, and is ready at once. */
-const build = (): Engine => {
+const build = (workers?: ReturnType<typeof workshop>): Engine => {
   const make = (): Box => new Box();
   const ctx = { sampleRate: 48_000, destination: {}, createGain: make, createStereoPanner: make, createConvolver: make, createBufferSource: make, createBuffer: (_: number, length: number, rate: number) => ({ length, duration: length / rate, copyToChannel: () => undefined }) };
-  const engine = new Engine(ctx as unknown as BaseAudioContext, () => [new Float32Array(88_200)], { now: () => t, random: () => 0.5, heard: (key) => void heard.push(key) });
+  const engine = new Engine(ctx as unknown as BaseAudioContext, workers ?? (() => [new Float32Array(88_200)]), { now: () => t, random: () => 0.5, awake: () => awake, heard: (key) => void heard.push(key) });
   engine.volumes(VOLUMES);
   return engine;
 };
 beforeEach(() => {
   t = 1;
+  awake = true;
   started.length = 0;
   heard = [];
 });
@@ -73,6 +78,42 @@ test('what lasts has its own cap, and stops when asked', () => {
   expect(engine.counts().lasting).toBe(MAX_LASTING);
   for (let i = 0; i < 30; i++) engine.sustain('machine.engine', i, undefined);
   expect(engine.counts().lasting).toBe(0);
+});
+test('the sixteen places go to what is heard, and the radio always has one', () => {
+  const engine = build();
+  for (let i = 0; i < 16; i++) engine.sustain('machine.hum', i, { at: { x: 25, y: i } });
+  expect(engine.counts().lasting).toBe(0);
+  for (let i = 0; i < 20; i++) engine.sustain('machine.stove', i, { at: { x: 1, y: i / 10 } });
+  engine.sustain('radio.hiss', 0, { signal: 0 });
+  expect(engine.counts().lasting).toBe(MAX_LASTING);
+  expect(engine.counts().playing).toContain('radio.hiss');
+  // Who found no place has it as soon as there is one.
+  for (let i = 0; i < 16; i++) engine.sustain('machine.stove', i, undefined);
+  engine.tick();
+  expect(engine.counts().playing.filter((k) => k === 'machine.stove')).toHaveLength(4);
+  engine.listen({ x: 25, y: 8 });
+  engine.tick();
+  expect(engine.counts().playing).toContain('machine.hum');
+  expect(engine.counts().playing).not.toContain('machine.stove');
+});
+test('an engine that comes nearer is told each time it comes within hearing, and only then', () => {
+  const engine = build();
+  for (const [x, times] of [[50, 0], [20, 1], [2, 1], [60, 1], [10, 2]] as const) {
+    engine.sustain('machine.engine-car', 1, { at: { x, y: 0 } });
+    engine.tick();
+    expect(heard, `at ${x}`).toHaveLength(times);
+  }
+});
+test('what happens while the page sleeps is not piled up for when it wakes', () => {
+  const engine = build();
+  awake = false;
+  for (let i = 0; i < 30; i++) engine.cue('combat.shoot', { at: { x: i % 9, y: i } });
+  expect(started).toHaveLength(0);
+  expect(heard.length).toBeGreaterThan(5);
+  awake = true;
+  expect(engine.counts().voices).toBe(0);
+  engine.cue('door.open', {});
+  expect(engine.counts().voices).toBe(1);
 });
 test('the same thing said twice at once is heard once; two places are two sounds', () => {
   const engine = build();
@@ -126,6 +167,32 @@ test('a fight is heard within a beat or two, and the calm comes back after a sil
   const back = run(engine, 40);
   expect(back.at(-1)?.[1]).toBe('day');
   expect(back.at(-1)![0] - over).toBeGreaterThan(13);
+});
+test('the first blow of a fight does not wait for its music', async () => {
+  const orders: unknown[][] = [];
+  vi.stubGlobal('Worker', class {
+    readonly mine: unknown[] = [];
+    constructor() {
+      orders.push(this.mine);
+    }
+    addEventListener(): void {}
+    postMessage({ job }: { job: unknown }): void {
+      this.mine.push(job);
+    }
+  });
+  const make = workshop();
+  const engine = build(make);
+  engine.situation({ ...CALM, combat: true });
+  engine.tick();
+  engine.sustain('air.wind', 0, {});
+  engine.cue('combat.hit', { material: 'flesh' });
+  const [quick, slow] = orders as [{ t: string }[], { t: string }[]];
+  expect(quick).toEqual([expect.objectContaining({ key: 'combat.hit' })]);
+  // Nor is the whole piece asked for at once.
+  const all = new Set(compose('combat', hash(1)).notes.map((n) => `${n.by} ${drawn(n.by, n.midi)}`)).size;
+  const notes = slow.filter((j) => j.t === 'note').length;
+  expect(notes).toBeGreaterThan(0);
+  expect(notes).toBeLessThan(all * 0.7);
 });
 test('a day of exploration is mostly silent', () => {
   const engine = build();

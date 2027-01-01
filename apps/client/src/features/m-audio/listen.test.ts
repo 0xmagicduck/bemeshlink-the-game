@@ -4,7 +4,7 @@ import { signal } from '@preact/signals';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ClientContext } from '../../core/api.ts';
 import type { CueParams, Situation, SoundEngine } from '../../core/sound.ts';
-import { type Ear, listen, sideOf } from './listen.ts';
+import { type Ear, listen, sideOf, untilTouched } from './listen.ts';
 
 const AT = { x: 1_000_000.5, y: 700_000.5, level: 0 };
 const calm: Situation = { time: 'day', biome: 'forest', danger: 0, combat: false, boss: undefined, base: false, raid: false, dead: false, radioContact: false };
@@ -18,6 +18,7 @@ function world() {
   const handlers = new Map<string, ((m: unknown) => void)[]>();
   const entities = new Map<number, unknown>([[1, { id: 1, kind: 'player', def: 0, comps: { pos: AT, flags: 0 }, shown: AT }]]);
   const revision = signal(0);
+  const playing = signal(true);
   const opened = signal<string | undefined>(undefined);
   const ear: Ear = {
     cue: (key, params) => void cues.push([key, params]),
@@ -31,11 +32,11 @@ function world() {
     text: () => 'un deux trois', test: signal(false),
     sound: { situation: signal(calm) },
     ui: { opened },
-    state: { entities, revision, playing: signal(true), me: signal({ id: 1 }), now: () => 0, weather: signal({ kind: 'clear', intensity: 0, wind: 5, celsius: 15 }), containers: signal(new Map([[7, { id: 7, kind: 'bag', entity: 1, slots: [] }]])), tile: () => undefined },
+    state: { entities, revision, playing, me: signal({ id: 1 }), now: () => performance.now(), weather: signal({ kind: 'clear', intensity: 0, wind: 5, celsius: 15 }), containers: signal(new Map([[7, { id: 7, kind: 'bag', entity: 1, slots: [] }]])), tile: () => undefined },
   } as unknown as ClientContext;
   const engine: SoundEngine = listen(ctx, ear);
   return {
-    cues, lasting, once, entities, opened, engine,
+    cues, lasting, once, entities, opened, playing, engine,
     asked: () => asked,
     names: () => cues.map(([k]) => k),
     say: (name: string, m: unknown) => handlers.get(name)?.forEach((h) => h(m)),
@@ -43,6 +44,7 @@ function world() {
       entities.set(e.id, { ...e, shown: { x: AT.x + (e.x ?? 3), y: AT.y, level: 0 } });
       revision.value++;
     },
+    clock: () => performance.now(),
     wait: (ms: number) => vi.advanceTimersByTime(ms),
   };
 }
@@ -84,6 +86,78 @@ test('a lot that gives its own sound for the same thing is the one that is heard
   w.engine.cue('step.grass', {});
   w.wait(5);
   expect(w.names()).toEqual(['combat.grenade', 'step.grass', 'trap.snap']);
+});
+test('a lot that speaks of something else, or of elsewhere, silences nothing', () => {
+  const w = world();
+  w.engine.cue('talk.hear', {});
+  w.engine.cue('combat.swing', { at: AT });
+  w.engine.cue('trap.snap', { at: { x: AT.x + 9, y: AT.y } });
+  w.say('effect', { key: 'combat.explosion', pos: AT, dir: 0, power: 255 });
+  w.say('effect', { key: 'trap.snap', pos: AT, dir: 0, power: 255 });
+  w.say('mine.warning', { pos: AT, radius: 3, sign: 'cracks' });
+  w.wait(5);
+  expect(w.names().slice(3)).toEqual(['combat.explosion', 'trap.snap', 'mine.cracks']);
+});
+test('what a lot says of a blow is said by the throat that stands there, once; an effect without a sound is left to its lot', () => {
+  const w = world();
+  const boss = content.bosses.list[0]!;
+  w.put({ id: 6, kind: 'mob', def: boss.id, comps: { mood: 'idle' }, x: 2 });
+  w.say('effect', { key: 'tell.howl', pos: AT, dir: 0, power: 9 });
+  w.say('effect', { key: 'mine.blast', pos: AT, dir: 0, power: 255 });
+  w.engine.cue('boss.tell', { at: AT, variant: 'howl' });
+  w.engine.cue('mine.blast', { at: AT });
+  w.put({ id: 6, kind: 'mob', def: boss.id, comps: { mood: 'attacking' }, x: 1 });
+  w.wait(5);
+  expect(w.cues).toEqual([['boss.tell', { at: AT, variant: boss.key }], ['mine.blast', { at: AT }]]);
+});
+test('a thing taken is heard; a thing used up or worn is not', () => {
+  const w = world();
+  const [apple, axe] = [{ item: content.items.list[0]!.id, qty: 5 }, { item: content.items.list[1]!.id, qty: 1, durability: 90 }];
+  const slots = (slot: number, stack: object | undefined): void => {
+    w.say('inv.slots', { container: 7, slots: [{ slot, stack }] });
+    w.wait(200);
+  };
+  w.say('inv.container', { container: { id: 7, kind: 'bag', slots: [apple, axe] } });
+  slots(0, { ...apple, qty: 4 });
+  slots(1, { ...axe, durability: 89 });
+  slots(0, undefined);
+  expect(w.names()).toEqual([]);
+  slots(0, { ...apple, qty: 1 });
+  slots(0, { ...apple, qty: 2 });
+  expect(w.names()).toEqual(['inv.pick', 'inv.pick']);
+});
+test('a lift stops when it arrives or goes out of sight, the gas when one leaves the game', () => {
+  const w = world();
+  const on = (key: string): boolean => [...w.lasting.keys()].some((k) => k.startsWith(key));
+  const lift = content.structures.list[0]!.id;
+  for (const gone of ['away', 'there', 'told'] as const) {
+    w.put({ id: 8, kind: 'structure', def: lift, comps: {} });
+    w.say('lift.state', { entity: 8, level: 0, to: -1, arrivesAt: gone === 'there' ? w.clock() + 3000 : Infinity });
+    w.wait(1100);
+    expect(on('mine.lift'), gone).toBe(true);
+    if (gone === 'away') w.entities.delete(8);
+    if (gone === 'told') w.say('lift.state', { entity: 8, level: -1, arrivesAt: 0 });
+    w.wait(4000);
+    expect(on('mine.lift'), gone).toBe(false);
+  }
+  w.say('mine.air', { oxygen: 90, gas: 60, water: 0, ventilated: false });
+  expect(on('mine.gas')).toBe(true);
+  w.playing.value = false;
+  w.wait(1100);
+  expect(w.lasting.size).toBe(0);
+});
+test('what lasts and began before the first touch is heard after it, unless it has ended', () => {
+  const { ear, touched } = untilTouched();
+  ear.cue('door.open', {});
+  ear.sustain('machine.engine', 1, { intensity: 0.2 });
+  ear.sustain('machine.engine', 1, { intensity: 0.7 });
+  ear.sustain('machine.fire', 1, {});
+  ear.sustain('machine.fire', 1, undefined);
+  const asked: unknown[] = [];
+  touched({ cue: (...a: unknown[]) => void asked.push(a), sustain: (...a: unknown[]) => void asked.push(a) } as unknown as Ear);
+  expect(asked).toEqual([['machine.engine', 1, { intensity: 0.7 }]]);
+  ear.sustain('machine.engine', 1, undefined);
+  expect(asked.at(-1)).toEqual(['machine.engine', 1, undefined]);
 });
 test('what was already so when it came into view is silent; what changes is heard once', () => {
   const w = world();

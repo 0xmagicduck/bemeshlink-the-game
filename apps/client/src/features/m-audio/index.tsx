@@ -5,7 +5,7 @@ import { workshop } from './bank.ts';
 import { CUES } from './cues.ts';
 import { RATE } from './dsp.ts';
 import { Engine } from './engine.ts';
-import { type Ear, listen, sideOf } from './listen.ts';
+import { listen, sideOf, untilTouched } from './listen.ts';
 import { SoundPanel } from './panel.tsx';
 import './style.css';
 import * as i18n from './texts.ts';
@@ -19,18 +19,8 @@ const FIRST = ['ui.press', 'ui.open', 'ui.close', 'ui.act', 'step.grass', 'step.
 export const feature: ClientFeature = {
   i18n,
   setup(ctx) {
-    let engine: Engine | undefined;
-    // The browser lets nothing be heard before a hand has touched the page: until then, all of it is said to nobody.
-    const ear: Ear = {
-      cue: (key, params) => engine?.cue(key, params),
-      sustain: (key, id, params) => engine?.sustain(key, id, params),
-      volumes: (v) => engine?.volumes(v),
-      situation: (s) => engine?.situation(s),
-      once: (piece, mood) => engine?.once(piece, mood),
-      listen: (at) => engine?.listen(at),
-      place: (place) => engine?.place(place),
-      tick: () => engine?.tick(),
-    };
+    // The browser lets nothing be heard before a hand has touched the page.
+    const { ear, touched } = untilTouched();
     ctx.sound.engine(listen(ctx, ear));
 
     // ---- What a deaf player, or one who has cut the sound, must still know
@@ -59,9 +49,11 @@ export const feature: ClientFeature = {
     const wake = (): void => {
       if (!context) {
         context = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE });
-        engine = new Engine(context, workshop(), { heard: write });
+        const live = context;
+        const engine = new Engine(live, workshop(), { heard: write, awake: () => live.state === 'running' });
         engine.volumes(ctx.sound.volumes.peek());
         engine.prepare(FIRST);
+        touched(engine);
         // For the tests and the measurements, like the rest of the game.
         effect(() => void (ctx.test.value && Object.assign(globalThis, { bmlSound: { engine, context } })));
       } else if (context.state !== 'running' && !document.hidden) void context.resume();

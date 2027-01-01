@@ -3,7 +3,7 @@ import { hash } from '@bml/shared/rules/rng';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { CUES, FAMILIES, made, paramsOf, resolve } from './cues.ts';
+import { CUES, FAMILIES, SAME, made, paramsOf, resolve } from './cues.ts';
 import { RATE, loudest, peak, render } from './dsp.ts';
 import { INSTRUMENTS, type InstrumentKey, drawn, note } from './instruments.ts';
 import * as texts from './texts.ts';
@@ -20,7 +20,7 @@ function asked(): Map<string, string> {
   for (const file of sources) {
     const text = readFileSync(file, 'utf8');
     for (const [, call] of text.matchAll(/\b(?:cue|sustain)\((?=([^;\n]*))/g)) for (const [, , name] of call!.split(/, [{\w]/)[0]!.matchAll(/(['`])([a-z]+\.[\w.-]*)/g)) found.set(name!, file);
-    for (const [, name] of text.matchAll(/'effect', \{[^}]*?\bkey: '([\w.-]+)'/g)) found.set(name!, file);
+    for (const [, name] of text.matchAll(/'effect', \{[^}]*?\bkey: '(\w+\.[\w.-]+)'/g)) found.set(name!, file);
     // Here the names come from tables.
     if (/m-audio\/(listen|around)\.ts$/.test(file)) for (const [, name] of text.matchAll(/'((?:air|life|machine|work|radio|mine)\.[\w-]+)'/g)) if (CUES[name!]) found.set(name!, file);
   }
@@ -34,18 +34,21 @@ function asked(): Map<string, string> {
 const AWAITED: Record<string, string> = {
   'inv.drop': 'g-survival', 'body.drink': 'g-survival', 'gather.break': 'g-survival', 'build.place': 'g-survival', 'build.remove': 'g-survival', 'combat.block': 'h-combat', 'combat.explosion': 'h-combat',
   'life.letter': 'n-economy', 'world.siren': 'j-director',
+  'combat.parry': 'h-combat', 'combat.glance': 'h-combat', 'combat.empty': 'h-combat', 'mob.rustle': 'h-combat', 'ui.refuse': 'g-survival', 'ui.switch': 'g-survival', 'chest.close': 'q-homes', 'home.paint': 'q-homes',
+  'mine.echo': 'p-mines', 'mine.dull': 'p-mines', 'mine.water': 'p-mines', 'animal.whistle': 'r-animals',
+  'play.strings': 'q-homes', 'play.piano': 'q-homes', 'play.reed': 'q-homes', 'play.record': 'q-homes', 'play.key': 'q-homes', 'play.clock': 'q-homes', 'play.chime': 'q-homes', 'play.pieces': 'q-homes',
 };
 
 describe('the list and the code', () => {
   test('every cue of the code is in the list; if not, it falls back on its family and is named here', () => {
-    const missing = [...asked()].filter(([name]) => !(name.endsWith('.') ? Object.keys(CUES).some((k) => k.startsWith(name)) : name in CUES));
+    const missing = [...asked()].filter(([name]) => !(name.endsWith('.') ? Object.keys(CUES).some((k) => k.startsWith(name)) : name in CUES || name in SAME || name.startsWith('home.play.')));
     for (const [name, file] of missing) console.warn(`m-audio: "${name}" (${file.slice(root.length + 1)}) has no sound of its own: plays "${resolve(name).key}"`);
     for (const [name] of missing) expect(CUES[resolve(name).key], name).toBeDefined();
     // At the end of phase 3: `BML_CUES=strict npm test`.
     if (process.env.BML_CUES === 'strict') expect(missing.map(([name]) => name)).toEqual([]);
   });
   test('every cue of the list is played by somebody, or waits for a lot that is named', () => {
-    const names = [...asked().keys()];
+    const names = [...asked().keys()].map((n) => SAME[n] ?? n);
     const idle = Object.keys(CUES).filter((k) => !names.some((n) => n === k || (n.endsWith('.') && k.startsWith(n))));
     expect(idle.filter((k) => !(k in AWAITED))).toEqual([]);
     expect(Object.keys(AWAITED).filter((k) => !idle.includes(k)), 'played now: take it off the list').toEqual([]);
@@ -56,6 +59,8 @@ describe('the list and the code', () => {
       'combat.grenade-explosion': 'combat.explosion', 'mob.roar': 'mob.threat', 'boss.howl': 'mob.call', 'weapon.reload': 'combat.reload', 'home.door.open': 'door.open', 'animal.feed': 'body.eat', 'mine.ceiling-cracks': 'mine.cracks', 'shop.sell': 'trade.done',
       'pigeon.mail': 'life.letter', 'raid.alarm': 'world.siren', 'radio.beep': 'radio.packet', 'step.lava': 'step.dirt', 'ui.whatever': 'ui.press', 'zzz.zzz': 'ui.press', nothing: 'ui.press',
     })) expect(resolve(name), name).toEqual({ key: sound, known: false });
+    for (const [name, sound] of Object.entries(SAME)) expect([CUES[sound], name in CUES], name).toEqual([expect.anything(), false]);
+    for (const [thing, sound] of Object.entries({ 'tin-guitar': 'play.strings', 'longcase-clock': 'play.clock', 'skittles': 'play.pieces' })) expect(resolve(`home.play.${thing}`, true)).toEqual({ key: sound, known: true });
     expect(resolve('machine.press', true)).toEqual({ key: 'machine.hum', known: false });
     // A sound that lasts is not played once, nor the other way round.
     expect(CUES[resolve('machine.fire').key]!.loop).toBeUndefined();
@@ -115,6 +120,13 @@ describe('what is heard', () => {
   });
   test('no sound is a surprise: nothing passes -17 LUFS, and only what kills comes near', () => {
     for (const [key, { level }] of Object.entries(CUES)) expect(level, key).toBeLessThan(/explosion|collapse|shoot|thunder/.test(key) ? -17 : -23);
+  });
+  test('a weapon is known by what it fires as well as by its name', () => {
+    const variant = (p: object): string => paramsOf(CUES['combat.shoot']!, p).variant;
+    expect([variant({ variant: 'shotgun', material: 'shell' }), variant({ variant: '', material: 'shell' }), variant({})]).toEqual(['shotgun', 'shell', '']);
+    const shot = (word: string): Float32Array => render(made({ key: 'combat.shoot', params: paramsOf(CUES['combat.shoot']!, { material: word }), take: 0 }), 1)[0]!;
+    expect(shot('shell')).toEqual(shot('shotgun'));
+    expect(shot('arrow')).not.toEqual(shot('shell'));
   });
   test('the same order gives the same sound, another take gives another', () => {
     const [a, b, c] = [1, 1, 2].map((seed) => render(made({ key: 'step.grass', params: paramsOf(CUES['step.grass']!, {}), take: 0 }), seed)[0]!);

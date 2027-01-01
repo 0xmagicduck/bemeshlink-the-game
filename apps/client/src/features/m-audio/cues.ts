@@ -1,7 +1,10 @@
 import type { CueParams, SoundBus } from '../../core/sound.ts';
 import type { Curve, Layer, Made } from './dsp.ts';
+import { INSTRUMENTS, type InstrumentKey, hertz } from './instruments.ts';
 import { blow, crumble, matterOf, step } from './matter.ts';
+import { keyed, morse } from './morse.ts';
 import { AIR, D5, spoken, squelch } from './on-air.ts';
+import { CALL } from './score.ts';
 import { type Mood, speak, voiceOf } from './voices.ts';
 
 type P = { intensity: number; material: string; signal: number; variant: string };
@@ -49,13 +52,13 @@ const bang = (size: number, tail: number): Layer[] => [n('white', 'low', [[0, 90
 const spring = (hz: number, at = 0): Layer => ({ pluck: hz, seconds: 0.5, bright: 0.65, near: 0.4, at });
 const latch = (at = 0, gain = 1): Layer[] => later([...blow('metal', 0.4, 0.55).slice(0, 1).map((l) => ({ ...l, decay: 0.09 })), tap(1250, 0.8)], at, gain);
 const SHOTS: readonly (readonly [RegExp, () => Layer[]])[] = [
-  [/sling/, () => [swish(1500, 0.22), { ...swish(900, 0.16), at: 0.16 }]],
-  [/crossbow/, () => [...latch(), spring(98), swish(2600, 0.12), ...blow('wood', 0.8, 0.8)]],
-  [/bow/, () => [spring(147), spring(221), swish(3100, 0.2)]],
-  [/air/, () => [n('white', 'band', [[0, 5200], [0.12, 1500]], 0.8, { attack: 0.001, decay: 0.16 }), tap(700)]],
-  [/shotgun/, () => bang(1.35, 0.75)],
+  [/sling|pebble/, () => [swish(1500, 0.22), { ...swish(900, 0.16), at: 0.16 }]],
+  [/crossbow|^bolt$/, () => [...latch(), spring(98), swish(2600, 0.12), ...blow('wood', 0.8, 0.8)]],
+  [/bow|arrow/, () => [spring(147), spring(221), swish(3100, 0.2)]],
+  [/air|pellet/, () => [n('white', 'band', [[0, 5200], [0.12, 1500]], 0.8, { attack: 0.001, decay: 0.16 }), tap(700)]],
+  [/shotgun|^shell$/, () => bang(1.35, 0.75)],
   [/flare/, () => [...bang(0.8, 0.25), n('white', 'band', [[0, 1400], [0.9, 3800]], 1.4, { at: 0.05, attack: 0.05, hold: 0.3, decay: 0.7, gain: 0.5 })]],
-  [/coil|rail/, () => [sine([[0, 240], [0.1, 1900]], { attack: 0.09, decay: 0.05, gain: 0.5 }), { ...n('white', 'high', 2400, 0.7, { attack: 0.001, decay: 0.14, drive: 3 }), at: 0.1 } as Layer, ...later([sine([[0, 150], [0.06, 50]], { decay: 0.2 })], 0.1)]],
+  [/coil|rail|slug/, () => [sine([[0, 240], [0.1, 1900]], { attack: 0.09, decay: 0.05, gain: 0.5 }), { ...n('white', 'high', 2400, 0.7, { attack: 0.001, decay: 0.14, drive: 3 }), at: 0.1 } as Layer, ...later([sine([[0, 150], [0.06, 50]], { decay: 0.2 })], 0.1)]],
   [/^/, () => bang(1, 0.6)],
 ];
 const SWINGS: readonly (readonly [RegExp, () => Layer[]])[] = [
@@ -77,6 +80,13 @@ const TOOLS: readonly (readonly [RegExp, (force: number) => Layer[]])[] = [
   [/rod|fish|bucket/, () => blow('water', 0.5)],
   [/^/, () => []],
 ];
+
+// ---- What plays in a home: everybody knows the call, and nobody its answer.
+const PLAYED_DOT = 0.15;
+const tune = (by: InstrumentKey, up: number, seconds: number, more: Partial<Layer> = {}): CueDef => ({
+  bus: 'ambience', level: -32, loop: seconds, range: 14, seen: 'the instrument is drawn in use',
+  make: () => morse('CQ').beats.flatMap(({ at, dots }, i) => (INSTRUMENTS[by].layers(hertz(CALL[i]! + up)) as Layer[]).map((l) => ({ ...l, ...more, ...((l.hold ?? 0) > 1 && { hold: dots * PLAYED_DOT, decay: 0.3 }), at: (l.at ?? 0) + 0.3 + at * PLAYED_DOT, gain: (l.gain ?? 1) * (dots > 1 ? 1 : 0.8) }) as Layer)),
+});
 
 // ---- Machines and places.
 const engine = (hz: number, rough: number): Layer[] => [
@@ -110,6 +120,8 @@ export const CUES: Record<string, CueDef> = {
   'ui.success': ui(() => [soft(D5), soft(D5 * 1.5, 0.1, 0.9)], -33, 'the notice is written'),
   'ui.warning': ui(() => [soft(D5 * 0.75), soft(D5 * 0.75, 0.16, 0.8)], -32, 'the notice is written'),
   'ui.error': ui(() => [soft(D5 * 0.5), soft(D5 * 0.5 * 0.944, 0.09, 0.9), tap(240, 0.8)], -32, 'the notice is written'),
+  'ui.refuse': ui(() => [tap(262), tap(208, 0.9, 0.075)], -34, 'the reason is written'),
+  'ui.switch': ui(() => latch(), -36, 'what it commands changes'),
   'ui.mark': ui(() => [n('white', 'band', [[0, 2100], [0.12, 3600]], 1.1, { attack: 0.02, hold: 0.05, decay: 0.07 }), n('white', 'band', [[0, 3300], [0.1, 1900]], 1.1, { at: 0.13, attack: 0.02, hold: 0.03, decay: 0.08, gain: 0.8 })], -37, 'the notebook or the chronicle says so'),
   'talk.hear': { bus: 'interface', level: -33, takes: 4, make: () => [soft(D5 / 2, 0, 0.8), n('pink', 'band', 900, 0.8, { attack: 0.02, decay: 0.1, gain: 0.5 })], seen: 'bubble above who speaks' },
 
@@ -135,6 +147,8 @@ export const CUES: Record<string, CueDef> = {
   'door.open': { bus: 'effects', level: -31, by: ['material'], takes: 3, range: 18, echo: 0.3, rank: 2, make: ({ material }) => (matterOf(material) === 'metal' ? [...latch(), { tone: 'saw', hz: [[0, 210], [0.3, 320], [0.5, 260]], rough: 0.4, formants: [[640, 60, 1], [1490, 90, 0.7]], at: 0.08, attack: 0.08, hold: 0.2, decay: 0.3, gain: 0.5 }, ...later(blow('metal', 0.3, 2.2), 0.42, 0.5)] : [...latch(0, 0.8), { tone: 'saw', hz: [[0, 92], [0.15, 148], [0.34, 117]], rough: 0.55, formants: [[520, 70, 1], [1240, 120, 0.6], [2300, 200, 0.2]], at: 0.07, attack: 0.05, hold: 0.16, decay: 0.2, gain: 0.45 }]), seen: 'the door opens' },
   'door.close': { bus: 'effects', level: -29, by: ['material'], takes: 3, range: 18, echo: 0.3, rank: 2, make: ({ material }) => [swish(420, 0.16, 0.4), ...later(blow(matterOf(material), 0.5, 1.7), 0.13), ...latch(0.16, 0.6)], seen: 'the door closes' },
   'chest.open': { bus: 'effects', level: -33, takes: 2, make: () => [...latch(0, 0.7), ...later(blow('wood', 0.3, 1.3), 0.09, 0.8)], seen: 'the chest opens' },
+  'chest.close': { bus: 'effects', level: -32, takes: 2, make: () => [...blow('wood', 0.4, 1.4), ...latch(0.05, 0.6)], seen: 'the chest closes' },
+  'home.paint': { bus: 'effects', level: -35, takes: 3, make: () => [swish(1900, 0.22), { ...swish(1500, 0.2, 0.8), at: 0.2 }], seen: 'the colour changes' },
   'trap.snap': { bus: 'effects', level: -24, make: () => [...blow('metal', 1, 0.7), ...later(blow('metal', 0.8, 0.9), 0.03), swish(3000, 0.05)], rank: 3, seen: 'the trap and the wound' },
 
   // Combat. `variant`: the weapon; `material`: what is touched.
@@ -145,11 +159,18 @@ export const CUES: Record<string, CueDef> = {
   'combat.hurt': { bus: 'effects', level: -25, by: ['variant'], takes: 4, make: ({ variant }) => (/shock/.test(variant) ? [{ tone: 'square', hz: 100, rough: 0.5, filters: [{ kind: 'high', hz: 900 }], swell: [38, 0.8], attack: 0.01, hold: 0.14, decay: 0.16 }, n('white', 'high', 3000, 0.7, { decay: 0.1, gain: 0.5 })] : /fire|heat/.test(variant) ? [n('pink', 'band', [[0, 500], [0.2, 1700]], 0.6, { attack: 0.05, hold: 0.1, decay: 0.3 }), crackleFor(0.4)] : [...blow('flesh', 0.9, 1.1), sine([[0, 96], [0.14, 52]], { decay: 0.2, gain: 0.8 })]), rank: 3, seen: 'the edge of the screen and the gauge' },
   'combat.block': hit(-26, { make: ({ material, intensity }) => blow(matterOf(material || 'metal'), intensity, 0.9) }),
   'combat.explosion': { bus: 'effects', level: -18, by: ['intensity'], takes: 2, make: ({ intensity }) => [...bang(1.5 + intensity, 1.2 + intensity), { grains: blow('earth', 0.5), n: 14, over: 1, at: 0.25, decay: 1.2, gain: 0.3 }], range: 60, rank: 3, echo: 0.7, caption: 'blast' },
+  'combat.parry': { bus: 'effects', level: -26, takes: 3, echo: 0.3, rank: 2, make: () => [...blow('metal', 1, 0.62), { modes: [[2640, 0.5, 1], [4190, 0.36, 0.6], [6870, 0.2, 0.3]], soft: 0.0001, gain: 0.6 }], seen: 'sparks, and the one who strikes is thrown back' },
+  'combat.glance': { bus: 'effects', level: -28, by: ['material'], takes: 3, echo: 0.15, make: ({ material }) => [...blow(matterOf(material), 0.25, 0.7), { ...swish(3900, 0.14), at: 0.012, gain: 0.7 }], seen: 'the mark says that it did not bite' },
+  'combat.empty': { bus: 'effects', level: -33, takes: 2, make: () => [tap(1750), ...latch(0.02, 0.4)], rank: 2, seen: 'the ammunition count' },
   'combat.kill': { bus: 'effects', level: -27, takes: 2, make: () => [...blow('flesh', 0.5, 1.5), ...later(blow('earth', 0.5, 1.2), 0.16)], rank: 2, seen: 'the creature falls' },
 
   'mob.call': mob('call', -27, 'mob'),
   'mob.threat': mob('threat', -24, 'threat'),
   'mob.cry': mob('cry', -25, 'mob'),
+  /** Somebody waits in the leaves. */
+  'mob.rustle': { bus: 'effects', level: -29, takes: 3, range: 16, rank: 3, make: () => [...blow('plant', 0.7), ...later(blow('plant', 0.5), 0.17, 0.7), { ...tap(820, 0.5), at: 0.29 }], caption: 'rustle' },
+  /** Two fingers in the mouth. */
+  'animal.whistle': { bus: 'effects', level: -30, range: 30, echo: 0.5, make: () => [sine([[0, 1450], [0.12, 2350], [0.2, 2300]], { attack: 0.02, hold: 0.14, decay: 0.06 }), sine([[0, 2250], [0.1, 1650], [0.32, 2700]], { at: 0.27, attack: 0.02, hold: 0.24, decay: 0.09 }), n('pink', 'band', 2400, 2, { attack: 0.02, hold: 0.45, decay: 0.1, gain: 0.12 })], seen: 'the animal comes' },
 
   // Radio. See `on-air.ts`.
   'radio.tune': { bus: 'radio', level: -37, by: ['signal'], takes: 3, make: ({ signal }) => AIR.tune(signal), seen: 'the ruler turns, signals rise in red' },
@@ -236,8 +257,24 @@ export const CUES: Record<string, CueDef> = {
   'mine.creak': { bus: 'effects', level: -28, takes: 3, make: () => [{ tone: 'saw', hz: [[0, 58], [0.35, 99], [0.6, 71], [1, 118]], rough: 0.7, formants: [[290, 45, 1], [690, 70, 0.8], [1510, 120, 0.3]], attack: 0.08, hold: 0.7, decay: 0.3 }, { ...blow('wood', 0.9, 1.2)[0]!, at: 0.86 }], rank: 3, echo: 0.7, caption: 'roof' },
   'mine.cracks': { bus: 'effects', level: -25, takes: 3, make: () => [0, 0.21, 0.3, 0.52].flatMap((at, i) => later(blow('stone', 1, 1.5 - i * 0.1), at, 0.7 + i * 0.1)), rank: 3, echo: 0.7, caption: 'roof' },
   'mine.collapse': { bus: 'effects', level: -19, takes: 2, wide: true, make: () => [{ ...n('brown', 'low', [[0, 900], [2.4, 160]], 0.7), attack: 0.12, hold: 0.8, decay: 2.2, gain: 1.6 } as Layer, { grains: blow('stone', 0.7, 1.9), n: 34, over: 1.7, pitch: 0.9, decay: 2.2, attack: 0.05 }], range: 50, rank: 3, echo: 0.9, caption: 'collapse' },
+  /** What the rock answers to the hammer: it rings over a vein, and says nothing where there is none. */
+  'mine.echo': { bus: 'effects', level: -29, by: ['intensity'], echo: 0.9, rank: 2, make: ({ intensity }) => [...blow('stone', 0.5), { modes: [[D5 * 2, 0.5 + intensity, 1], [D5 * 5.4, 0.3, 0.3 + intensity * 0.4]], soft: 0.0008, at: 0.14, gain: 0.35 + intensity * 0.5 }], seen: 'the reading of the instrument' },
+  'mine.dull': { bus: 'effects', level: -32, echo: 0.2, rank: 2, make: () => blow('earth', 0.5), seen: 'the reading of the instrument' },
+  'mine.water': { bus: 'effects', level: -26, echo: 0.7, rank: 3, make: () => [...blow('water', 0.9, 1.4), ...later(blow('water', 0.6, 1.1), 0.22, 0.8), n('white', 'band', [[0, 900], [0.5, 2100], [1.6, 1300]], 0.6, { attack: 0.15, hold: 0.7, decay: 0.9, gain: 0.7 })], seen: 'the notice, and the water' },
   'mine.gas': { bus: 'effects', level: -36, loop: 5, make: () => turn(5, { ...n('white', 'band', 6800, 1.2), swell: [0.7, 0.5] } as Layer), live: ({ intensity }) => ({ gain: intensity }), rank: 3, seen: 'the air gauge' },
   'mine.lift': { bus: 'effects', level: -33, loop: 4, make: () => turn(4, ...engine(38, 0.1), { grains: blow('metal', 0.3, 0.7).slice(0, 1), n: 9, over: 4, every: 0.05, gain: 0.5 }), range: 16, seen: 'the lift moves' },
+
+  // What plays in a home
+  'play.strings': tune('guitar', -12, 9),
+  'play.piano': tune('piano', 0, 9),
+  'play.reed': tune('reed', 0, 7),
+  /** One side only, and nobody turns it over. */
+  'play.record': { ...tune('piano', 0, 9), make: () => [...tune('piano', 0, 9, { filters: [{ kind: 'band', hz: 1300, q: 1.1 }] }).make({} as P), ...turn(9, { ...n('white', 'band', 2600, 0.8), gain: 0.012 } as Layer, { grains: [n('white', 'band', 3600, 1, { decay: 0.004 })], n: 40, over: 9, uneven: 0.95, gain: 0.05 })] },
+  'play.key': { ...tune('key', 0, 7), make: () => later(keyed('CQ CQ', D5, 0.09), 0.2) },
+  'play.clock': { bus: 'ambience', level: -40, loop: 4, range: 9, seen: 'the clock is drawn', make: () => Array.from({ length: 5 }, (_, i) => [tap(i % 2 ? 940 : 1180, 1, i), { ...tap(310, 0.6), at: i } as Layer]).flat() },
+  'play.chime': { bus: 'ambience', level: -38, loop: 9, range: 14, seen: 'the tubes are drawn', make: () => [0.4, 1.1, 1.3, 3.7, 4.9, 5.2].flatMap((at, i) => later(INSTRUMENTS.bell.layers(hertz([86, 81, 84, 79, 86, 74][i]!)), at, 1 - (i % 3) * 0.25)) },
+  /** Draughts, skittles, cups: small things put down by people who take their time. */
+  'play.pieces': { bus: 'ambience', level: -37, loop: 8, range: 10, seen: 'the game is drawn', make: () => [0.3, 1.9, 2.15, 4.4, 6.2, 6.5].flatMap((at, i) => later(blow(i % 3 ? 'wood' : 'bone', 0.3, 0.5), at, 1 - (i % 2) * 0.4)) },
 
   // The world
   'life.letter': { bus: 'effects', level: -33, make: () => [{ grains: blow('cloth', 0.4), n: 7, over: 0.7, every: 0.1, gain: 1 }, ...later(speak('pigeon', 'call'), 0.5, 0.7)], rank: 2, seen: 'the letter in the list' },
@@ -264,6 +301,17 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/fail|refus|error|denied|wrong|invalid/, 'ui.error'], [/warn|danger/, 'ui.warning'], [/done|success|complete|finish|level|learn|won|unlock|ready/, 'ui.success'],
   [/open/, 'ui.open'], [/close|shut/, 'ui.close'], [/hit|strike|hammer|chop|dig|mine|saw|knock|impact/, 'gather.hit'], [/step|walk|hoof/, 'step.dirt'],
 ];
+/** Names of other lots for a sound that is already here. */
+export const SAME: Record<string, string> = {
+  'ui.move': 'inv.move', 'ui.paper': 'ui.open', 'item.gain': 'inv.pick', 'item.use': 'inv.use', 'door.move': 'door.open', 'story.note': 'ui.mark',
+  'home.crate.open': 'chest.open', 'home.crate.shut': 'chest.close', 'home.undo': 'inv.pick', 'home.hang': 'build.repair', 'home.key': 'ui.switch', 'home.light': 'ui.switch', 'home.unlight': 'ui.switch',
+  'combat.boom': 'combat.explosion', 'combat.crash': 'gather.break', 'combat.impact': 'gather.hit', 'combat.guard': 'inv.equip', 'combat.refused': 'ui.refuse',
+  'mob.attack': 'mob.cry', 'mob.warn': 'mob.threat', 'mob.alarm': 'mob.threat', 'mob.dies': 'combat.kill', 'boss.tell': 'mob.threat', 'boss.phase': 'mob.threat', 'boss.leaves': 'mob.call', 'boss.hit': 'gather.break',
+  'mine.tap': 'gather.hit', 'mine.pick': 'gather.hit', 'mine.blast': 'combat.explosion', 'animal.eat': 'body.eat', 'animal.voice': 'mob.call', 'animal.step': 'step.hoof',
+};
+/** `home.play.<furniture>`: what is heard of each. */
+const PLAYED: readonly (readonly [RegExp, string])[] = [[/guitar|zither|violin|harp/, 'play.strings'], [/gurdy|squeeze|accordion|organ/, 'play.reed'], [/gramophone|jukebox|record/, 'play.record'], [/piano/, 'play.piano'], [/morse|key/, 'play.key'], [/clock/, 'play.clock'], [/chime|bell/, 'play.chime'], [/^/, 'play.pieces']];
+
 /** When no word helps: the most neutral sound of each area. */
 export const FAMILIES: Record<string, string> = {
   step: 'step.dirt', ui: 'ui.press', panel: 'ui.open', talk: 'talk.hear', inv: 'inv.move', item: 'inv.move', bag: 'inv.move', body: 'inv.use', player: 'inv.use', vitals: 'body.need', gather: 'gather.hit', craft: 'craft.start', work: 'craft.start', station: 'craft.start',
@@ -274,7 +322,9 @@ export const FAMILIES: Record<string, string> = {
 const LASTING: Record<string, string> = { air: 'air.wind', weather: 'air.wind', fire: 'machine.fire', machine: 'machine.hum', work: 'work.saw', craft: 'work.saw', station: 'work.saw', gather: 'work.saw', radio: 'radio.hiss', mine: 'work.drill', vehicle: 'machine.engine-car', home: 'machine.stove', water: 'air.stream', power: 'machine.engine' };
 
 /** What to play for a name: itself, or the nearest of its family when nobody has written it. `known`: it is in the list. */
-export function resolve(key: string, lasting = false): { key: string; known: boolean } {
+export function resolve(name: string, lasting = false): { key: string; known: boolean } {
+  if (lasting && name.startsWith('home.play.')) return { key: pick(PLAYED, name.slice(10)), known: true };
+  const key = SAME[name] ?? name;
   const def = CUES[key];
   if (def && !!def.loop === lasting) return { key, known: true };
   const [area = '', ...rest] = key.split('.');
@@ -290,7 +340,8 @@ const QUARTER = 4;
 export function paramsOf(def: CueDef, params: CueParams): P {
   const by = new Set(def.by);
   const near = (v: number): number => Math.round(Math.min(Math.max(v, 0), 1) * QUARTER) / QUARTER;
-  const word = String(params.variant ?? '').slice(0, 48);
+  // A lot may give the weapon as the thing it is made of: where one word counts, it is the one that was given.
+  const word = String(params.variant || (by.has('material') ? '' : params.material) || '').slice(0, 48);
   const voice = def.make === CUES['mob.call']!.make || def.make === CUES['mob.threat']!.make || def.make === CUES['mob.cry']!.make;
   return {
     intensity: by.has('intensity') ? near(params.intensity ?? 0.6) : 0.6,

@@ -19,7 +19,9 @@ const DRIVE = 2.8;
 const SIDE_TILES = 11;
 
 type Voice = { key: string; weight: number; ends: number; gain: GainNode; source: AudioBufferSourceNode };
-type Lasting = { key: string; def: CueDef; params: CueParams; source?: AudioBufferSourceNode; gain?: GainNode; low?: BiquadFilterNode; pan?: StereoPannerNode; gone?: boolean };
+type Lasting = { key: string; def: CueDef; params: CueParams; /** Has one of the places */ on: boolean; /** In range, so told */ near: boolean; nodes?: { source: AudioBufferSourceNode; gain: GainNode; low: BiquadFilterNode; pan: StereoPannerNode } };
+
+const live = ({ def, params }: Lasting): { gain?: number; low?: number; rate?: number } => def.live?.({ intensity: params.intensity ?? 1, signal: params.signal ?? 1, material: '', variant: '' }) ?? {};
 
 /** All the sound of the game, on any WebAudio context: the one of the page, or one that writes a file. */
 export class Engine implements SoundEngine {
@@ -39,6 +41,7 @@ export class Engine implements SoundEngine {
   #duckedUntil = 0;
   #voices: Voice[] = [];
   #lasting = new Map<string, Lasting>();
+  #awake: () => boolean;
   #last = new Map<string, { at: number; where: Vec | undefined; take: number }>();
   #ears: Vec = { x: 0, y: 0 };
   #volumes: Volumes | undefined;
@@ -46,10 +49,11 @@ export class Engine implements SoundEngine {
   /** Told of each sound that reaches the player, made ready or not. */
   #heard: (key: string, at: Vec | undefined, variant: string) => void;
 
-  constructor(ctx: BaseAudioContext, make: (job: Job) => Float32Array[] | Promise<Float32Array[]>, { now = () => ctx.currentTime, random = Math.random, seed = 1, heard = (_key: string, _at: Vec | undefined, _variant: string): void => undefined } = {}) {
+  constructor(ctx: BaseAudioContext, make: (job: Job) => Float32Array[] | Promise<Float32Array[]>, { now = () => ctx.currentTime, random = Math.random, seed = 1, awake = (): boolean => true, heard = (_key: string, _at: Vec | undefined, _variant: string): void => undefined } = {}) {
     this.ctx = ctx;
     this.#now = now;
     this.#random = random;
+    this.#awake = awake;
     this.#heard = heard;
     this.bank = new Bank(ctx, make);
     this.#master = ctx.createGain();
@@ -145,7 +149,10 @@ export class Engine implements SoundEngine {
     // Never twice the same take in a row.
     const take = takes > 1 ? ((before?.take ?? 0) + 1 + Math.floor(this.#random() * (takes - 1))) % takes : 0;
     this.#last.set(key, { at: now, where: params.at, take });
+    // The clock of a page that sleeps stands still: all it would have heard would come out at once when it wakes.
+    if (!this.#awake()) return;
     const start = (buffer: AudioBuffer): void => {
+      if (!this.#awake()) return;
       const late = this.#now() - now;
       if (late > (def.rank === 3 ? LATE * 3 : LATE)) return;
       this.#voice(key, def, buffer, heard, params);
@@ -200,7 +207,8 @@ export class Engine implements SoundEngine {
     const slot = `${name}#${id}`;
     const l = this.#lasting.get(slot);
     if (!params) {
-      if (l) this.#stop(slot, l);
+      if (l) this.#rest(l);
+      this.#lasting.delete(slot);
       return;
     }
     if (l) {
@@ -208,45 +216,58 @@ export class Engine implements SoundEngine {
       this.#move(l);
       return;
     }
-    if (this.#lasting.size >= MAX_LASTING) return;
-    const fresh: Lasting = { key, def: CUES[key]!, params };
-    this.#lasting.set(slot, fresh);
-    if (this.#near(params.at, fresh.def.range ?? 16)) this.#heard(key, params.at, String(params.variant ?? ''));
-    const begin = (buffer: AudioBuffer): void => void (fresh.gone || this.#begin(fresh, buffer));
-    const ready = this.bank.get({ t: 'cue', key, params: paramsOf(fresh.def, {}), take: 0 }, begin);
-    if (ready) begin(ready);
+    this.#lasting.set(slot, { key, def: CUES[key]!, params, on: false, near: false });
+    this.#allot();
+  }
+  /** Gives the places to what is in range and matters most; the others wait for theirs. */
+  #allot(): void {
+    const ranked: { l: Lasting; weight: number }[] = [];
+    for (const l of this.#lasting.values()) {
+      const near = this.#near(l.params.at, l.def.range ?? 16);
+      if (near && !l.near) this.#heard(l.key, l.params.at, String(l.params.variant ?? ''));
+      l.near = !!near;
+      // The one that has the place keeps it against its equals: two fires do not take turns.
+      if (near) ranked.push({ l, weight: (l.def.rank ?? 1) * 2 + near.gain * (live(l).gain ?? 1) + (l.on ? 0.15 : 0) });
+    }
+    const chosen = new Set(ranked.toSorted((a, b) => b.weight - a.weight).slice(0, MAX_LASTING).map(({ l }) => l));
+    for (const l of this.#lasting.values()) {
+      if (l.on && !chosen.has(l)) this.#rest(l);
+      if (l.on || !chosen.has(l)) continue;
+      l.on = true;
+      const begin = (buffer: AudioBuffer): void => void (l.on && !l.nodes && this.#begin(l, buffer));
+      const ready = this.bank.get({ t: 'cue', key: l.key, params: paramsOf(l.def, {}), take: 0 }, begin);
+      if (ready) begin(ready);
+    }
   }
   #begin(l: Lasting, buffer: AudioBuffer): void {
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
-    l.source = source;
-    l.gain = new GainNode(this.ctx, { gain: 0 });
-    l.low = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: 20_000, Q: 0.4 });
-    l.pan = new StereoPannerNode(this.ctx);
-    source.connect(l.gain).connect(l.low).connect(l.pan).connect(this.#buses[l.def.bus]);
+    l.nodes = { source, gain: new GainNode(this.ctx, { gain: 0 }), low: new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: 20_000, Q: 0.4 }), pan: new StereoPannerNode(this.ctx) };
+    source.connect(l.nodes.gain).connect(l.nodes.low).connect(l.nodes.pan).connect(this.#buses[l.def.bus]);
     // Two fires side by side do not crackle together.
     source.start(this.#now(), this.#random() * buffer.duration);
     this.#move(l);
   }
-  #move({ def, params, source, gain, low, pan }: Lasting): void {
-    if (!source) return;
+  #move(l: Lasting): void {
+    if (!l.nodes) return;
     const now = this.#now();
-    const near = this.#near(params.at, def.range ?? 16);
-    const live = def.live?.({ intensity: params.intensity ?? 1, signal: params.signal ?? 1, material: '', variant: '' }) ?? {};
-    gain!.gain.setTargetAtTime((near?.gain ?? 0) * (live.gain ?? 1), now, 0.25);
-    low!.frequency.setTargetAtTime(Math.min(near?.low ?? 900, live.low ?? 20_000), now, 0.25);
-    pan!.pan.setTargetAtTime(near?.pan ?? 0, now, 0.15);
-    source.playbackRate.setTargetAtTime(live.rate ?? 1, now, 0.3);
+    const near = this.#near(l.params.at, l.def.range ?? 16);
+    const { gain, low, rate } = live(l);
+    l.nodes.gain.gain.setTargetAtTime((near?.gain ?? 0) * (gain ?? 1), now, 0.25);
+    l.nodes.low.frequency.setTargetAtTime(Math.min(near?.low ?? 900, low ?? 20_000), now, 0.25);
+    l.nodes.pan.pan.setTargetAtTime(near?.pan ?? 0, now, 0.15);
+    l.nodes.source.playbackRate.setTargetAtTime(rate ?? 1, now, 0.3);
   }
-  #stop(slot: string, l: Lasting): void {
-    this.#lasting.delete(slot);
-    l.gone = true;
-    if (!l.source) return;
+  #rest(l: Lasting): void {
+    l.on = false;
+    if (!l.nodes) return;
+    const { source, gain, pan } = l.nodes;
+    delete l.nodes;
     const now = this.#now();
-    l.gain!.gain.setTargetAtTime(0, now, 0.2);
-    l.source.stop(now + 1.2);
-    l.source.addEventListener('ended', () => l.pan!.disconnect());
+    gain.gain.setTargetAtTime(0, now, 0.2);
+    source.stop(now + 1.2);
+    source.addEventListener('ended', () => pan.disconnect());
   }
 
   /** Several times a second. */
@@ -256,10 +277,12 @@ export class Engine implements SoundEngine {
       this.#duckedUntil = 0;
       this.#duck.gain.setTargetAtTime(1, now, 0.9);
     }
+    this.#allot();
     this.music.tick(now);
   }
   /** For the measurements and the tests. */
-  counts = (): { voices: number; lasting: number; notes: number; bytes: number; made: number; piece: Piece | undefined; playing: string[] } => ({ voices: this.#voices.length, lasting: this.#lasting.size, notes: this.music.sounding(this.#now()), bytes: this.bank.bytes, made: this.bank.made, piece: this.music.piece, playing: [...this.#voices.map((v) => v.key), ...[...this.#lasting.values()].map((l) => l.key)] });
+  counts = (): { voices: number; lasting: number; notes: number; bytes: number; made: number; piece: Piece | undefined; playing: string[] } => ({ voices: this.#voices.length, lasting: this.#playing().length, notes: this.music.sounding(this.#now()), bytes: this.bank.bytes, made: this.bank.made, piece: this.music.piece, playing: [...this.#voices.map((v) => v.key), ...this.#playing().map((l) => l.key)] });
+  #playing = (): Lasting[] => [...this.#lasting.values()].filter((l) => l.on);
 }
 /** Straight up to -4 dB, then bends, and never passes -0.4 dB. */
 const CEILING = Float32Array.from({ length: 4097 }, (_, i) => {

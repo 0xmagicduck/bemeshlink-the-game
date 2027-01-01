@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { FLAG, type Vec, chunkIdAt, CHUNK_TILES, dayFraction, daylight, deltaX, distance, hash, seasonAt } from '@bml/shared';
+import { FLAG, type ItemStack, type Vec, chunkIdAt, CHUNK_TILES, dayFraction, daylight, deltaX, distance, hash, seasonAt } from '@bml/shared';
 import { effect } from '@preact/signals';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import type { CueParams, SoundEngine, Situation } from '../../core/sound.ts';
@@ -13,8 +13,9 @@ const CONTACT = 'bml.contact';
 const ROUND = 10;
 /** Of one kind, at most: a street of lanterns is one sound. */
 const SAME = 2;
-/** ms: a sound given by a lot for what just happened takes the place of the one found here. */
+/** A sound given by a lot for what just happened takes the place of the one found here: within so many ms, and tiles. */
 const YIELD_MS = 90;
+const YIELD_TILES = 2;
 /** Seconds the receiver stays open after a hand has touched it. */
 const OPEN_MS = 9000;
 const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 1);
@@ -22,16 +23,51 @@ const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 
 /** What is used of the engine, which does not exist before the first touch. */
 export type Ear = Pick<Engine, 'cue' | 'sustain' | 'volumes' | 'situation' | 'once' | 'listen' | 'place' | 'tick'>;
 
+/** Before the first touch there is no engine: what lasts waits for it, all the rest is said to nobody. */
+export function untilTouched(): { ear: Ear; touched(engine: Ear): void } {
+  let engine: Ear | undefined;
+  const early = new Map<string, Parameters<Ear['sustain']>>();
+  return {
+    ear: {
+      cue: (key, params) => engine?.cue(key, params),
+      sustain(...asked) {
+        const [key, id, params] = asked;
+        if (engine) engine.sustain(...asked);
+        else if (params) early.set(`${key}#${id}`, asked);
+        else early.delete(`${key}#${id}`);
+      },
+      volumes: (v) => engine?.volumes(v),
+      situation: (s) => engine?.situation(s),
+      once: (piece, mood) => engine?.once(piece, mood),
+      listen: (at) => engine?.listen(at),
+      place: (place) => engine?.place(place),
+      tick: () => engine?.tick(),
+    },
+    touched(next) {
+      engine = next;
+      for (const asked of early.values()) next.sustain(...asked);
+      early.clear();
+    },
+  };
+}
+
 /**
  * What nobody has to say: the country, the machines, the creatures, the air of the radio, and what the server tells. Each
  * lot remains free to say it better with a cue of its own at the same moment: this one then keeps quiet.
  */
 export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
-  let spoke = 0;
+  /** Hooves that their own lot gives are not given twice. */
+  let hooves = true;
+  /** What the lots have just said by themselves. */
+  let spoke: { key: string; known: boolean; at: Vec | undefined; when: number }[] = [];
+  const area = (key: string): string => key.slice(0, key.indexOf('.'));
+  /** The same thing, at the same place. A name that nobody has made stands for all its family. */
+  const spoken = (key: string, at: Vec | undefined): boolean =>
+    spoke.some((s) => performance.now() - s.when <= YIELD_MS && (s.key === key || (!s.known && area(s.key) === area(key))) && (!s.at || !at || distance(s.at, at) <= YIELD_TILES));
   const say = {
     cue(key: string, params: CueParams = {}): void {
       // The lots that come after this one in the same message must have had their say.
-      setTimeout(() => performance.now() - spoke > YIELD_MS && engine.cue(key, params));
+      setTimeout(() => spoken(resolve(key).key, params.at) || engine.cue(key, params));
     },
   };
   const entity = (id: number): ClientEntity | undefined => ctx.state.entities.get(id);
@@ -40,6 +76,13 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   const level = (): number => me()?.comps.pos?.level ?? 0;
   const itemKey = (id: number | undefined): string => content.items.byId(id ?? 0)?.key ?? '';
   const creature = (e: ClientEntity): string => (content.mobs.byId(e.def) ?? content.bosses.byId(e.def) ?? content.animals.byId(e.def))?.key ?? '';
+  /** A lot may name the blow, or nothing: the throat is that of the beast that stands there. */
+  const throated = (params: CueParams): CueParams => {
+    const named = String(params.variant ?? '');
+    if (!params.at || content.mobs.get(named) || content.bosses.get(named) || content.animals.get(named)) return params;
+    const beast = [...ctx.state.entities.values()].filter((e) => creature(e) && distance(e.shown, params.at!) < 6).toSorted((a, b) => distance(a.shown, params.at!) - distance(b.shown, params.at!))[0];
+    return beast ? { ...params, variant: creature(beast) } : params;
+  };
   const boss = (e: ClientEntity): boolean => e.kind === 'mob' && !!content.bosses.byId(e.def);
 
   // ---- The ears
@@ -81,7 +124,8 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   const moved = new Map<number, { at: Vec; when: number; pace: number; hoof: number }>();
   setInterval(() => {
     if (!ctx.state.playing.peek()) {
-      for (const group of ['air', 'near', 'road', 'radio']) lasting(group, []);
+      lifts.clear();
+      for (const group of ['air', 'near', 'road', 'radio', 'gas', 'lift']) lasting(group, []);
       return;
     }
     const now = around();
@@ -93,6 +137,7 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       engine.cue(cue, { at: { x: here().x + Math.cos(turn) * far, y: here().y + Math.sin(turn) * far } });
     }
     near(now);
+    hoists();
   }, 1000);
 
   /** Water, fires and machines within reach of the ear. */
@@ -121,6 +166,14 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
     lasting('near', list);
   };
 
+  /** When each lift on its way arrives. */
+  const lifts = new Map<number, number>();
+  /** Nobody tells the end to who has walked away: out of sight, or arrived, it stops. */
+  const hoists = (): void => {
+    for (const [id, arrives] of lifts) if (!entity(id) || arrives < ctx.state.now()) lifts.delete(id);
+    lasting('lift', [...lifts.keys()].map((id) => ({ key: 'mine.lift', id, params: { at: entity(id)!.shown } })));
+  };
+
   /** Carriers that move, and the feet of animals. */
   setInterval(() => {
     const when = performance.now();
@@ -132,7 +185,7 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       const pace = last ? last.pace * 0.6 + (Math.min(way / Math.max((when - last.when) / 1000, 0.05), 20)) * 0.4 : 0;
       let hoof = (last?.hoof ?? 0) + way;
       if (e.kind === 'animal' && hoof > 1.1) {
-        if (/horse|donkey|mule|cow|ox|deer|sheep|goat|pig/.test(creature(e))) engine.cue('step.hoof', { at: e.shown });
+        if (hooves && /horse|donkey|mule|cow|ox|deer|sheep|goat|pig/.test(creature(e))) engine.cue('step.hoof', { at: e.shown });
         hoof = 0;
       }
       moved.set(e.id, { at: { x: e.shown.x, y: e.shown.y }, when, pace, hoof });
@@ -219,7 +272,8 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
       }
     }
   });
-  ctx.on('effect', (m) => say.cue(m.key, { at: m.pos, intensity: m.power / 255 }));
+  // An effect that is not the name of a sound is for its lot, which draws it and gives it one.
+  ctx.on('effect', (m) => resolve(m.key).known && say.cue(m.key, { at: m.pos, intensity: m.power / 255 }));
   ctx.on('combat.hit', (m) => {
     const e = entity(m.target);
     if (!e) return;
@@ -229,13 +283,23 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   });
 
   // ---- Hands and sheets
+  const held = new Map<number, (ItemStack | undefined)[]>();
+  ctx.on('inv.container', ({ container }) => void held.set(container.id, [...container.slots]));
+  ctx.on('inv.close', ({ container }) => void held.delete(container));
   ctx.on('inv.slots', ({ container, slots }) => {
     const bag = ctx.state.containers.peek().get(container);
-    const thing = slots.find((s) => s.stack)?.stack;
+    const had = held.get(container) ?? [];
+    held.set(container, had);
+    const changed = slots.filter(({ slot, stack }) => had[slot]?.item !== stack?.item || had[slot]?.qty !== stack?.qty);
+    const more = changed.find(({ slot, stack }) => stack && (had[slot]?.item !== stack.item || had[slot].qty < stack.qty))?.stack;
+    const thing = more ?? changed.find((s) => s.stack)?.stack;
+    for (const { slot, stack } of slots) had[slot] = stack;
+    // A tool that wears is not a tool that moves.
+    if (!changed.length) return;
     if (!bag || (bag.entity !== undefined && bag.entity !== ctx.state.me.peek()?.id)) return;
     if (bag.kind === 'gear') say.cue('inv.equip', { material: itemKey(thing?.item) });
     else if (ctx.ui.opened.peek()) say.cue('inv.move', { material: itemKey(thing?.item) });
-    else if (thing) say.cue('inv.pick', { material: itemKey(thing.item) });
+    else if (more) say.cue('inv.pick', { material: itemKey(more.item) });
   });
   const done = new Map<number, number>();
   ctx.on('craft.state', (m) => {
@@ -281,7 +345,11 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
   ctx.on('mine.warning', (m) => say.cue(SIGNS[m.sign], { at: m.pos }));
   ctx.on('mine.collapse', (m) => say.cue('mine.collapse', { at: m.pos, intensity: Math.min(m.radius / 6, 1) }));
   ctx.on('mine.air', (m) => lasting('gas', m.gas > 15 ? [{ key: 'mine.gas', id: 0, params: { intensity: Math.min(m.gas / 60, 1) } }] : []));
-  ctx.on('lift.state', (m) => lasting(`lift${m.entity}`, m.to !== undefined && entity(m.entity) ? [{ key: 'mine.lift', id: 0, params: { at: entity(m.entity)!.shown } }] : []));
+  ctx.on('lift.state', (m) => {
+    if (m.to === undefined) lifts.delete(m.entity);
+    else lifts.set(m.entity, m.arrivesAt);
+    hoists();
+  });
 
   // ---- The air
   type Node = { id: number; band: string; freq: number; on: boolean; txPower: number };
@@ -388,11 +456,13 @@ export function listen(ctx: ClientContext, engine: Ear): SoundEngine {
 
   return {
     cue(key, params) {
-      // Steps and the press of a button say nothing of what just happened.
-      if (!/^(step|ui\.act|radio|sky)/.test(key)) spoke = performance.now();
+      const { key: sound, known } = resolve(key);
+      const when = performance.now();
+      spoke = [...spoke.filter((s) => when - s.when <= YIELD_MS), { key: sound, known, at: params.at, when }];
+      if (sound === 'step.hoof') hooves = false;
       if (key === 'radio.tune') touched = performance.now();
-      if (!resolve(key).known && ctx.test.peek()) console.warn(`m-audio: nobody has made "${key}" yet`);
-      engine.cue(key, params);
+      if (!known && ctx.test.peek()) console.warn(`m-audio: nobody has made "${key}" yet`);
+      engine.cue(key, sound.startsWith('mob.') ? throated(params) : params);
     },
     sustain: (key, id, params) => engine.sustain(key, id, params),
     volumes: (volumes) => engine.volumes(volumes),

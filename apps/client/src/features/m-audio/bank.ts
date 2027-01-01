@@ -1,5 +1,5 @@
 import { hash } from '@bml/shared/rules/rng';
-import { type Job as CueJob, made } from './cues.ts';
+import { CUES, type Job as CueJob, made } from './cues.ts';
 import { type Made, RATE, render } from './dsp.ts';
 import { type InstrumentKey, note } from './instruments.ts';
 
@@ -73,8 +73,16 @@ export class Bank {
   }
 }
 
-/** Makes the sounds beside the game, which never waits for them. Without a worker, they are made here. */
+/**
+ * Two benches. What has just happened must be heard at once, and a country or a piece of music asks for seconds of work:
+ * behind it, the first blow of a fight would come too late to be played.
+ */
 export function workshop(): (job: Job) => Promise<Float32Array[]> {
+  const [quick, slow] = [bench(), bench()];
+  return (job) => (job.t === 'cue' && !CUES[job.key]!.loop ? quick : slow)(job);
+}
+/** Makes the sounds beside the game, which never waits for them. Without a worker, they are made here. */
+function bench(): (job: Job) => Promise<Float32Array[]> {
   let next = 0;
   const waiting = new Map<number, { job: Job; done(sides: Float32Array[]): void; failed(reason: unknown): void }>();
   let worker: Worker | undefined;
