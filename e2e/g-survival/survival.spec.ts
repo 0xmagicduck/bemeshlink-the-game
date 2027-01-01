@@ -85,10 +85,17 @@ test('one fells a tree with an axe, and what it gives is in the bag', async ({ p
 });
 
 test('there is no dial before the crystal receiver, built at a workbench', async ({ page }) => {
-  const { p, x, y } = await begin(page, { wood: 10, stone: 10, plank: 10, cord: 10, 'crystal-detector': 1, 'tuning-coil': 1, earphone: 1, 'long-wire-antenna': 1 }, 60);
+  const { p } = await begin(page, { wood: 10, stone: 10, plank: 10, cord: 10, 'crystal-detector': 1, 'tuning-coil': 1, earphone: 1, 'long-wire-antenna': 1 }, 60);
   const dial = page.getByRole('slider', { name: 'Fréquence' });
   await expect(dial).toHaveCount(0);
-  await raise(page, 'Établi', [{ x, y: y - 1 }]);
+  // With the keyboard alone: B for the legend, then one aims by standing, F turns, E puts down.
+  await page.keyboard.press('b');
+  await page.getByRole('button', { name: /^Établi,/ }).press('Enter');
+  await page.getByRole('button', { name: 'Choisir l’endroit' }).press('Enter');
+  await page.keyboard.press('f');
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: 'Poser' })).toHaveAttribute('aria-disabled', 'false');
+  await page.keyboard.press('e');
   await use(page, 'Établi', 'Fabriquer');
   await page.getByRole('button', { name: /^Poste à galène/ }).click();
   await page.getByRole('tabpanel').getByRole('button', { name: 'Fabriquer', exact: true }).click();

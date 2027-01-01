@@ -59,13 +59,13 @@ export function feel(ctx: ClientContext, m: Model): void {
       }
       const on = ctx.scene.toScreen(f.on);
       f.text.visible = age >= 0;
-      f.text.position.set(Math.round(on.x), Math.round(on.y - view.scale * (0.9 + 0.6 * Math.max(age, 0))));
+      f.text.position.set(Math.round(on.x), Math.round(on.y - view.scale * (0.9 + 0.6 * Math.max(age, 0)) - f.line * 18));
       f.text.alpha = age < 0.7 ? 1 : (1 - age) / 0.3;
     }
   });
 
   // ---- What it gave --------------------------------------------------------------------------------------------------
-  const fruits = new Set<{ text: Text; on: Vec; since: number }>();
+  const fruits = new Set<{ text: Text; on: Vec; since: number; /** One above the other */ line: number }>();
   let held: Map<number, number> | undefined;
   let worked = { until: 0, on: { x: 0, y: 0 } as Vec };
   const shown = (): Vec => m.here() ?? { x: 0, y: 0 };
@@ -77,7 +77,7 @@ export function feel(ctx: ClientContext, m: Model): void {
     const before = held;
     held = now;
     if (!before || performance.now() > worked.until) return;
-    let n = [...fruits].filter((f) => f.since > performance.now() - 300).length;
+    let line = Math.max(-1, ...[...fruits].map((f) => f.line));
     for (const [item, qty] of now) {
       const more = qty - (before.get(item) ?? 0);
       if (more <= 0) continue;
@@ -86,7 +86,7 @@ export function feel(ctx: ClientContext, m: Model): void {
       text.anchor.set(0.5, 1);
       text.visible = false;
       ctx.scene.layer(400).addChild(text);
-      fruits.add({ text, on: { ...on }, since: performance.now() + n++ * 220 });
+      fruits.add({ text, on: { ...on }, since: performance.now() + ++line * 120, line });
       ctx.sound.cue('item.gain', { material: content.items.byId(item)?.tags?.[0] ?? '' });
     }
   });
