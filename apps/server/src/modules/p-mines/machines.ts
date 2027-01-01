@@ -160,7 +160,8 @@ export function working(ctx: ServerContext, store: Store) {
     for (let level = here.level + levels; level >= here.level - levels; level--) if (level < 0 && level >= -15) found.push(...store.near({ ...here, level }, range));
     const readings = found
       .toSorted((a, b) => distance(a, here) + Math.abs(a.level - here.level) * 12 - distance(b, here) - Math.abs(b.level - here.level) * 12)
-      .slice(0, 8)
+      // The nearest: more would be a map, and nobody could read it.
+      .slice(0, 4)
       .map((v) => prospect({ ...v, x: v.x + 0.5, y: v.y + 0.5 }, here, spread, (hash(v.id % 0x7fffffff, Math.floor(here.x / 8), Math.floor(here.y / 8)) % 2001) / 1000 - 1));
     ctx.send(p.id, 'prospect.result', { at: Math.round(now), readings });
   });

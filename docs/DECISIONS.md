@@ -263,4 +263,4 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Au pied d'une échelle, on grimpe ; appuyé contre la paroi, on la creuse.** Le même bouton fait les deux.
 - **Au plus quatre tuiles finies par tick** dans un processus : au-delà, elles attendent le suivant. Personne ne le sent, et la boucle garde son temps.
 - **Enfermé par un éboulement ou par un mur qu'on a bâti autour de lui, on perce au-dessus de sa propre tête**, même sur la terre d'un autre, et nulle part ailleurs : c'est une sortie, pas une entrée dans la base du voisin.
-- **Sur le cadran de l'instrument, un filon d'un autre étage est plus pâle.**
+- **Un sondage ne rend que les quatre filons les plus proches**, plus pâles quand ils sont à un autre étage : au-delà, ce serait une carte, et illisible.
