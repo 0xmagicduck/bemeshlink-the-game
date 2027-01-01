@@ -40,8 +40,9 @@ async function page(c: TestClient, test_: (r: ServerMessages['radio.room']) => b
   await c.until('an answer of the room', () => c.log.some((m) => m.name === 'radio.room' && test_(m.data as ServerMessages['radio.room'])), 40_000);
   return c.next('radio.room', test_);
 }
-async function person(at: Vec, ...items: string[]): Promise<TestClient> {
-  const c = await TestClient.guest(game.ports[1]!, at);
+const person = (at: Vec, ...items: string[]): Promise<TestClient> => personOn(1, at, ...items);
+async function personOn(process: number, at: Vec, ...items: string[]): Promise<TestClient> {
+  const c = await TestClient.guest(game.ports[process]!, at);
   for (const key of items) await c.command('give', item(key), 1);
   return c;
 }
@@ -142,7 +143,8 @@ test('whoever arrives before the radio knows where to write to him still gets hi
   const { directory } = holder.players;
   const get = directory.get.bind(directory);
   const late = vi.spyOn(directory, 'get').mockImplementation((id) => ([ada!.id, bob!.id].includes(id) ? get(id) : undefined));
-  const carl = await person(at, 'mesh-companion');
+  // Not through the holder: it does not know where he is either, and could not hand him his things.
+  const carl = await personOn(game.cores.findIndex((core) => core !== holder), at, 'mesh-companion');
   await wait(2500);
   late.mockRestore();
   await lora(carl);

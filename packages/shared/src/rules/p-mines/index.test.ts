@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FALL_MS, FULL, STALE, TILE_LITRES, airLoss, drillRun, gasLeft, oreWeight, oxygenAt, prospect, propReaches, roofStrain, signAt, spans, veinContent, veinTiles, waterAt } from './index.ts';
+import { AIR, FALL_MS, FULL, STALE, TILE_LITRES, airLoss, drillRun, gasLeft, oreWeight, oxygenAt, prospect, propReaches, roofStrain, signAt, spans, veinContent, veinTiles, waterAt } from './index.ts';
 
 /** A plan of a level: `.` is dug. */
 const plan = (...rows: string[]) => (x: number, y: number): boolean => rows[y]?.[x] === '.';
@@ -38,6 +38,8 @@ test('air comes from the shaft, thins out on the way, goes round nothing and thr
   expect(oxygenAt(gallery, shaft, { x: 3, y: 3 }, loss)).toBe(STALE);
   // A fan nearer than the shaft counts for more.
   expect(oxygenAt(gallery, (x, y) => shaft(x, y) ?? (x === 8 && y === 2 ? 95 : undefined), { x: 8, y: 3 }, 5)).toBe(90);
+  // A cavern too vast to be breathed empty.
+  expect(oxygenAt(() => true, () => undefined, { x: 0, y: 0 }, loss)).toBeGreaterThan(AIR.thin);
 });
 
 test('gas leaves with moving air, and stays in still air', () => {
