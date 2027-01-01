@@ -95,6 +95,8 @@ void main() {
       else if (k == ${LOOK.rock}) { rock += w; rockColor += t.rgb * w; }
       else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
     }
+    /* Dug by hand, tile by tile: a hole of one tile must show, and a gallery be as wide as the one who walks in it. */
+    if (uSurface < .5) rock -= .14;
     if ((near & ${BY_ROAD}) != 0) {
       road = 0.;
       /* Nature wanders, a road was drawn with a ruler: its own outline, from the point itself: see road.ts. */

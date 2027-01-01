@@ -98,6 +98,8 @@ export type ClientContext = {
      * their `light` is already there, and the lamp of each player too.
      */
     light(at: Vec, tiles: number, /** 0..1 */ strength?: number): void;
+    /** What a player carries to see with. Undefined: as the others say, or the lamp everybody has. The last one to answer wins. */
+    lamp(of: (player: ClientEntity) => { tiles: number; /** 0..1 */ strength: number } | undefined): void;
     /** Debris, sparks, splashes. Nothing with reduced motion. */
     burst(at: Vec, burst: Burst): void;
     /** Pushes the camera by so many pixels, 3 at most, and lets it come back: the weight of a blow. Nothing with reduced motion. */

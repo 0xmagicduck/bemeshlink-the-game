@@ -1,0 +1,13 @@
+.mine-breath { display: grid; justify-items: end; gap: 0.125rem; text-align: right; }
+.mine-bad { color: var(--hurt); font-weight: 700; }
+.mine-lamp { display: flex; align-items: center; gap: 0.5rem; font-variant-numeric: tabular-nums; }
+.mine-lamp span { display: grid; }
+.mine-flame { width: 1.125rem; height: 1.875rem; fill: var(--lamp); filter: drop-shadow(0 0 2px var(--deep)); shape-rendering: crispEdges; }
+.mine-flame .mine-brass { fill: var(--muted); }
+.mine-flame-gas { fill: #76a5bf; }
+.mine-echo { max-width: 15rem; }
+.mine-echo h3 { color: var(--text); }
+.mine-echo ul { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.mine-echo li { display: grid; grid-template-columns: 2rem 1fr; gap: 0.5rem; align-items: center; }
+.mine-echo canvas { width: 2rem; height: 2rem; image-rendering: pixelated; }
+.mine-echo small { display: block; font-size: 0.8125rem; }

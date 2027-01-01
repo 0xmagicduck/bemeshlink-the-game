@@ -27,7 +27,6 @@ const here = (c: TestClient): Pos => ({ x: Math.floor(c.pos.x), y: Math.floor(c.
 const last = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K] | undefined => c.log.findLast((m) => m.name === name)?.data as ServerMessages[K] | undefined;
 const all = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K][] => c.log.filter((m) => m.name === name).map((m) => m.data as ServerMessages[K]);
 const core = (at: Vec) => game.cores.find((c) => c.world.zones.has(zoneIdAt(at.x, at.y)))!;
-const avatar = (c: TestClient) => game.cores.flatMap((g) => g.world.players.get(c.id) ?? [])[0]!;
 
 async function at(c: TestClient, pos: Pos): Promise<void> {
   await c.command('tp', pos.x, pos.y, pos.level);
@@ -289,9 +288,10 @@ test('a cage takes people and carts to the levels dug under it, rails carry the 
   const lift = core(o).world.structuresAt(o.x + 1, o.y, 0)[0]!;
   await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
   ada.log.length = 0;
-  ada.send('lift.go', { entity: lift.id, level: -2 });
+  ada.send('lift.go', { entity: lift.id, level: 0 });
   expect((await ada.next('toast')).text.key).toBe('mines.liftNowhere');
-  ada.send('lift.go', { entity: lift.id, level: -1 });
+  // All the way down: as far as it was dug.
+  ada.send('lift.go', { entity: lift.id, level: -15 });
   await ada.until('down', () => ada.pos.level === -1);
   // From below she calls it with the cage she sees there.
   await ada.until('the cage below', () => ada.entities.has(cages[0]!.id));

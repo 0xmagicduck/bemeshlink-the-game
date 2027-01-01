@@ -99,11 +99,6 @@ export async function boot(): Promise<void> {
     const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
     return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
-  tileProviders.push(({ x, y }, { object }) => {
-    const def = content.objects.byId(object);
-    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
-    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
-  });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));
   net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && code !== 'error.banned' && ui.toast('error', t(code)));
 
@@ -153,7 +148,7 @@ export async function boot(): Promise<void> {
     tileActions: (provider) => void tileProviders.push(provider),
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
-    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
+    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), lamp: (of) => scene.lamp(of), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
     sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), people: (draw) => void (sprites.dressed = draw), grounds: (color) => void (sprites.ground = color), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
@@ -165,6 +160,12 @@ export async function boot(): Promise<void> {
     addTexts(feature.i18n);
     feature.setup(context(lot));
   }
+  // After those of the lots: at the bottom of a shaft, whoever leans on the wall means the wall.
+  tileProviders.push(({ x, y }, { object }) => {
+    const def = content.objects.byId(object);
+    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
+    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
+  });
   const act = (): void => {
     const target = nearest();
     if (!target) return;

@@ -122,10 +122,10 @@ const track = (ends: readonly ('e' | 's' | 'w' | 'n')[], more?: (g: Pic) => void
       return more?.(g);
     }
     const way = (across: boolean): void => {
-      for (let i = 4; i < 32; i += 8) across ? sleeper(i, 16, 0) : sleeper(16, i, 90);
+      for (let i = 4; i < 32; i += 8) sleeper(...((across ? [i, 16, 0] : [16, i, 90]) as [number, number, number]));
     };
     const bars = (across: boolean): void => {
-      for (const at of [10, 21]) across ? g.f(0, at, 32, 2, 'steel', 1).f(0, at, 32, 1, 'steel', 4) : g.f(at, 0, 2, 32, 'steel', 1).f(at, 0, 1, 32, 'steel', 4);
+      for (const at of [10, 21]) for (const [thick, tone] of [[2, 1], [1, 4]] as const) g.f(...((across ? [0, at, 32, thick] : [at, 0, thick, 32]) as [number, number, number, number]), 'steel', tone);
     };
     const ways = [...new Set(ends.map(flat))];
     ways.forEach(way);

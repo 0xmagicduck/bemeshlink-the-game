@@ -82,7 +82,7 @@ export function hauling(ctx: ServerContext, machines: Machines) {
     }
   });
   ctx.guard('structure.remove', (_p, e) => (defOf(e)?.lift && !e.ghost && liftOf(e).top !== undefined ? 'mines.liftFromTop' : undefined));
-  ctx.intent('lift.go', (p, { entity, level }) => {
+  ctx.intent('lift.go', (p, { entity, level: asked }) => {
     const e = ctx.entities.get(entity);
     if (!e || !defOf(e)?.lift) return ctx.toast(p.id, 'warning', 'error.gone');
     if (!mayUse(ctx, p, e)) return;
@@ -91,8 +91,11 @@ export function hauling(ctx: ServerContext, machines: Machines) {
     const lift = liftOf(top);
     const now = Math.round(ctx.clock.now());
     const here = lift.level ?? top.pos.level;
+    const floors = landings(top).map((l) => l.pos.level);
+    // "All the way down" is asked without knowing how far that is.
+    const level = Math.min(Math.max(asked, Math.min(...floors)), Math.max(...floors));
     if (lift.to !== undefined) return ctx.toast(p.id, 'info', 'mines.liftBusy');
-    if (!landings(top).some((l) => l.pos.level === level) || (level === here && level === p.pos.level)) return ctx.toast(p.id, 'warning', 'mines.liftNowhere');
+    if (level === here && level === p.pos.level) return ctx.toast(p.id, 'warning', 'mines.liftNowhere');
     if (!machines.powered(top)) return ctx.toast(p.id, 'warning', 'mines.noPower');
     Object.assign(lift, { to: level, arrivesAt: now + Math.abs(level - here) * defOf(top)!.lift!.seconds * 1000 });
     ctx.touch(top);

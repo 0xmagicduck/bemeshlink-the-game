@@ -28,6 +28,7 @@ const AHEAD = 5;
 /** Beyond this distance from the origin, a position in pixels would lose its fractions in a float32. */
 const FAR_TILES = 2048;
 const LAMP_TILES = 5;
+type Lamp = (player: ClientEntity) => { tiles: number; strength: number } | undefined;
 const WINDOW_TILES = 3.4;
 const ROOF_MS = 180;
 /** Tiles out of a hundred with a drawing on their ground. */
@@ -61,6 +62,7 @@ export class Scene {
   #frames: ((ms: number, view: View) => void)[] = [];
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
   #light = new LightMap();
+  #lamps: Lamp[] = [];
   #walls: Walls & { key: string } = { key: '', x: 0, y: 0, w: 0, h: 0, cells: new Uint8Array() };
   #falling: Falling;
   #extra: (Vec & { tiles: number; strength: number })[] = [];
@@ -157,6 +159,9 @@ export class Scene {
   onTap(priority: number, handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void): void {
     this.#taps.push({ priority, handler });
     this.#taps.sort((a, b) => b.priority - a.priority);
+  }
+  lamp(of: Lamp): void {
+    this.#lamps.push(of);
   }
   light(at: Vec, tiles: number, strength = 1): void {
     this.#extra.push({ x: at.x, y: at.y, tiles, strength });
@@ -567,7 +572,10 @@ export class Scene {
         const { flags = 0, power, pos } = e.comps;
         const lit = e.kind === 'structure' ? (power && !(power.on && power.supplied) ? 0 : (content.structures.byId(e.def)?.light ?? 0)) : 0;
         if (lit && pos) add(e.shown, lit * breath);
-        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, LAMP_TILES, 0.85);
+        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) {
+          const lamp = this.#lamps.map((of) => of(e)).findLast((l) => l);
+          add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, lamp?.tiles ?? LAMP_TILES, lamp?.strength ?? 0.85);
+        }
       }
       for (const l of this.#extra) add(l, l.tiles, l.strength);
     }

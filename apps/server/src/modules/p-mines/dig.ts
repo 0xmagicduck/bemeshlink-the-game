@@ -8,12 +8,14 @@ import { type Store, oreOf } from './store.ts';
 import { AROUND, type Carried, REACH, RING, type Tile, centre, defOf, groundAt, isOpen, mayDig, objectAt, occupied, offset, tileAt, toolOf, wear } from './tools.ts';
 
 type Way = ClientMessages['dig.start']['way'];
-type Job = { at: Tile; way: Way; startedAt: number; endsAt: number };
+type Job = { at: Tile; way: Way; startedAt: number; endsAt: number; /** Of the next blow */ blow: number };
 type Fall = { at: Tile; since: number; sign: Sign | undefined; by?: number };
 /** Without the right tool: stones, nails, patience. Nobody is ever walled in, and nobody mines that way. */
 const BARE_HANDS = 5;
 /** Tiles finished in one tick, by everybody: the others wait for the next one, and nobody sees a tenth of a second. */
 const A_TICK = 4;
+/** Between two swings of a pick, for those who look. */
+const BLOW_MS = 900;
 const XP = 2;
 const FATIGUE = 0.35;
 /** Tiles at which a roof is heard. */
@@ -106,7 +108,7 @@ export function digging(ctx: ServerContext, store: Store) {
     stop(p.id);
     if ('refused' in found) return ctx.toast(p.id, 'warning', found.refused);
     const now = Math.round(ctx.clock.now());
-    const job = { at, way, startedAt: now, endsAt: now + Math.round(found.seconds * 1000) };
+    const job = { at, way, startedAt: now, endsAt: now + Math.round(found.seconds * 1000), blow: now + BLOW_MS };
     jobs.set(p.id, job);
     tell(p.id, job);
     swing(p, at);
@@ -189,6 +191,9 @@ export function digging(ctx: ServerContext, store: Store) {
         jobs.delete(id);
         finish(p, job);
         tell(id, undefined, job);
+      } else if (now >= job.blow) {
+        job.blow = now + BLOW_MS;
+        swing(p, job.at);
       }
     }
   });

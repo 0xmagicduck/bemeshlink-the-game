@@ -232,3 +232,28 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot P : mines
+
+- **Chaque étage a sa roche** : roche altérée, schiste, grès, calcaire, granite, puis basalte jusqu'à -15. Plus profond, c'est plus dur et le minerai vaut plus : spodumène (lithium) dès -4, ilménite (titane) dès -5. Les ferrailles de la surface en donnent toujours un peu : on peut se passer de la mine, pas longtemps.
+- **La masse est sombre et ce qui est creusé est clair**, comme sur un relevé de grotte. Sous -1, la lumière de la surface se perd en quatre étages ; sans lampe, on voit ses mains et la paroi la plus proche.
+- **Les mains creusent, cinq fois moins vite**, et jamais un filon : personne n'est bloqué faute de pioche, et personne n'exploite une mine à la main.
+- **Un puits se creuse avec ses encoches** : on remonte toujours par où l'on est descendu. L'échelle évite l'effort, elle n'est pas obligatoire. Qui est enfermé peut toujours déblayer un éboulement ou percer au-dessus de sa tête, même sur la terre d'un autre.
+- **Un filon ne se voit que dans la paroi de ce qu'on vient de creuser.** Ce qui est caché (filons, grisou, sources) est tiré par le serveur à la première visite et gardé en base ; le client ne le reçoit jamais, et la graine du monde ne le révèle pas.
+- **Le toit tient selon le plus grand carré vide**, pas selon la surface : une galerie peut être longue, un carrefour n'est pas plus large que ses bras. Un étai ajoute sa portée à celle de la roche. Trois signes de huit secondes (poussière, craquement, fissures), puis la chute.
+- **Seul ce que les joueurs creusent peut tomber** : grottes et vieilles mines ont trouvé leur équilibre.
+- **Un éboulement tombe autour des corps, des coffres et des échelles, jamais dessus.** Il blesse et abîme les étais, il ne détruit aucun objet rangé. Il ne redonne pas de minerai : rien ne se gagne à faire tomber un toit.
+- **L'air se compte en pas** depuis un puits ou un ventilateur alimenté ; une poche fermée garde 15 % : mauvais, le temps de creuser une sortie. **Le corps parle en mots** (« le souffle manque ») ; les chiffres demandent une lampe de sûreté.
+- **Le grisou sort des veines de charbon surtout.** Il fait tourner la tête, et une flamme nue l'allume. Lampe de sûreté et lampe frontale ne l'allument pas. L'air qui circule l'emporte en trois minutes, sinon quarante.
+- **L'eau monte par galerie entière**, calculée d'un coup d'après le temps passé. Un trou vers le bas la vide. Une pompe (120 L/min) suffit pour une source (20 à 90 L/min).
+- **Une lampe s'use en brûlant** (usure de l'objet, pas de compteur à part), sous terre seulement, et se recharge seule avec son combustible s'il est dans le sac.
+- **Les instruments donnent un angle et une richesse, jamais une distance ni une carte.** L'erreur est tirée une fois par filon : sonder deux fois du même endroit n'apprend rien, il faut marcher. Ils n'entendent pas au-delà d'une frontière de processus.
+- **Une cage est accrochée à un treuil** et pend dans les étages déjà creusés dessous. On la démonte d'en haut. « Jusqu'au fond » va aussi loin que le trou.
+- **Les wagonnets roulent par poussée**, huit tuiles par épaule, trente-deux au plus ; un wagonnet qui arrive sur un trieur alimenté se vide dans les coffres voisins du même propriétaire.
+- **Foreuse, pompe et ventilateur demandent au lot G s'ils ont du courant** ; sans réponse (lot absent), ils tournent. Une foreuse calcule d'un coup tout ce qu'elle a fait pendant une absence, courant compris, et s'arrête quand la caisse est pleine, le foret usé ou le filon vide.
+- **Une concession vaut à toute profondeur**, mais on peut creuser sous une terre à personne, chez un voisin aussi. Pendant le créneau d'une guerre, les tunnels de l'ennemi passent : mêmes règles que les murs.
+- **Un filon épuisé en ouvre un autre ailleurs dans la région**, selon la richesse que le directeur y règle. Jamais dans une roche déjà creusée.
+- **Une vieille mine pour sept zones**, trois étages, des étais pourris, des caisses, et au fond le Haveur, une abatteuse que personne n'a éteinte. Ses mouvements sont au lot H.
+- **L'avancement d'un coup de pioche passe par `gather.state`**, comme une récolte : un message de moins. Il se lit sur la roche, par des fissures, sans barre. Un appui continue tout droit aussi loin que le bras porte.
+- **Au pied d'une échelle, on grimpe ; appuyé contre la paroi, on la creuse.** Le même bouton fait les deux.
+- **Au plus quatre tuiles finies par tick** dans un processus : au-delà, elles attendent le suivant. Personne ne le sent, et la boucle garde son temps.

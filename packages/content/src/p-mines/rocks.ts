@@ -1,14 +1,14 @@
 import type { BiomeKey, GroundDef, Tier } from '@bml/shared';
 
-/** One rock for each depth, the last one all the way down. `gas` and `water`: chance, for each tile dug, of opening a pocket or a spring. */
+/** One rock for each depth, the last one all the way down. The mass is dark and what was dug is pale, as on the survey of a cave. `gas` and `water`: chance, for each tile dug, of opening a pocket or a spring. */
 type Stratum = { rock: string; floor: string; fr: string; en: string; tier: Tier; seconds: number; span: number; color: number; floorColor: number; gas: number; water: number };
 export const STRATA: readonly Stratum[] = [
-  { rock: 'weathered-rock', floor: 'weathered-floor', fr: 'Roche altérée', en: 'Weathered rock', tier: 1, seconds: 4, span: 4, color: 0x46524c, floorColor: 0x32423e, gas: 0, water: 0.004 },
-  { rock: 'shale', floor: 'shale-floor', fr: 'Schiste', en: 'Shale', tier: 1, seconds: 5, span: 3, color: 0x3a464e, floorColor: 0x283a42, gas: 0.012, water: 0.006 },
-  { rock: 'sandstone', floor: 'sandstone-floor', fr: 'Grès', en: 'Sandstone', tier: 2, seconds: 6, span: 5, color: 0x5c5646, floorColor: 0x3f3f36, gas: 0.008, water: 0.012 },
-  { rock: 'limestone-rock', floor: 'limestone-floor', fr: 'Calcaire profond', en: 'Deep limestone', tier: 2, seconds: 7, span: 6, color: 0x5a625c, floorColor: 0x3b4945, gas: 0.006, water: 0.02 },
-  { rock: 'granite', floor: 'granite-floor', fr: 'Granite', en: 'Granite', tier: 3, seconds: 10, span: 7, color: 0x564a52, floorColor: 0x3a343e, gas: 0.01, water: 0.01 },
-  { rock: 'basalt', floor: 'basalt-floor', fr: 'Basalte', en: 'Basalt', tier: 4, seconds: 13, span: 5, color: 0x2c343c, floorColor: 0x1e2830, gas: 0.02, water: 0.006 },
+  { rock: 'weathered-rock', floor: 'weathered-floor', fr: 'Roche altérée', en: 'Weathered rock', tier: 1, seconds: 4, span: 4, color: 0x2b3733, floorColor: 0x55605a, gas: 0, water: 0.004 },
+  { rock: 'shale', floor: 'shale-floor', fr: 'Schiste', en: 'Shale', tier: 1, seconds: 5, span: 3, color: 0x232d35, floorColor: 0x4a565e, gas: 0.012, water: 0.006 },
+  { rock: 'sandstone', floor: 'sandstone-floor', fr: 'Grès', en: 'Sandstone', tier: 2, seconds: 6, span: 5, color: 0x38342a, floorColor: 0x6b6450, gas: 0.008, water: 0.012 },
+  { rock: 'limestone-rock', floor: 'limestone-floor', fr: 'Calcaire profond', en: 'Deep limestone', tier: 2, seconds: 7, span: 6, color: 0x343a37, floorColor: 0x6d736a, gas: 0.006, water: 0.02 },
+  { rock: 'granite', floor: 'granite-floor', fr: 'Granite', en: 'Granite', tier: 3, seconds: 10, span: 7, color: 0x362e35, floorColor: 0x63565f, gas: 0.01, water: 0.01 },
+  { rock: 'basalt', floor: 'basalt-floor', fr: 'Basalte', en: 'Basalt', tier: 4, seconds: 13, span: 5, color: 0x191f26, floorColor: 0x3e4750, gas: 0.02, water: 0.006 },
 ];
 export const stratumAt = (level: number): Stratum => STRATA[Math.min(-level, STRATA.length) - 1]!;
 
@@ -18,7 +18,7 @@ export const GROUNDS: GroundDef[] = [
     { id: 136 + i, key: s.floor, name: { fr: `Galerie (${s.fr.toLowerCase()})`, en: `Gallery (${s.en.toLowerCase()})` }, step: 'stone', color: s.floorColor },
   ]),
   // Fallen from the roof: loose, so that hands are enough. What it leaves is the floor of its depth.
-  { id: 144, key: 'fallen-rock', name: { fr: 'Éboulement', en: 'Cave-in' }, solid: true, opaque: true, unbuildable: true, rock: { tier: 1, seconds: 3, span: 3, leaves: 'gallery' }, color: 0x59615c },
+  { id: 144, key: 'fallen-rock', name: { fr: 'Éboulement', en: 'Cave-in' }, solid: true, opaque: true, unbuildable: true, rock: { tier: 1, seconds: 3, span: 3, leaves: 'gallery' }, color: 0x454d49 },
 ];
 
 /**
