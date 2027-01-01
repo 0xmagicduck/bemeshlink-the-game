@@ -1,0 +1,89 @@
+import { expect, test } from 'vitest';
+import { rng } from '../rules/rng.ts';
+import * as p from './index.ts';
+
+const roundTrip = <T>(codec: p.Codec<T>, value: T): T => {
+  const w = new p.Writer();
+  codec.write(w, value);
+  const r = new p.Reader(w.finish());
+  const out = codec.read(r);
+  expect(r.left).toBe(0);
+  return out;
+};
+
+test('numbers keep their value at the bounds and are refused outside', () => {
+  const cases: [p.Codec<number>, number, number][] = [
+    [p.u8, 0, 255], [p.u16, 0, 65_535], [p.u32, 0, 2 ** 32 - 1], [p.i8, -128, 127], [p.i16, -32_768, 32_767], [p.varint, 0, Number.MAX_SAFE_INTEGER],
+  ];
+  for (const [codec, min, max] of cases) {
+    for (const v of [min, max, max - 1]) expect(roundTrip(codec, v)).toBe(v);
+    for (const v of [min - 1, max + 1, 0.5, Number.NaN]) expect(() => codec.write(new p.Writer(), v)).toThrow(p.ProtocolError);
+  }
+});
+
+test('a position keeps 1/256 tile over the whole world', () => {
+  expect(roundTrip(p.position, { x: 2 ** 23 - 1 / 256, y: 12_345.5 })).toEqual({ x: 2 ** 23 - 1 / 256, y: 12_345.5 });
+  expect(() => p.position.read(new p.Reader(new Uint8Array(8).fill(255)))).toThrow(p.ProtocolError);
+});
+
+test('strings, arrays and terrain are bounded on both sides', () => {
+  expect(roundTrip(p.str(4), 'été!')).toBe('été!');
+  expect(() => p.str(3).write(new p.Writer(), 'four')).toThrow(p.ProtocolError);
+  expect(() => p.str(3).read(new p.Reader(Uint8Array.of(4, 65, 65, 65, 65)))).toThrow(p.ProtocolError);
+  expect(() => p.str(3).read(new p.Reader(Uint8Array.of(2, 0xc3, 0x28)))).toThrow('UTF-8');
+  expect(() => p.array(p.u8, 2).read(new p.Reader(Uint8Array.of(3, 1, 1, 1)))).toThrow(p.ProtocolError);
+  const ground = new Uint8Array(p.CHUNK_AREA).fill(7, 100, 900);
+  expect(roundTrip(p.groundLayer, ground)).toEqual(ground);
+  expect(() => p.groundLayer.read(new p.Reader(Uint8Array.of(255, 127, 1)))).toThrow(p.ProtocolError);
+});
+
+test('an absent optional field does not come back as a key', () => {
+  const stack = roundTrip(p.itemStack, { item: 3, qty: 2 });
+  expect(Object.keys(stack)).toEqual(['item', 'qty']);
+});
+
+test('components: a mask limits a delta, and a removed one is distinct from an unchanged one', () => {
+  const w = new p.Writer();
+  p.writeComponents(w, { dir: 4, name: 'Ada', clan: undefined }, p.COMPONENT_BIT.dir | p.COMPONENT_BIT.clan);
+  const out = p.readComponents(new p.Reader(w.finish()));
+  expect('name' in out).toBe(false);
+  expect('clan' in out).toBe(true);
+  expect(out.dir).toBe(4);
+  expect(Object.keys(p.COMPONENTS).length).toBeLessThanOrEqual(31);
+});
+
+test('a frame is a list of messages', () => {
+  const { encode, decodeAll } = p.serverProtocol;
+  const a = encode('pong', { t: 5 });
+  const b = encode('hello', { version: 1, test: false });
+  expect(decodeAll(Uint8Array.from([...a, ...b])).map((m) => m.name)).toEqual(['pong', 'hello']);
+  expect(() => p.clientProtocol.decode(Uint8Array.from([...p.clientProtocol.encode('reload', {}), 0]))).toThrow('trailing');
+});
+
+test('fuzz: random and corrupted frames only ever throw a ProtocolError', () => {
+  const random = rng(20_260_101);
+  const samples = [
+    p.clientProtocol.encode('radio.send', { node: 9, ref: 1, to: { t: 'channel', channel: 4 }, text: 'salut' }),
+    p.clientProtocol.encode('inv.move', { from: { container: 1, slot: 2 }, to: { container: 3, slot: 4 }, qty: 5 }),
+    p.serverProtocol.encode('snapshot', { tick: 1, reset: true, self: { seq: 1, pos: { x: 1, y: 1 }, speed: 4 }, enter: [{ id: 1, kind: 'player', def: 0, comps: { pos: { x: 1, y: 2 }, name: 'x', gear: [{ item: 1, tint: 0 }] } }], change: [], leave: [4] }),
+  ];
+  let refused = 0;
+  for (let i = 0; i < 40_000; i++) {
+    let frame: Uint8Array;
+    if (i % 2) frame = Uint8Array.from({ length: random.int(0, 60) }, () => random.int(0, 255));
+    else {
+      frame = random.pick(samples).slice();
+      frame[random.int(0, frame.length - 1)] = random.int(0, 255);
+      if (random.chance(0.3)) frame = frame.slice(0, random.int(0, frame.length));
+    }
+    for (const protocol of [p.clientProtocol, p.serverProtocol]) {
+      try {
+        protocol.decode(frame);
+      } catch (e) {
+        if (!(e instanceof p.ProtocolError)) throw e;
+        refused++;
+      }
+    }
+  }
+  expect(refused).toBeGreaterThan(10_000);
+});

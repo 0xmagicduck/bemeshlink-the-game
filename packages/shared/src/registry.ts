@@ -1,0 +1,132 @@
+import type { RadioDef } from './content.ts';
+import type { Vec } from './coords.ts';
+import type { DamageKind, I18nText } from './protocol/common.ts';
+import type { PowerLoad } from './rules/power.ts';
+import type { RaidSlot } from './rules/protection.ts';
+
+/**
+ * Names and payloads shared between server modules. Each map is an interface so that a lot can add its own entries
+ * from its folder, without editing this file:
+ *
+ *   declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }
+ *
+ * What is listed here crosses lots: its shape is a promise.
+ */
+
+/** Events inside one process, in the same tick, where the fact happens (`ctx.events`). */
+export interface ServerEvents {
+  'player.entered': { player: number; firstTime: boolean };
+  'player.left': { player: number };
+  'player.died': { player: number; killer?: number; cause: I18nText };
+  'player.respawned': { player: number };
+  'mob.killed': { mob: string; boss: boolean; killer?: number; at: Vec };
+  'attack.made': { attacker: number; target: number };
+  'item.gained': { player: number; item: string; qty: number; how: 'pickup' | 'gather' | 'craft' | 'loot' | 'shop' | 'trade' };
+  'item.used': { player: number; item: string };
+  'object.gathered': { player: number; object: string; at: Vec };
+  'recipe.crafted': { player: number; recipe: string; times: number };
+  'structure.built': { entity: number; structure: string; by?: number };
+  'structure.removed': { entity: number; structure: string; by?: number; destroyed: boolean };
+  /** Access, power, mast, position in a claim: whoever mirrors a structure reads it again. */
+  'structure.changed': { entity: number };
+  'trade.done': { a: number; b: number };
+  'radio.contact': { player: number; first: boolean };
+}
+
+/**
+ * Effects on an entity, applied by the process that owns it (`ctx.effect`): the same call works on a ghost. The
+ * receiver applies its own rules (protection, armour) and may answer with `attack.result`.
+ */
+export interface Effects {
+  damage: { amount: number; kind: DamageKind; /** Entity responsible */ source?: number; /** Player behind it, for the rules between players */ player?: number; critical?: boolean; direct?: boolean };
+  knockback: Vec;
+  heal: { amount: number; cures?: string[] };
+  buff: { key: string; seconds: number; level: number };
+  vitals: { hunger?: number; thirst?: number; fatigue?: number; warmth?: number };
+  xp: { skill: string; amount: number };
+  'attack.result': { target: number; amount: number; kind: DamageKind; critical: boolean; lethal: boolean; refused?: I18nText };
+}
+
+/** Radio node as zones declare it. The service keeps everything else: contacts, routes, queue, duty cycle. */
+export type RadioNodeSpec = {
+  id: number;
+  /** Structure or player that carries it. Absent: NPC beacon. */
+  entity?: number;
+  owner?: number;
+  clan?: number;
+  pos: Vec;
+  /** Antenna above the ground, in metres, and its gain in dBi. */
+  height: number;
+  gain: number;
+  radio: RadioDef;
+  callsign: string;
+  freq: number;
+  on: boolean;
+  relay: boolean;
+  power: { chargeWh: number; capacityWh: number; load: PowerLoad; at: number };
+};
+
+/** Requests to the global services (`ctx.service(name).call`). One method = one line: [payload, result]. */
+export interface ServiceMethods {
+  radio: {
+    'node.set': [RadioNodeSpec, void];
+    'node.remove': [{ id: number }, void];
+    /** New load or battery of the installation that feeds the node. */
+    'node.power': [{ id: number; power: RadioNodeSpec['power'] }, void];
+    /** For fast travel: is there a radio path now between any node of these two lists of structures? */
+    linked: [{ from: number[]; to: number[] }, boolean];
+    /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
+    'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
+    'channel.remove': [{ id: number }, void];
+    /** The account is being deleted. */
+    forget: [{ player: number }, void];
+  };
+  clans: {
+    /** Points scored in the war between these two clans; ignored when there is none. */
+    'war.score': [{ by: number; against: number; points: number; reason: string }, void];
+    'claim.removed': [{ claim: number }, void];
+    forget: [{ player: number }, void];
+  };
+  director: {
+    /** Public chronicle. Never a position, never a message body. */
+    note: [{ text: I18nText }, void];
+    /** What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). */
+    report: [{ zone: number; counts: Record<string, number> }, void];
+    forget: [{ player: number }, void];
+  };
+}
+export type ServiceName = keyof ServiceMethods;
+
+/**
+ * State published by a global service and readable, synchronously, in every process (`ctx.replica(topic).get(key)`).
+ * It is a copy: a few milliseconds late, never to be written by a reader.
+ */
+export interface Replicas {
+  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Zone ids */ cells: number[] };
+  /** Key: player id. */
+  member: { clan: number; role: number; permissions: number; rank: number };
+  war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string };
+  /** Key: `<lower clan id>:<higher clan id>` */
+  pact: { a: number; b: number; kind: 'alliance' | 'pact'; until?: number };
+  worldEvent: { id: number; event: string; startsAt: number; endsAt: number; power: number; zone?: number; radius: number };
+  /** Key: zone id divided in regions by lot J. Levels are multipliers around 1. */
+  region: { resources: number; wildlife: number; faction?: string; danger: number };
+  city: { id: number; connected: boolean };
+}
+export type ReplicaTopic = keyof Replicas;
+
+/**
+ * Durable messages (`ctx.mail`): written in the same transaction as the state that caused them, delivered at least
+ * once to the owner of the target, and erased in the transaction that stores their effect. This is the only way to
+ * move items between two processes, or to someone absent.
+ */
+export interface Mail {
+  /** Items for a player, wherever he is; what does not fit stays in the mail. */
+  items: { stacks: import('./protocol/common.ts').ItemStack[]; reason: I18nText };
+}
+export type MailTarget = { player: number } | { zone: number } | { service: ServiceName };
+
+/** Messages between the instances of one module in different processes (`ctx.bus`). Lots add theirs by merging. */
+export interface BusMessages {
+  'core.noop': null;
+}

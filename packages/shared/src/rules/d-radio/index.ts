@@ -1,0 +1,50 @@
+import type { Vec } from '../../coords.ts';
+import { deltaX, metresPerTile } from '../../coords.ts';
+import { heightAt } from '../relief.ts';
+
+/**
+ * Owned by lot D, who replaces the body. The signature is the contract: pure, symmetric in terrain, usable by the
+ * server to decide and by the client to preview a site before building a mast.
+ */
+export type Antenna = { pos: Vec; /** Metres above the ground */ height: number; /** dBi */ gain: number };
+export type LinkInput = {
+  from: Antenna & { /** dBm */ txPower: number };
+  to: Antenna & { /** dBm */ sensitivity: number };
+  /** kHz */
+  freq: number;
+  /** Game time: HF depends on day and night. */
+  now: number;
+  /** Extra loss in dB: rain, vegetation. */
+  loss?: number;
+  /** Noise floor in dBm: thunderstorm, jamming, solar storm. */
+  noise?: number;
+};
+export type Link = { rssi: number; snr: number; ok: boolean; /** Dominant reason when it fails */ why?: 'distance' | 'relief' | 'noise' };
+
+const QUIET_NOISE = -117;
+/** Radius of the Earth with standard refraction, 4/3. */
+const EFFECTIVE_RADIUS_M = 8_495_000;
+
+// shortcut: free space + one knife edge per obstacle class, no HF sky wave; lot D replaces it.
+export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: LinkInput): Link {
+  const dx = deltaX(from.pos.x, to.pos.x);
+  const dy = to.pos.y - from.pos.y;
+  const metres = Math.max(Math.hypot(dx, dy) * metresPerTile((from.pos.y + to.pos.y) / 2), 1);
+  const mhz = freq / 1000;
+  const a = heightAt(from.pos.x, from.pos.y) + from.height;
+  const b = heightAt(to.pos.x, to.pos.y) + to.height;
+  // Highest obstacle above the line of sight, Earth curvature included.
+  let worst = 0;
+  const samples = Math.min(Math.max(Math.ceil(metres / 250), 2), 64);
+  for (let i = 1; i < samples; i++) {
+    const t = i / samples;
+    const bulge = (metres * t * metres * (1 - t)) / (2 * EFFECTIVE_RADIUS_M);
+    worst = Math.max(worst, heightAt(from.pos.x + dx * t, from.pos.y + dy * t) + bulge - (a + (b - a) * t));
+  }
+  const freeSpace = 20 * Math.log10(metres / 1000) + 20 * Math.log10(mhz) + 32.45;
+  const relief = worst > 0 ? Math.min(6 + worst * 0.6, 60) : 0;
+  const rssi = from.txPower + from.gain + to.gain - freeSpace - relief - loss;
+  const snr = rssi - noise;
+  const ok = rssi >= to.sensitivity && rssi >= noise - 10;
+  return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: relief > 20 ? 'relief' : noise > QUIET_NOISE ? 'noise' : 'distance' };
+}
