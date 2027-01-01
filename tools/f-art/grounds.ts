@@ -98,13 +98,19 @@ const rails = (g: Pic, across: boolean): void => {
   for (let i = 1; i < 32; i += 8) void (across ? g.f(i, 4, 5, 24, 'wood', 2).f(i, 4, 1, 24, 'wood', 3).f(i + 4, 4, 1, 24, 'wood', 1) : g.f(2, i, 28, 5, 'wood', 2).f(2, i, 28, 1, 'wood', 3).f(2, i + 4, 28, 1, 'wood', 1));
   for (const at of [8, 21]) void (across ? g.f(0, at, 32, 3, 'steel', 3).f(0, at, 32, 1, 'steel', 5).f(0, at + 3, 32, 1, 'coal', 1) : g.f(at, 0, 3, 32, 'steel', 3).f(at, 0, 1, 32, 'steel', 5).f(at + 3, 0, 1, 32, 'coal', 1));
 };
-/** Ridges that end in the earth, each where it likes: wider than their tile, they run into the next ones, and a field has no straight edge. */
-const furrows = (g: Pic): void => {
-  const roll = dice(4);
-  for (let y = 0; y < 32; y += 8) {
-    const [from, to] = [roll(9), 52 - roll(9)];
-    g.f(from, y + 2, to - from, 2, 'straw', 1).f(from + 2, y + 1, to - from - 5, 1, 'straw', 2);
-    for (let k = 0; k < 3; k++) g.f(12 + roll(22), y, 3 + roll(4), 1, 'straw', 2).f(12 + roll(24), y + 4, 2 + roll(3), 1, 'wood', 1);
+/** Two ridges to a tile: a crest in the light, broken by clods, and the shade at its foot. Wider than the tile: they run into the next ones. */
+const furrows = (seed: number) => (g: Pic): void => {
+  const roll = dice(seed);
+  for (let y = 0; y < 32; y += 16) {
+    for (let x = roll(5); x < 46; ) {
+      const w = 7 + roll(12);
+      const up = roll(3) ? 0 : 1;
+      g.f(x, y + 6 - up, Math.min(w, 52 - x), 1, 'straw', 1).f(x + 1, y + 7 - up, Math.min(w, 51 - x), 1, 'straw', 1);
+      if (roll(3)) g.f(x + 2, y + 6 - up, 2 + roll(4), 1, 'straw', 2);
+      g.f(x + 2, y + 9, Math.min(w - 1, 50 - x), 1, 'wood', 1);
+      x += w + 1 + roll(4);
+    }
+    for (let k = 0; k < 3; k++) g.f(4 + roll(42), y + 12 + roll(3), 2 + roll(2), 1, 'wood', roll(2) ? 1 : 2);
   }
 };
 const numbered = (all: Record<string, readonly (Mark | Long)[]>, season = ''): [string, Long][] =>
@@ -112,5 +118,5 @@ const numbered = (all: Record<string, readonly (Mark | Long)[]>, season = ''): [
 export const GROUNDS: Record<string, Long> = {
   ...Object.fromEntries([...numbered(MARKS), ...Object.entries(SEASONS).flatMap(([season, marks]) => numbered(marks, `@${season}`))]),
   'rails.h': { w: 32, h: 32, paint: (g) => rails(g, true) }, 'rails.v': { w: 32, h: 32, paint: (g) => rails(g, false) },
-  'furrows.h': { w: 52, h: 32, paint: furrows },
+  ...Object.fromEntries([4, 9, 15].map((seed, i) => [`furrows.h${i ? `~${i}` : ''}`, { w: 52, h: 32, paint: furrows(seed) }])),
 };

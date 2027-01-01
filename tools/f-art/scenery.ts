@@ -403,6 +403,11 @@ const FX: Scenery = {
   'roof~2': tile((g) => (slates(g, 8), void g.f(12, 8, 7, 7, 'coal', 1).f(13, 11, 5, 1, 'wood', 3))),
   // Most of a roof is sound.
   ...Object.fromEntries([3, 4, 5, 6, 7].map((n) => [`roof~${n}`, tile((g) => slates(g, n % 2 ? 1 : 11))])),
+  // On the slates of a wide roof, one tile in so many: a skylight, a fan, a chimney that no longer smokes, a tarpaulin over a hole.
+  'roof-thing': tile((g) => void g.f(7, 7, 19, 20, 'coal', 0).f(6, 6, 19, 19, 'steel', 2).f(6, 6, 19, 1, 'steel', 4).f(6, 6, 1, 19, 'steel', 4).f(8, 8, 15, 15, 'woad', 2).f(8, 8, 15, 5, 'woad', 3).f(15, 8, 1, 15, 'steel', 2).f(8, 15, 15, 1, 'steel', 2).f(10, 9, 3, 1, 'woad', 5).f(9, 10, 2, 1, 'woad', 4).f(17, 17, 3, 1, 'woad', 3)),
+  'roof-thing~1': tile((g) => void g.f(6, 12, 22, 17, 'coal', 0).b(5, 5, 21, 21, 'steel', 3).f(5, 21, 21, 5, 'steel', 1).e(15.5, 13, 8, 7, 'coal', 1, 1).e(15.5, 13, 6.4, 5.4, 'coal', 2, 3).l(10, 10, 21, 16, 1.6, 'steel', 4).l(21, 10, 10, 16, 1.6, 'steel', 4).e(15.5, 13, 1.8, 1.6, 'steel', 5, 5).f(7, 23, 17, 1, 'steel', 0)),
+  'roof-thing~2': tile((g) => void g.f(10, 20, 17, 9, 'coal', 0).b(8, 4, 15, 23, 'rust', 2).f(8, 11, 15, 1, 'rust', 1).f(8, 16, 15, 1, 'rust', 1).f(8, 21, 15, 1, 'rust', 1).f(13, 12, 1, 4, 'rust', 1).f(18, 17, 1, 4, 'rust', 1).f(12, 22, 1, 4, 'rust', 1).b(6, 3, 19, 6, 'stone', 4).f(10, 4, 4, 3, 'coal', 0).f(17, 4, 4, 3, 'coal', 0)),
+  'roof-thing~3': tile((g) => void g.p([[4, 9], [26, 6], [29, 25], [6, 28]], 'coal', 0, 0).p([[3, 7], [25, 4], [28, 23], [5, 26]], 'rust', 3, 0).p([[3, 7], [14, 5.5], [9, 14], [4, 16]], 'rust', 4, 0).p([[25, 4], [28, 23], [18, 24], [21, 13]], 'rust', 2, 0).l(6, 21, 20, 10, 1, 'rust', 2).l(7, 22, 21, 11, 1, 'rust', 4).f(4, 8, 2, 2, 'bone', 5).f(23, 6, 2, 2, 'bone', 5).f(25, 21, 2, 2, 'bone', 4).f(6, 23, 2, 2, 'bone', 4)),
   'roof-ridge': tile((g) => (slates(g, 3), void g.f(0, 0, 32, 5, 'stone', 4).f(0, 0, 32, 1, 'stone', 5).f(0, 5, 32, 2, 'stone', 0).f(7, 1, 1, 4, 'stone', 2).f(15, 1, 1, 4, 'stone', 2).f(23, 1, 1, 4, 'stone', 2).f(31, 1, 1, 4, 'stone', 2))),
   'roof-eave': tile((g) => { g.f(0, 0, 32, 1, 'steel', 4).f(0, 1, 32, 2, 'steel', 2); for (let y = 3; y < 7; y++) for (let x = 0; x < 32; x++) g.set(x, y, 1); }),
   'roof-edge': tile((g) => void g.f(0, 0, 1, 32, 'stone', 0).f(1, 0, 2, 32, 'stone', 4).f(3, 0, 1, 32, 'stone', 1)),

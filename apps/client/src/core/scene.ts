@@ -12,6 +12,7 @@ import { type Effort, Pace, drawnByProcessor } from './pace.ts';
 import { type Burst, Particles } from './particles.ts';
 import { playerRenderer } from './people.ts';
 import type { Walls } from './shade.ts';
+import { roofSlope } from './roofs.ts';
 import type { Sprites } from './sprites.ts';
 import type { Chunk, ClientWorld } from './world.ts';
 
@@ -317,6 +318,7 @@ export class Scene {
     }
     const drawn: Drawn = { key, ground, target, objects: [], roofs: new Map(), lights: [], windows: [] };
     const cover = (x: number, y: number): boolean => !!content.grounds.byId(tile(x, y)?.ground ?? 0)?.cover;
+    const slope = roofSlope(cover);
     const objectAt = (x: number, y: number): ObjectDef | undefined => content.objects.byId(tile(x, y)?.object ?? 0);
     for (let y = 0; y < CHUNK_TILES; y++) {
       for (let x = 0; x < CHUNK_TILES; x++) {
@@ -326,7 +328,7 @@ export class Scene {
         if (origin.level < 0 || !cover(x, y) || !cover(x, y + 1)) continue;
         // A door on another street than the front one is under the roof: a porch says where it is. Without that drawing, it stays in view.
         const hidden = object?.toggles && !(cover(x - 1, y) && cover(x + 1, y) && cover(x, y - 1)) ? `${object.sprite ?? `objects.${object.key}`}.${cover(x, y - 1) ? 'side' : 'back'}` : undefined;
-        if (!hidden || this.#sprites.has(hidden)) this.#drawRoof(drawn, origin, x, y, at, cover, hidden);
+        if (!hidden || this.#sprites.has(hidden)) this.#drawRoof(drawn, origin, x, y, at, cover, slope, hidden);
       }
     }
     return drawn;
@@ -345,10 +347,11 @@ export class Scene {
         const id = tile(i, j)?.ground;
         const key = `grounds.${content.grounds.byId(id ?? 0)?.key}`;
         const same = (dx: number, dy: number): boolean => tile(i + dx, j + dy)?.ground === id;
-        // Furrows run from west to east, between two others. Sleepers follow their line.
+        // Furrows run from west to east, over the bare rows that part them: a field is ploughed whole. Sleepers follow their line.
         if (this.#sprites.has(`${key}.h`)) {
           if (!this.#sprites.has(`${key}.v`)) {
-            if (same(-1, 0) && same(1, 0)) put(`${key}.h`, i + 0.5, j + 0.5);
+            const until = same(1, 0) ? 1 : [2, 3].find((n) => same(n, 0)) ?? 1;
+            for (let n = 0; n < until; n++) put(this.#sprites.variant(`${key}.h`, hash(wrapX(origin.x + i + n), origin.y + j, 7) >>> 8), i + n + 0.5, j + 0.5);
             continue;
           }
           const run = (dx: number, dy: number): number => [1, 2, 3].filter((n) => same(dx * n, dy * n)).length + [1, 2, 3].filter((n) => same(-dx * n, -dy * n)).length;
@@ -382,12 +385,7 @@ export class Scene {
     if (def.encloses && !def.opaque && !def.toggles) drawn.windows.push({ x: tile.x + 0.5, y: tile.y + 0.5 });
   }
   /** Two slopes, from the ridge to the eaves, whatever the plan of the building. */
-  #drawRoof(drawn: Drawn, origin: Vec, x: number, y: number, at: Vec, cover: (x: number, y: number) => boolean, porch?: string): void {
-    let [above, below] = [0, 0];
-    while (above < 24 && cover(x, y - above - 1)) above++;
-    // The last row is the front wall.
-    while (below < 24 && cover(x, y + below + 2)) below++;
-    const half = (above + below) / 2;
+  #drawRoof(drawn: Drawn, origin: Vec, x: number, y: number, at: Vec, cover: (x: number, y: number) => boolean, { light, ridge, deep }: ReturnType<typeof roofSlope>, porch?: string): void {
     const list: Roof[] = [];
     const where = `${wrapX(origin.x + x)},${origin.y + y}`;
     // Drawn again because of a door or of a neighbour: it stays as open as it was.
@@ -399,10 +397,14 @@ export class Scene {
       this.#roofs.addChild(view);
       list.push({ view, lifted });
     };
-    const light = above < half ? 0.72 + 0.1 * (above / Math.max(half, 1)) : 1 - 0.14 * ((above - half) / Math.max(half, 1));
-    const v = Math.round(light * 255);
-    put(above === Math.ceil(half) ? 'fx.roof-ridge' : this.#sprites.variant('fx.roof', hash(wrapX(origin.x + x), origin.y + y) >>> 8), 0, (v << 16) | (v << 8) | v);
-    if (below === 0) put('fx.roof-eave', ART);
+    const v = Math.round(light(x, y) * 255);
+    const tint = (v << 16) | (v << 8) | v;
+    const draw = hash(wrapX(origin.x + x), origin.y + y) >>> 8;
+    const top = ridge(x, y);
+    put(top ? 'fx.roof-ridge' : this.#sprites.variant('fx.roof', draw), 0, tint);
+    // What stands on a wide roof, so that it is not one flat sheet.
+    if (!top && deep(x, y) && (draw >>> 4) % 17 === 0 && this.#sprites.has('fx.roof-thing')) put(this.#sprites.variant('fx.roof-thing', draw >>> 9), 0, tint);
+    if (!cover(x, y + 2)) put('fx.roof-eave', ART);
     if (!cover(x - 1, y)) put('fx.roof-edge');
     if (!cover(x + 1, y)) put('fx.roof-edge', 0, 0xffffff, true);
     if (porch) put(porch, 0, 0xffffff, porch.endsWith('.side') && cover(x - 1, y));
