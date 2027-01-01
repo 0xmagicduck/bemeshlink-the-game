@@ -117,6 +117,8 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
   const read = (pos: Pos): Reading => {
     if (pos.level >= 0) return SURFACE;
     const at = tileAt(pos);
+    // Only an administrator stands inside the rock: there is no gallery to measure.
+    if (!isOpen(ctx, at)) return SURFACE;
     const air = oxygen(at);
     const drowned = water(at);
     return { oxygen: Math.round(air * (1 - gas(pos, air) / 250)), gas: gas(pos, air), water: drowned, ventilated: air > VENTILATED };
