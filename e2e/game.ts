@@ -42,12 +42,17 @@ export class Player {
   sees = (id: number): Promise<boolean> => this.page.evaluate((i) => bml.world.entities.has(i), id);
   where = (id: number): Promise<Vec | undefined> => this.page.evaluate((i) => bml.world.entities.get(i)?.shown, id);
   inventory = (): Promise<string> => this.page.evaluate(() => JSON.stringify([...bml.world.containers.value.values()].map((c) => c.slots)));
+  /** Until the avatar stands on this level. Watched from the page: drawing a new place may hold it for longer than a poll lasts. */
+  async reaches(level: number): Promise<void> {
+    await this.page.waitForFunction((l) => bml.world.predicted.level === l, level);
+  }
   /** Holds a key until the avatar has passed a column. */
   async walkTo(x: number): Promise<void> {
     const key = (await this.position()).x < x ? 'd' : 'q';
     const code = key === 'd' ? 'KeyD' : 'KeyA';
     await this.page.keyboard.down(code);
-    await this.page.waitForFunction(({ x: goal, east }) => (east ? bml.world.predicted.x >= goal : bml.world.predicted.x <= goal), { x, east: key === 'd' }, { timeout: 20_000 });
+    // Let go from the page: where the processor draws, he would walk on for several tiles until the test hears of it, into a wall.
+    await this.page.waitForFunction(({ x: goal, east, code: held }) => (east ? bml.world.predicted.x >= goal : bml.world.predicted.x <= goal) && dispatchEvent(new KeyboardEvent('keyup', { code: held })), { x, east: key === 'd', code }, { timeout: 20_000 });
     await this.page.keyboard.up(code);
   }
   cut = (): Promise<void> => this.page.evaluate(() => bml.net.drop());
