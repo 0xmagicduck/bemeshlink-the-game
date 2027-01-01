@@ -232,3 +232,26 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot G : survie
+- **On commence sans récepteur** : gourde et biscuits en main, cinq bois et une montre dans le sac. Le cadran n'existe donc pas avant le poste à galène, que l'on fabrique à l'établi.
+- **Un seul bouton « Sac », quatre onglets** (sac, fabriquer, bâtir, vous) : quatre boutons permanents prendraient la carte. Au clavier, I, C, B et H mènent droit à chacun.
+- **Un ouvrage a une seule fiche**, qui porte son nom : ce qu'il fait d'abord, puis son courant, son terrain et son état. Un mur, une fenêtre ou un toit ne propose rien quand on passe devant : on le touche, ou on le vise en bâtissant.
+- **Le fantôme et le serveur lisent la même règle** (`rules/g-survival/place.ts`) ; le serveur ajoute ce que lui seul sait : les droits, le prix, les territoires voisins. Le refus est barré, pas seulement rouge, et se lit près du pouce.
+- **On ne bâtit ni échelle ni escalier** : sans étage, ils ne mèneraient nulle part. Le lot Q les ouvrira.
+- **Dans une maison de la carte, on pose des meubles et un atelier**, mais ni toit, ni borne, ni panneau solaire, ni culture.
+- **`build.place` pose aussi les véhicules et les semis**, payés par l'objet à poser ou la graine.
+- **Démonter rend le prix multiplié par l'état**, une culture ne rend rien, et rien ne se démonte tant qu'il reste quelque chose dedans. Améliorer est un remplacement : l'ancien est rendu, le nouveau est payé, le contenu passe de l'un à l'autre.
+- **Ce que l'on bâtit s'ouvre au clan par défaut** ; les invités d'une borne comptent comme des amis.
+- **Trois territoires par personne**, en surface, sans recouvrement. L'avertissement sur les vraies adresses revient à chaque borne, et le serveur refuse une borne posée sans l'avoir lu.
+- **L'entretien se paie sur place, par semaine du jeu (14 heures réelles)**, la première offerte, jusqu'à douze d'avance, soit sept jours réels. Tant qu'il est payé, rien ne s'use sur le terrain ; ensuite, et partout ailleurs, chaque ouvrage suit son `decayDays`.
+- **Un piège prend tout le monde**, son propriétaire aussi, puis se retend : il ne sait pas lire.
+- **La mort ne laisse tomber que le sac.** Ce qui est en main et sur soi reste, sinon on se relève sans rien pour survivre. Le sac attend trois jours du jeu ; pendant un quart d'heure, seuls son propriétaire et son clan l'ouvrent.
+- **On se relève à quelques dizaines de pas, ou dans une base**, avec 60 points de vie. La direction du sac est retenue par l'appareil, jamais annoncée à d'autres.
+- **On voyage entre bases le sac vide** : sinon les marchandises se téléporteraient. Il faut que le réseau radio relie les antennes des deux bases, que personne ne se batte, et rester douze secondes sans bouger.
+- **Le courant est compté par dates**, comme les files d'attente : rien ne tourne quand personne ne regarde. Un feu brûle 240 W et garde quatre heures de bois au plus. Un ouvrage électrique posé à moins de douze pas d'une installation à soi s'y relie tout seul.
+- **On ne répond à `power` que pour ce que l'on a bâti** : les stations de test et celles du jeu restent nourries par le lot D.
+- **Un véhicule sans carburant roule au pas** (0,15 de sa vitesse) : bloqué loin de tout, on perdrait tout pour un oubli.
+- **Qui travaille se tourne vers ce qu'il fait, l'outil en main**, même si l'outil reste dans le sac : les voisins le lisent, sans une ligne de texte.
+- **Une charrette ne coûte plus de métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge.
+- **Sans le lot H, rien ne tue pour de bon** hors le corps lui-même ; une commande de test (`survival.test`) couche le joueur.

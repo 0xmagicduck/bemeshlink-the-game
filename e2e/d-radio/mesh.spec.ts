@@ -164,6 +164,7 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   const { x, y } = chain(1)[0]!;
   await ada.teleport({ x, y });
   await ada.command('give', item('vhf-handheld'), 1);
+  await bob.command('give', item('vhf-receiver'), 1);
   await ada.page.waitForTimeout(1500);
   await ada.page.keyboard.press('r');
   const field = ada.page.getByLabel(/^Message en clair sur 145,00 MHz/);
@@ -208,7 +209,7 @@ test('the first voice of a walker pushes nothing, and a jammer is found by its n
   await cat.teleport({ x, y });
   await dan.teleport({ x: x - 2 * ZONE_TILES, y: y + 120 });
   for (const key of ['vhf-handheld', 'vhf-jammer', 'hf-suitcase']) await dan.command('give', item(key), 1);
-  await cat.command('give', item('direction-loop'), 1);
+  for (const key of ['vhf-receiver', 'direction-loop']) await cat.command('give', item(key), 1);
   await dan.page.waitForTimeout(3000);
   await open(dan);
   await pick(dan, 'Portatif VHF');

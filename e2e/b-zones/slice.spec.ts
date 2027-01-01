@@ -65,6 +65,7 @@ test('two browsers meet, cross the border between two processes, talk, use the r
 
   // Radio reaches someone far away, and nobody beyond.
   await a.command('give', content.items.need('vhf-handheld').id, 1);
+  await b.command('give', content.items.need('vhf-receiver').id, 1);
   await b.teleport({ x: border.x + 3 * ZONE_TILES, y: border.y });
   await expect.poll(() => a.sees(idB)).toBe(false);
   await a.page.getByRole('button', { name: /^Radio/ }).click();
