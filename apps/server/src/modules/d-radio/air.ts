@@ -36,6 +36,8 @@ export type Packet = {
   body: unknown;
   /** Number given by the client that waits for news. */
   ref?: number;
+  /** For those within direct reach only: no repeater passes it on, but each may answer. */
+  local?: boolean;
 };
 /** One set about to speak: `path` lists the repeaters before it. */
 type Step = { node: number; at: number; path: number[]; waits?: number };
@@ -67,8 +69,6 @@ export type World = {
   weather(zone: number): Weather;
   /** 0 calm to 1. */
   storm(): number;
-  /** Extra noise of a world event there, in dB. */
-  unrest(zone: number): number;
   /** Somebody, or a character, is at this set. */
   attended(node: number): boolean;
   progress(p: Packet, hop: Hop): void;
@@ -254,7 +254,7 @@ export class Air {
     let known = this.#noise.get(key);
     if (!known || now - known.at > 60_000 || now < known.at) {
       if (this.#noise.size > 20_000) this.#noise.clear();
-      this.#noise.set(key, (known = { at: now, db: noiseFloor(node.freq, { weather: this.#world.weather(zone), x: node.pos.x, now, extra: this.#world.unrest(zone) }) }));
+      this.#noise.set(key, (known = { at: now, db: noiseFloor(node.freq, { weather: this.#world.weather(zone), x: node.pos.x, now }) }));
     }
     return known.db;
   }
@@ -489,7 +489,7 @@ export class Air {
       if (attended) this.#world.overheard(other, by, p.kind === 'advert' ? 'advert' : 'packet', by.freq, signal);
       if (f.seen.has(id)) continue;
       const path = step.path;
-      if (route ? id === next : other.relay && id !== goal) {
+      if (route ? id === next : other.relay && id !== goal && !p.local) {
         if (route && path.length === route.length) {
           f.seen.add(id);
           reached = true;
@@ -502,11 +502,11 @@ export class Air {
         f.relays++;
         f.far = Math.max(f.far, hop);
         if (by.relay) this.#world.edge(by.id, id, signal.snr);
-        // A repeater is also the set of whoever stands by it.
+        // Whoever stands by a repeater reads over its shoulder.
         if (!route && attended && goal === undefined) this.#arrive(f, other, signal, path);
         this.#world.progress(p, { hop, result: 'relayed', node: id, signal, ...(route && { of: route.length + 1 }) });
         this.#step(f, { node: id, at: now + 20 + this.#world.rng.next() * (route ? 0.3 : 2) * ms, path: [...path, id] });
-      } else if (!route && (id === goal || (goal === undefined && attended))) {
+      } else if (!route && (id === goal || (goal === undefined && (attended || p.local)))) {
         f.seen.add(id);
         this.#arrive(f, other, signal, path);
       }
@@ -522,7 +522,7 @@ export class Air {
     const { p } = f;
     if (p.kind === 'ack') {
       const first = this.flights.get((p.body as { of: number }).of);
-      const way = [...path].reverse();
+      const way = path.toReversed();
       if (first?.deadline) {
         this.#world.progress(first.p, { hop: way.length + 1, of: way.length + 1, result: 'delivered' });
         this.#end(first, true, way);
@@ -533,6 +533,6 @@ export class Air {
     f.got.add(node.id);
     if (!again) this.#world.arrived(p, node, signal, path);
     // The sender learns the way with the acknowledgement, which comes back by it.
-    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id } }, [...path].reverse());
+    if (acknowledges(p)) this.send({ id: this.#world.newId(), kind: 'ack', origin: node.id, from: node.callsign, to: { node: p.origin }, bytes: ACK_BYTES, body: { of: p.id } }, path.toReversed());
   }
 }

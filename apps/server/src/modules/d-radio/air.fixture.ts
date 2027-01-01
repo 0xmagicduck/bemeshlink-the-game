@@ -25,7 +25,6 @@ export class Sky {
     newId: () => ++this.#ids,
     weather: () => ({ kind: 'clear', intensity: 0, wind: 0, windDir: 0, celsius: 10 }),
     storm: () => 0,
-    unrest: () => 0,
     attended: (id) => this.attended.has(id),
     progress: (p, hop) => p.kind !== 'ack' && void this.hops.push({ ...hop, id: p.id }),
     arrived: (p, node, signal, path) => void this.arrived.push({ p, node: node.id, path, signal }),

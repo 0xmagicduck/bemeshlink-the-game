@@ -1,6 +1,8 @@
 import type { Dictionary } from '../../core/api.ts';
+import * as beacon from './beacon-texts.ts';
 
 export const fr: Dictionary = {
+  ...beacon.fr,
   'radio.title': 'Radio',
   'radio.none': 'Vous n’avez pas de radio.',
   'radio.quiet': 'Du souffle, et rien d’autre pour l’instant.',
@@ -37,6 +39,7 @@ export const fr: Dictionary = {
   'dial.many': '{n} signaux sur la bande',
 };
 export const en: Dictionary = {
+  ...beacon.en,
   'radio.title': 'Radio',
   'radio.none': 'You have no radio.',
   'radio.quiet': 'Hiss, and nothing else for now.',
