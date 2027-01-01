@@ -31,7 +31,7 @@ type MobRow = readonly [n: number, key: string, fr: string, en: string, descFr: 
 /** `hp` and `dps` are shares of what the level gives. */
 const MOB_ROWS: MobRow[] = [
   // Game
-  [1, 'hare', 'Lièvre', 'Hare', 'Il vous a vu avant que vous n’ouvriez la porte.', 'It saw you before you opened the door.', 'flee', 'wild', 1, 7, 12, 0x9a7f5c, [['raw-meat', 1, 1, 4], ['raw-hide', 1, 1, 2], ['bone', 1, 1, 2]], { hp: 0.3, dps: 0.2 }],
+  [1, 'hare', 'Lièvre', 'Hare', 'Il savait que vous alliez ouvrir la porte.', 'It knew you were about to open the door.', 'flee', 'wild', 1, 7, 12, 0x9a7f5c, [['raw-meat', 1, 1, 4], ['raw-hide', 1, 1, 2], ['bone', 1, 1, 2]], { hp: 0.3, dps: 0.2 }],
   [2, 'rabbit', 'Lapin de garenne', 'Wild rabbit', 'Les ronds-points lui appartiennent désormais.', 'The roundabouts are his now.', 'burrow', 'wild', 1, 5.5, 9, 0x8c7a68, [['raw-meat', 1, 1, 4], ['raw-hide', 1, 1, 2], ['sinew', 1, 1, 2]], { hp: 0.25, dps: 0.2, group: [1, 4] }],
   [3, 'pheasant', 'Faisan', 'Pheasant', 'Il attend la dernière seconde, puis tout le monde sursaute.', 'It waits for the last second, then everybody jumps.', 'flock', 'wild', 1, 6, 8, 0x8a5c3c, [['feather', 3, 6, 5], ['raw-meat', 1, 1, 4]], { hp: 0.3, dps: 0.2, group: [1, 3] }],
   [4, 'duck', 'Canard', 'Duck', 'L’étang de l’autoroute affiche complet.', 'The motorway pond is fully booked.', 'flock', 'wild', 1, 5.5, 9, 0x4f6f5a, [['feather', 3, 5, 5], ['raw-meat', 1, 1, 4], ['tallow', 1, 1, 2]], { hp: 0.3, dps: 0.2, group: [2, 6] }],
@@ -61,7 +61,7 @@ const MOB_ROWS: MobRow[] = [
   // People, with their reasons
   [25, 'prowler', 'Rôdeur', 'Prowler', 'Il a faim. Il aurait pu demander.', 'He is hungry. He could have asked.', 'thief', 'drifters', 4, 5, 12, 0x6a5f52, [['rag', 1, 2, 4], ['tin-of-food', 1, 1, 3], ['candle', 1, 1, 2], ['pencil', 1, 1, 1]], { kind: 'blunt' }],
   [26, 'toll-keeper', 'Péagiste', 'Toll keeper', 'Il a mis une barrière sur un pont. Il y croit.', 'He put a barrier on a bridge. He believes in it.', 'brawler', 'drifters', 7, 4.8, 12, 0x74584a, [['scrap-iron', 1, 3, 4], ['bandage', 1, 1, 3], ['leather', 1, 1, 2], ['small-beer', 1, 1, 2]], { group: [1, 3], rolls: [2, 2] }],
-  [27, 'road-archer', 'Guetteur des routes', 'Road lookout', 'Trois cailloux empilés au bord du chemin : il vous a déjà compté.', 'Three stacked pebbles by the path: you have already been counted.', 'shooter', 'drifters', 8, 5, 18, 0x5f6a50, [['flint-arrow', 2, 6, 5], ['sinew', 1, 2, 2], ['trail-ration', 1, 1, 2], ['bandage', 1, 1, 2]], { hp: 0.8, kind: 'pierce', range: 14, projectile: 'flint-arrow', rolls: [2, 2] }],
+  [27, 'road-archer', 'Guetteur des routes', 'Road lookout', 'Trois cailloux empilés au bord du chemin : on a déjà compté vos pas.', 'Three stacked pebbles by the path: you have already been counted.', 'shooter', 'drifters', 8, 5, 18, 0x5f6a50, [['flint-arrow', 2, 6, 5], ['sinew', 1, 2, 2], ['trail-ration', 1, 1, 2], ['bandage', 1, 1, 2]], { hp: 0.8, kind: 'pierce', range: 14, projectile: 'flint-arrow', rolls: [2, 2] }],
   [28, 'mast-cutter', 'Coupeur de mâts', 'Mast cutter', 'Il dort mieux quand rien ne bourdonne. Il vous le dira poliment, scie en main.', 'He sleeps better when nothing hums. He will say so politely, saw in hand.', 'saboteur', 'mutes', 9, 5, 12, 0x4c5a58, [['steel-cable', 1, 2, 3], ['aluminium-scrap', 1, 2, 3], ['bread', 1, 1, 2], ['plan-jammer', 1, 1, 0.15]], { kind: 'blade', group: [1, 3], rolls: [2, 2] }],
   [29, 'wave-hunter', 'Chasseur d’ondes', 'Wave hunter', 'Un cadre dans une main, une arbalète dans l’autre. Il attend que vous parliez.', 'A loop in one hand, a crossbow in the other. He is waiting for you to talk.', 'listener', 'mutes', 12, 5.2, 16, 0x3f4f54, [['crossbow-bolt', 2, 6, 4], ['lens', 1, 1, 2], ['trail-ration', 1, 1, 2], ['plan-jammer', 1, 1, 0.4]], { kind: 'pierce', range: 16, projectile: 'crossbow-bolt', rolls: [2, 2] }],
   [30, 'cave-bat', 'Chauve-souris', 'Bat', 'Elle émet sans licence, et s’oriente très bien.', 'It transmits without a licence, and finds its way very well.', 'swarm', 'wild', 2, 6.5, 8, 0x4a4650, [['raw-hide', 1, 1, 2], ['saltpetre', 1, 1, 4], ['bone', 1, 1, 2]], { hp: 0.3, dps: 0.4, group: [3, 7] }],
@@ -84,7 +84,9 @@ export const MOBS = MOB_ROWS.map(([n, key, fr, en, descFr, descEn, behavior, fac
 });
 
 type BossRow = { n: number; def: Omit<BossDef, 'id' | 'loot' | 'xp'>; biomes: BiomeKey[]; draws: Draw[] };
-/** Health: twelve times a creature of the level, for a group of three to five. Each asks for something else than hitting harder. */
+/** People a boss is meant for, from three to five. */
+export const BOSS_GROUP = 4;
+/** Health: twelve times a creature of the level, for a group like that. Each asks for something else than hitting harder. */
 const bossHp = (level: number): number => mobHp(level) * 12;
 export const BOSSES: BossRow[] = [
   {

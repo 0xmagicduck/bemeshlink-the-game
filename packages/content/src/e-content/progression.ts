@@ -1,8 +1,8 @@
-import type { BiomeKey, Range, RecipeDef, SkillKey, StructureDef, Tier, ToolKind } from '@bml/shared';
+import type { BiomeKey, ItemDef, Range, RecipeDef, SkillKey, StructureDef, Tier, ToolKind } from '@bml/shared';
 import { WALK_SPEED } from '@bml/shared';
 import { content } from '../index.ts';
 import { GATHER_XP, RECIPE_XP, SKILL_BASE, TOOL_USES, gatherSeconds, weaponDps } from './balance.ts';
-import { BIOME_MOBS, BOSSES } from './creatures.ts';
+import { BIOME_MOBS, BOSSES, BOSS_GROUP } from './creatures.ts';
 import { RADIO_STEPS } from './radio.ts';
 import { FILLS, SOURCES } from './sources.ts';
 
@@ -10,7 +10,10 @@ import { FILLS, SOURCES } from './sources.ts';
  * What can be had from nothing, and how long someone alone needs for it. Used by the tests and by `tools/e-content`. It reads
  * the content of every lot, so that a new item has to fit in.
  */
-type Supply = { key: string; kind: 'gather' | 'hunt' | 'boss'; biomes: readonly BiomeKey[]; tool?: ToolKind; tier?: Tier; seconds: number; hits: number; skill?: SkillKey; every: number; gives: Map<string, number> };
+/** What one has to hold: a hunt asks for a weapon as a tree asks for an axe. */
+type Held = ToolKind | 'weapon';
+const kindOf = (i: ItemDef): Held | undefined => i.tool?.kind ?? (i.weapon && !i.weapon.ranged ? 'weapon' : undefined);
+type Supply = { key: string; kind: 'gather' | 'hunt' | 'boss'; biomes: readonly BiomeKey[]; /** Not for someone alone */ group?: true; /** Wear of the tool, `hits` by default */ blows?: number; tool?: Held; tier?: Tier; seconds: number; hits: number; skill?: SkillKey; every: number; gives: Map<string, number> };
 
 /** Average quantity of each item in one draw of a loot table. */
 export function yieldOf(table: string): Map<string, number> {
@@ -25,8 +28,11 @@ export function yieldOf(table: string): Map<string, number> {
 /** Tiles between two animals worth a detour, whatever they are; and between two lairs. */
 const MOB_EVERY = 60;
 const LAIR_EVERY = 4000;
+/** Someone alone hunts up to this level, and nothing that attacks together. */
+const ALONE = 6;
+const GANGS = new Set(['pack', 'swarm']);
 const supplies: Supply[] = [
-  // Once its lot has placed an object, the figures of the object count, not the ones wished for here.
+  // The figures of the object on the map count. A test refuses a source without one, once lot A has drawn the landscapes.
   ...SOURCES.map(({ tool, tier, ...s }): Supply => {
     const g = content.objects.get(s.key)?.gather ?? { ...s, ...(tool && { tool, tier: tier! }) };
     return { ...s, seconds: g.seconds, hits: g.hits, ...(g.tool && { tool: g.tool, tier: g.tier ?? 1 }), kind: 'gather', gives: yieldOf(s.key) };
@@ -38,9 +44,9 @@ const supplies: Supply[] = [
       return both > 0 ? [{ biome, both }] : [];
     });
     if (!homes.length) return [];
-    return [{ key: m.key, kind: 'hunt', biomes: homes.map((h) => h.biome), seconds: m.hp / weaponDps(2) + 5, hits: 1, every: MOB_EVERY / Math.max(...homes.map((h) => h.both)), gives: yieldOf(m.loot) }];
+    return [{ key: m.key, kind: 'hunt', biomes: homes.map((h) => h.biome), tool: 'weapon', tier: 1, ...((m.level > ALONE || GANGS.has(m.behavior)) && { group: true as const }), seconds: m.hp / weaponDps(1) + 5, hits: 1, blows: Math.ceil(m.hp / weaponDps(1)), every: MOB_EVERY / Math.max(...homes.map((h) => h.both)), gives: yieldOf(m.loot) }];
   }),
-  ...BOSSES.map((b): Supply => ({ key: b.def.key, kind: 'boss', biomes: b.biomes, seconds: b.def.hp / weaponDps(3), hits: 1, every: LAIR_EVERY, gives: yieldOf(b.def.key) })),
+  ...BOSSES.map((b): Supply => ({ key: b.def.key, kind: 'boss', biomes: b.biomes, tool: 'weapon', tier: 3, seconds: b.def.hp / weaponDps(3) / BOSS_GROUP, hits: 1, blows: Math.ceil(b.def.hp / weaponDps(3) / BOSS_GROUP), every: LAIR_EVERY, gives: yieldOf(b.def.key) })),
 ];
 
 const teachers = (recipe: string): string[] => content.items.list.filter((i) => i.teaches?.includes(recipe)).map((i) => i.key);
@@ -51,9 +57,9 @@ const suppliers = content.structures.list.filter((s) => s.power?.supplyW !== und
 export function reachable(biomes?: readonly BiomeKey[]): { items: Set<string>; recipes: Set<string>; structures: Set<string>; vehicles: Set<string> } {
   const here = supplies.filter((s) => !biomes || s.biomes.some((b) => biomes.includes(b)));
   const [items, recipes, structures, vehicles] = [new Set<string>(), new Set<string>(), new Set<string>(), new Set<string>()];
-  const holds = (kind: ToolKind, tier: Tier): boolean => [...items].some((k) => {
+  const holds = (kind: Held, tier: Tier): boolean => [...items].some((k) => {
     const t = content.items.get(k);
-    return t?.tool?.kind === kind && (t.tier ?? 1) >= tier;
+    return t && kindOf(t) === kind && (t.tier ?? 1) >= tier;
   });
   const owns = (list: { item: string }[]): boolean => list.every((c) => items.has(c.item));
   const size = (): number => items.size + recipes.size + structures.size + vehicles.size;
@@ -83,33 +89,35 @@ export function reachable(biomes?: readonly BiomeKey[]): { items: Set<string>; r
 const JOURNEY = 2000;
 const DAILY_LIFE = 1.5;
 
-export type Step = { key: string; goal: string; hours: number; gatherHours: number; craftHours: number; practiceHours: number; travelHours: number; biomes: BiomeKey[] };
+export type Step = { key: string; goal: string; hours: number; gatherHours: number; craftHours: number; practiceHours: number; travelHours: number; biomes: BiomeKey[]; /** Boss on the way: out of reach of someone alone, counted for `BOSS_GROUP` people who each bring a weapon */ boss: string | undefined };
 
 /**
  * Someone alone climbs the steps of the radio, starting with nothing in one landscape. Averages, no luck: each thing comes
- * from its quickest source, left-overs are kept, tools wear, workshops with a motor are fed by hand with the dynamo.
+ * from its quickest source, left-overs are kept, tools and weapons wear, workshops with a motor are fed by hand with the
+ * dynamo. Wounds, armour and the size of the bag are left out: these times are a floor.
  */
 export function climb(start: BiomeKey): Step[] {
   const bag = new Map<string, number>();
   const built = new Set<string>();
   const known = new Set<string>();
-  const wear = new Map<ToolKind, number>();
-  const tools = new Map<ToolKind, Tier>();
+  const wear = new Map<Held, number>();
+  const tools = new Map<Held, Tier>();
   /** Experience by skill, then by tier of the work that gave it. */
   const xp = new Map<string, number[]>();
   let seen: BiomeKey[] = [start];
   let [gather, craft, practice] = [0, 0, 0];
   let places = new Set<readonly BiomeKey[]>();
+  let boss: string | undefined;
   let allowed: readonly BiomeKey[] | undefined;
 
   // Nobody goes down into the dark alone for what the daylight also gives.
-  const usable = (s: Supply): boolean => s.biomes.some((b) => (allowed ? allowed.includes(b) : b !== 'underground'));
+  const usable = (s: Supply): boolean => !s.group && s.biomes.some((b) => (allowed ? allowed.includes(b) : b !== 'underground'));
   const perObject = (s: Supply): number => s.every / WALK_SPEED + s.hits * (gatherSeconds({ seconds: s.seconds, ...(s.tier && { tier: s.tier }) }, s.tool && ((tools.get(s.tool) ?? 1) >= s.tier! ? tools.get(s.tool) ?? s.tier : s.tier), 0) ?? s.seconds);
   /** Tools and workshops being made: nothing that needs one of them can go into it. */
   const busy = new Set<string>();
-  const ready = (kind: ToolKind | undefined, tier: Tier): boolean => !kind || (tools.get(kind) ?? 0) >= tier || ![...Array(tier).keys()].some((t) => busy.has(`${kind} ${t + 1}`));
+  const ready = (kind: Held | undefined, tier: Tier): boolean => !kind || (tools.get(kind) ?? 0) >= tier || ![...Array(tier).keys()].some((t) => busy.has(`${kind} ${t + 1}`));
   /** The tool for it is owned, or can be made. */
-  const workable = (s: Supply): boolean => !s.tool || (tools.get(s.tool) ?? 0) >= s.tier! || (ready(s.tool, s.tier!) && content.items.list.some((i) => i.tool?.kind === s.tool && (i.tier ?? 1) >= s.tier! && unit.has(i.key)));
+  const workable = (s: Supply): boolean => !s.tool || (tools.get(s.tool) ?? 0) >= s.tier! || (ready(s.tool, s.tier!) && content.items.list.some((i) => kindOf(i) === s.tool && (i.tier ?? 1) >= s.tier! && unit.has(i.key)));
   /** Seconds for one of each item, everything already learned and built: only to choose the quickest way. */
   let unit = new Map<string, number>();
   const price = (): void => {
@@ -134,11 +142,11 @@ export function climb(start: BiomeKey): Step[] {
     all[tier - 1]! += amount;
     xp.set(skill, all);
   };
-  const needTool = (kind: ToolKind, tier: Tier): void => {
+  const needTool = (kind: Held, tier: Tier): void => {
     if ((tools.get(kind) ?? 0) >= tier) return;
     busy.add(`${kind} ${tier}`);
     price();
-    const best = content.items.list.filter((i) => i.tool?.kind === kind && (i.tier ?? 1) >= tier).toSorted((a, b) => (a.tier ?? 1) - (b.tier ?? 1))[0]!;
+    const best = content.items.list.filter((i) => kindOf(i) === kind && (i.tier ?? 1) >= tier).toSorted((a, b) => (a.tier ?? 1) - (b.tier ?? 1))[0]!;
     obtain(best.key, 1);
     busy.delete(`${kind} ${tier}`);
     price();
@@ -146,7 +154,7 @@ export function climb(start: BiomeKey): Step[] {
     tools.set(kind, best.tier ?? 1);
     wear.set(kind, 0);
   };
-  const use = (kind: ToolKind, times: number): void => {
+  const use = (kind: Held, times: number): void => {
     const tier = tools.get(kind)!;
     const worn = (wear.get(kind) ?? 0) + times;
     wear.set(kind, worn % TOOL_USES[tier - 1]!);
@@ -204,7 +212,7 @@ export function climb(start: BiomeKey): Step[] {
     learn(key, tier, RECIPE_XP[tier - 1]! * times);
   };
   /** Seconds to add for a tool or a workshop not owned yet: roughly what it takes, for it is not worth a forge to save a nail. */
-  const fetch = (kind: ToolKind | undefined, tier: Tier): number => (!kind || (tools.get(kind) ?? 0) >= tier ? 0 : 120 * tier ** 3);
+  const fetch = (kind: Held | undefined, tier: Tier): number => (!kind || (tools.get(kind) ?? 0) >= tier ? 0 : 120 * tier ** 3);
   const fit = (station: string | undefined): number => (!station || built.has(station) ? 0 : 120 * (content.structures.need(station).tier ?? 1) ** 3);
   /** Puts at least `qty` of an item in the bag. */
   function obtain(item: string, qty: number): void {
@@ -229,7 +237,8 @@ export function climb(start: BiomeKey): Step[] {
       const { s } = from!;
       if (s.tool) needTool(s.tool, s.tier!);
       const n = Math.ceil(missing / (s.gives.get(item)! * s.hits) - 1e-9);
-      if (s.tool) use(s.tool, n * s.hits);
+      if (s.tool) use(s.tool, n * (s.blows ?? s.hits));
+      if (s.kind === 'boss') boss = s.key;
       gather += n * perObject(s);
       if (s.skill) learn(s.skill, 1, n * s.hits * GATHER_XP);
       places.add(s.biomes.filter((b) => b !== 'underground'));
@@ -242,6 +251,7 @@ export function climb(start: BiomeKey): Step[] {
   for (const [i, step] of RADIO_STEPS.entries()) {
     [gather, craft, practice] = [0, 0, 0];
     places = new Set();
+    boss = undefined;
     // The first hour is spent where one wakes up.
     allowed = i === 0 ? [start] : undefined;
     price();
@@ -266,7 +276,7 @@ export function climb(start: BiomeKey): Step[] {
     seen = [...seen, ...fresh];
     const hours = (s: number): number => (s * DAILY_LIFE) / 3600;
     total += hours(gather + craft + practice + travel);
-    steps.push({ key: step.key, goal: step.item ?? step.structure!, hours: total, gatherHours: hours(gather), craftHours: hours(craft), practiceHours: hours(practice), travelHours: hours(travel), biomes: fresh });
+    steps.push({ key: step.key, goal: step.item ?? step.structure!, hours: total, gatherHours: hours(gather), craftHours: hours(craft), practiceHours: hours(practice), travelHours: hours(travel), biomes: fresh, boss });
   }
   return steps;
 }

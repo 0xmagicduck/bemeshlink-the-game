@@ -3,15 +3,16 @@ import type { BiomeKey, LootDef, SkillKey, Tier, ToolKind } from '@bml/shared';
 /** What can come out at each roll: item, least, most, weight. */
 export type Draw = readonly [item: string, min: number, max: number, weight: number];
 /**
- * What is gathered. The objects belong to the lot that places them (A, P, Q, R), the loot to this one: each line gives the
- * table of the object of that key, and the figures its `gather` should have. `every` is the distance walked between two of
- * them in a landscape of the list, in tiles: the simulation counts on it.
+ * What is gathered, with the loot table of each. Lot A draws the commonest objects; those of `PLACED` are defined and placed
+ * here. `every` is the distance walked between two of them in a landscape of the list, in tiles: the simulation counts on it
+ * and `apps/server/src/modules/e-content` scatters them by it.
  */
 export type Source = { key: string; biomes: readonly BiomeKey[]; tool?: ToolKind; tier?: Tier; seconds: number; hits: number; skill: SkillKey; every: number; regrowMinutes?: number; rolls: readonly [number, number]; draws: Draw[] };
 
 const TEMPERATE: BiomeKey[] = ['plain', 'forest', 'upland', 'farmland', 'heath', 'wetland', 'coast', 'town', 'industrial'];
 const SURFACE: BiomeKey[] = [...TEMPERATE, 'desert', 'snowfield'];
-const DAY = 120;
+/** Game minutes, as `regrowMinutes`. */
+const DAY = 1440;
 const source = (key: string, biomes: readonly BiomeKey[], tool: readonly [ToolKind, Tier] | undefined, seconds: number, hits: number, skill: SkillKey, every: number, regrowMinutes: number | undefined, draws: Draw[], rolls: readonly [number, number] = [1, 1]): Source => ({
   key, biomes, ...(tool && { tool: tool[0], tier: tool[1] }), seconds, hits, skill, every, ...(regrowMinutes && { regrowMinutes }), rolls, draws,
 });
@@ -58,14 +59,13 @@ export const SOURCES: Source[] = [
   source('ore-iron', ['forest', 'upland', 'heath', 'wetland', 'industrial', 'snowfield', 'underground'], ['pickaxe', 1], 5, 7, 'mining', 90, undefined, [['iron-ore', 1, 2, 7], ['stone', 1, 2, 2]]),
   source('ore-galena', ['plain', 'forest', 'upland', 'farmland', 'heath', 'coast', 'town', 'desert', 'snowfield', 'underground'], ['pickaxe', 1], 5, 5, 'mining', 200, undefined, [['galena', 1, 2, 7], ['stone', 1, 2, 2]]),
   source('ore-flint', ['plain', 'forest', 'farmland', 'heath', 'coast', 'town'], ['pickaxe', 1], 4, 4, 'mining', 100, undefined, [['flint', 2, 3, 7], ['stone', 1, 2, 3]]),
-  // Silver is dug as rich galena: there is no metal of its own, because nothing would be made of it.
-  source('ore-silver', ['upland', 'desert', 'snowfield', 'underground'], ['pickaxe', 3], 6, 4, 'mining', 250, undefined, [['galena', 3, 5, 1]]),
+  source('ore-silver', ['upland', 'desert', 'snowfield', 'underground'], ['pickaxe', 3], 6, 4, 'mining', 250, undefined, [['silver', 1, 2, 5], ['galena', 1, 3, 5]]),
   source('pyrite-vein', ['upland', 'forest', 'coast', 'industrial', 'underground'], ['pickaxe', 1], 5, 5, 'mining', 110, undefined, [['pyrite', 1, 2, 7], ['stone', 1, 2, 2]]),
-  source('ore-coal', ['forest', 'wetland', 'industrial', 'underground'], ['pickaxe', 1], 4, 7, 'mining', 90, undefined, [['coal', 1, 3, 1]]),
+  source('ore-coal', ['forest', 'wetland', 'industrial', 'underground'], ['pickaxe', 1], 4, 7, 'mining', 90, undefined, [['coal', 1, 3, 7], ['pyrite', 1, 2, 2]]),
   source('ore-quartz', ['upland', 'coast', 'desert', 'snowfield', 'underground'], ['pickaxe', 2], 6, 5, 'mining', 140, undefined, [['quartz', 1, 2, 6], ['quartz-sand', 1, 2, 3]]),
   source('cellar-wall', ['town', 'farmland', 'underground'], ['knife', 1], 4, 4, 'mining', 90, 6 * DAY, [['saltpetre', 1, 2, 1]]),
   // Along the roads, everywhere: the first receiver is made of this
-  source('fallen-pole', SURFACE, undefined, 4, 5, 'foraging', 150, undefined, [['old-cable', 1, 2, 6], ['handset', 1, 1, 3], ['wood', 1, 2, 2]]),
+  source('fallen-pole', SURFACE, undefined, 4, 5, 'foraging', 150, undefined, [['old-cable', 1, 2, 6], ['handset', 1, 1, 3], ['wood', 1, 2, 2], ['scrap-iron', 1, 2, 3]]),
   source('car-wreck', SURFACE, undefined, 4, 6, 'foraging', 130, undefined, [['scrap-iron', 1, 2, 6], ['old-tyre', 1, 1, 3], ['old-cable', 1, 1, 3], ['rag', 1, 2, 3], ['broken-glass', 1, 3, 2], ['razor-blade', 1, 1, 1.5], ['pencil', 1, 1, 1.5], ['paper', 1, 3, 1.5], ['spring', 1, 1, 1], ['lens', 1, 1, 0.7], ['dead-car-battery', 1, 1, 0.7]]),
   source('rubble', ['town', 'industrial', 'farmland', 'plain', 'coast'], undefined, 4, 5, 'foraging', 30, undefined, [['scrap-iron', 1, 2, 5], ['broken-glass', 1, 3, 4], ['rag', 1, 2, 3], ['plastic-scrap', 1, 2, 4], ['paper', 1, 2, 2], ['spring', 1, 1, 1], ['razor-blade', 1, 1, 0.6], ['pencil', 1, 1, 0.6], ['old-cable', 1, 1, 1]]),
   source('scrap-heap', ['town', 'industrial', 'farmland'], undefined, 4, 3, 'foraging', 90, undefined, [['scrap-iron', 1, 3, 6], ['old-cable', 1, 2, 3], ['handset', 1, 1, 1.5], ['spring', 1, 1, 1], ['razor-blade', 1, 1, 1], ['pencil', 1, 1, 1], ['broken-glass', 1, 2, 2], ['plastic-scrap', 1, 2, 2]]),
@@ -91,6 +91,49 @@ export const SOURCES: Source[] = [
   source('wind-turbine', ['coast', 'upland', 'snowfield'], ['wrench', 3], 6, 8, 'crafting', 350, undefined, [['glass-fibre', 2, 3, 5], ['magnet', 1, 2, 3], ['bearing', 1, 2, 2], ['copper-wire', 2, 5, 2]]),
   source('transmitter-hall', ['upland', 'heath'], ['wrench', 2], 6, 5, 'radio', 400, undefined, [['power-transistor', 1, 1, 2], ['vacuum-tube', 1, 1, 2], ['ferrite-core', 1, 2, 3], ['copper-wire', 2, 5, 3], ['plan-repeater', 1, 1, 0.8]]),
 ];
+
+/**
+ * Objects of the list that no other lot places: id, names, colour, and whether one walks around it. `INDOORS` stand against
+ * the walls of houses, where nothing may shut a room: one walks over them. A lot that takes one over removes it from here.
+ */
+export const PLACED: Record<string, readonly [n: number, fr: string, en: string, color: number, solid?: true]> = {
+  pebbles: [1, 'Cailloux', 'Loose stones', 0x8b9896],
+  'tall-grass': [2, 'Hautes herbes', 'Tall grass', 0x5d8a54],
+  willow: [3, 'Saule', 'Willow', 0x6f8f62, true],
+  hazel: [4, 'Noisetier', 'Hazel', 0x4f7a42],
+  'apple-tree': [5, 'Pommier', 'Apple tree', 0x6a8a3e, true],
+  'flax-patch': [6, 'Lin sauvage', 'Wild flax', 0x6f8fb0],
+  'feral-crops': [7, 'Potager oublié', 'Forgotten garden', 0x7c8a42],
+  cactus: [8, 'Figuier de Barbarie', 'Prickly pear', 0x5a8a5c, true],
+  'wild-hive': [9, 'Essaim', 'Wild hive', 0xc0913c],
+  'fishing-spot': [10, 'Remous', 'Ripples', 0x4f8a9a],
+  'sand-bank': [11, 'Banc de sable', 'Sand bank', 0xb5a878],
+  'salt-pan': [12, 'Croûte de sel', 'Salt crust', 0xd8dcd4],
+  'limestone-face': [13, 'Banc de calcaire', 'Limestone outcrop', 0xb9b6a2, true],
+  'pyrite-vein': [14, 'Veine de pyrite', 'Pyrite vein', 0xa8954a, true],
+  'cellar-wall': [15, 'Mur salpêtré', 'Saltpetre crust', 0xb8b8a8],
+  'fallen-pole': [16, 'Poteau téléphonique tombé', 'Fallen telephone pole', 0x6f5640],
+  'kitchen-cupboard': [17, 'Buffet de cuisine', 'Kitchen cupboard', 0x9c7a52],
+  'office-desk': [18, 'Bureau', 'Office desk', 0x85694c],
+  'medicine-cabinet': [19, 'Armoire à pharmacie', 'Medicine cabinet', 0xc4cfca],
+  'attic-trunk': [20, 'Malle', 'Trunk', 0x6b4a32],
+  'uniform-locker': [21, 'Vestiaire verrouillé', 'Locked locker', 0x5f7580],
+  'street-cabinet': [22, 'Armoire de rue', 'Street cabinet', 0x8a978c, true],
+  'meter-cupboard': [23, 'Placard à compteurs', 'Meter cupboard', 0x7f8d90],
+  'engine-block': [24, 'Bloc moteur', 'Engine block', 0x5c605e],
+  'electric-car': [25, 'Voiture électrique morte', 'Dead electric car', 0x7d98a0, true],
+  'server-rack': [26, 'Baie de serveurs', 'Server rack', 0x3f5058],
+  'factory-machine': [27, 'Machine d’usine', 'Factory machine', 0x6a7a62, true],
+  'heat-exchanger': [28, 'Échangeur de chaleur', 'Heat exchanger', 0x98a6a8, true],
+  pylon: [29, 'Pylône haute tension', 'High voltage pylon', 0xa3b0b0, true],
+  'solar-field': [30, 'Panneaux fêlés', 'Cracked solar panels', 0x3a567a, true],
+  'boat-wreck': [31, 'Épave de bateau', 'Boat wreck', 0x8c7458, true],
+  'wind-turbine': [32, 'Éolienne arrêtée', 'Stopped wind turbine', 0xc4cfcf, true],
+  'transmitter-hall': [33, 'Armoire d’émetteur', 'Transmitter cabinet', 0x7a8a8e, true],
+};
+export const INDOORS: ReadonlySet<string> = new Set(['cellar-wall', 'kitchen-cupboard', 'office-desk', 'medicine-cabinet', 'attic-trunk', 'uniform-locker', 'meter-cupboard', 'server-rack']);
+/** Drawn by lot A in some landscapes only, and needed in all of them: the first hour starts anywhere. */
+export const EVERYWHERE: readonly string[] = ['fallen-branch', 'bush', 'car-wreck'];
 
 /** Filled by hand at any fresh water, with `inv.useAt` (lot G): what the vessel becomes. Sea water does not fill one. */
 export const FILLS: Record<string, string> = { 'empty-flask': 'raw-water-flask' };

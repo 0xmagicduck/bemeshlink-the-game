@@ -24,7 +24,7 @@ export const MATERIALS: Row[] = [
   [26, 'bone', 'Os', 'Bone', 'Il donne de la colle, des manches et un peu de silence.', 'It gives glue, handles and a moment of quiet.', { value: 1 }],
   [27, 'raw-hide', 'Peau brute', 'Raw hide', 'À tanner avant demain, sinon tout le monde le saura.', 'Tan it before tomorrow, or everybody will know.', { value: 3, tags: ['hide'] }],
   [28, 'feather', 'Plume', 'Feather', 'Trois par flèche, du même côté de l’aile.', 'Three to an arrow, from the same wing.', { value: 0.5 }],
-  [29, 'tallow', 'Suif', 'Tallow', 'Il graisse, il éclaire, il fait de très bonnes frites.', 'It greases, it lights, it makes very good chips.', { value: 1, fuelWh: 60 }],
+  [29, 'tallow', 'Suif', 'Tallow', 'Il graisse, il éclaire, il fait de très bonnes frites.', 'It greases, it lights, it makes very good chips.', { value: 1, fuelWh: 60, tags: ['fuel'] }],
   [30, 'raw-wool', 'Laine brute', 'Raw wool', 'Elle sent encore le mouton. C’est bon signe.', 'Still smells of sheep. That is a good sign.', { value: 2, tags: ['fibre'] }],
   [31, 'sinew', 'Tendon', 'Sinew', 'Séché puis tordu, il lance une flèche à trente pas.', 'Dried and twisted, it sends an arrow thirty paces.', { value: 1 }],
   [32, 'beeswax', 'Cire d’abeille', 'Beeswax', 'Contre l’eau, contre le noir, contre les portes qui grincent.', 'Against water, against the dark, against doors that creak.', { value: 2 }],
@@ -34,6 +34,7 @@ export const MATERIALS: Row[] = [
   [36, 'willow-bark', 'Écorce de saule', 'Willow bark', 'Mâchée, elle fait taire une dent jusqu’au soir.', 'Chew it and a tooth keeps quiet until evening.', { value: 1, tags: ['herb'] }],
   [37, 'dye-plants', 'Plantes tinctoriales', 'Dye plants', 'Garance, guède, réséda : les couleurs d’avant les catalogues.', 'Madder, woad, weld: the colours from before catalogues.', { value: 1, tags: ['herb'] }],
   [38, 'hay', 'Foin', 'Hay', 'Une brassée par bête et par soir.', 'An armful per animal, every evening.', { value: 0.5, tags: ['fodder', 'fibre'] }],
+  [71, 'silver', 'Argent natif', 'Native silver', 'Des fils gris dans la roche. Aucun métal ne conduit mieux, aucun ne noircit plus vite.', 'Grey threads in the rock. No metal conducts better, none tarnishes faster.', { value: 14, tier: 3, tags: ['ore', 'rare'] }],
   // Salvaged
   [40, 'scrap-iron', 'Ferraille', 'Scrap iron', 'Une portière, un radiateur, un vélo d’enfant. Tout refond.', 'A car door, a radiator, a child’s bicycle. It all melts.', { value: 2, tags: ['salvage'] }],
   [41, 'old-cable', 'Vieux câble', 'Old cable', 'Plus rien ne passe dedans. Le cuivre, lui, est intact.', 'Nothing runs through it any more. The copper does not mind.', { value: 2, tags: ['salvage'] }],
@@ -78,7 +79,7 @@ export const MATERIALS: Row[] = [
   [88, 'brick', 'Brique', 'Brick', 'Rouge-brun, comme toutes les maisons du coin.', 'Brown-red, like every house around here.', { tags: ['stone'] }, { in: { clay: 2 }, out: 2, s: 30, at: 'kiln', skill: 'building' }],
   [89, 'glass', 'Verre', 'Glass', 'On voit dehors sans y être.', 'You can see outside without being there.', { tier: 2, tags: ['stone'] }, { in: { 'quartz-sand': 3, limestone: 1 }, out: 2, s: 40, at: 'kiln', skill: 'crafting' }],
   [90, 'quicklime', 'Chaux vive', 'Quicklime', 'De la pierre cuite qui a soif. Éloignez les yeux.', 'Baked stone that is thirsty. Mind your eyes.', { tags: ['stone'] }, { in: { limestone: 2 }, out: 2, s: 30, at: 'kiln', skill: 'building' }],
-  [91, 'mortar', 'Mortier', 'Mortar', 'Chaux, sable, eau. Les Romains n’ont pas mieux fait.', 'Lime, sand, water. The Romans did no better.', { tier: 2, tags: ['stone'] }, { in: { quicklime: 1, 'quartz-sand': 2 }, out: 3, s: 12, at: 'workbench', skill: 'building' }],
+  [91, 'mortar', 'Mortier', 'Mortar', 'Chaux, sable, eau. Les Romains n’ont pas mieux fait.', 'Lime, sand, water. The Romans did no better.', { tier: 2, tags: ['stone'] }, { in: { quicklime: 1, 'quartz-sand': 2 }, out: 3, s: 12, at: 'workbench', tool: 'bucket', skill: 'building' }],
   [92, 'copper-ingot', 'Lingot de cuivre', 'Copper ingot', 'Il conduit tout : le courant, la chaleur, les voleurs.', 'It conducts everything: current, heat, thieves.', { tier: 2, tags: ['ingot'] }, { in: { 'copper-ore': 2 }, s: 25, at: 'forge', skill: 'crafting' }],
   [93, 'tin-ingot', 'Lingot d’étain', 'Tin ingot', 'Pliez-le près de l’oreille : il crie.', 'Bend it near your ear: it cries.', { tier: 2, tags: ['ingot'] }, { in: { 'tin-ore': 2 }, s: 20, at: 'forge', skill: 'crafting' }],
   [94, 'lead-ingot', 'Lingot de plomb', 'Lead ingot', 'Mou, lourd, mauvais pour tout sauf pour les batteries.', 'Soft, heavy, bad for everything but batteries.', { tier: 2, tags: ['ingot'] }, { in: { galena: 2 }, s: 20, at: 'forge', skill: 'crafting' }],
@@ -142,5 +143,6 @@ export const MATERIAL_ALTS: AltRow[] = [
   [9, 'strip-alternator', 'Démonter un alternateur', 'Strip an alternator', 2, { 'copper-wire': 4, bearing: 1 }, { in: { alternator: 1 }, s: 30, tool: 'wrench', skill: 'electronics' }],
   [10, 'bark-tanning', 'Tanner à l’écorce', 'Tan with bark', 1, { leather: 1 }, { in: { 'raw-hide': 1, 'willow-bark': 2 }, s: 60, at: 'tanning-rack', skill: 'crafting' }],
   [11, 'straighten-nails', 'Redresser des clous', 'Straighten nails', 1, { nails: 2 }, { in: { 'scrap-iron': 1 }, s: 15, tool: 'hammer', skill: 'crafting' }],
+  [13, 'pyrite-detector', 'Détecteur à pyrite', 'Pyrite detector', 1, { 'crystal-detector': 1 }, { in: { pyrite: 2, 'copper-wire': 1, 'scrap-iron': 1 }, s: 18, skill: 'electronics' }],
   [12, 'split-planks', 'Fendre des planches', 'Split planks', 1, { plank: 1 }, { in: { wood: 1 }, s: 10, skill: 'woodcutting' }],
 ];

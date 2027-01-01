@@ -1,19 +1,21 @@
 import { BIOME_KEYS, type Count, GEAR_SLOTS, type Localized, SKILL_KEYS, TOOL_KINDS } from '@bml/shared';
 import { expect, test } from 'vitest';
 import { LOT_CONTENT, content } from '../index.ts';
-import { BUY_RATE, LABOUR, MAX_RESIST, SELL_RATE, absorbed, damageTaken, exposureDamage, feltCelsius, gatherSeconds, levelAt, merchantAsks, merchantPays, needsLost, repairCost, weaponDps } from './balance.ts';
+import { BUY_RATE, LABOUR, MAX_RESIST, REPAIR_KITS, SELL_RATE, absorbed, damageTaken, exposureDamage, feltCelsius, gatherSeconds, kitsToRepair, levelAt, merchantAsks, merchantPays, needsLost, weaponDps } from './balance.ts';
 import { BEHAVIORS, BIOME_MOBS, BOSSES } from './creatures.ts';
-import { MODULE_EFFECTS } from './gear.ts';
+import { ARMOR, MODULE_EFFECTS, SET_CLOTH } from './gear.ts';
 import { matterOf } from './index.ts';
 import { CONDITIONS } from './life.ts';
 import { climb, reachable } from './progression.ts';
-import { RADIO_PARTS, RADIO_STEPS } from './radio.ts';
-import { FILLS, SOURCES } from './sources.ts';
+import { LORA_EIRP, RADIO_PARTS, RADIO_STEPS } from './radio.ts';
+import { EVERYWHERE, FILLS, INDOORS, PLACED, SOURCES } from './sources.ts';
 
 /** These tests read the content of every lot: whoever adds an item has to say where it comes from and what it is for. */
 const { items, recipes, structures, vehicles, loot, mobs, bosses, merchants, armorSets, skills, tiers } = content;
 const keys = (list: readonly { key: string }[]): string[] => list.map((d) => d.key);
 const all = reachable();
+/** Objects that come with the map of lot A. Once its twelve landscapes are there, each of them has to exist. */
+const LOT_A = new Set(['fallen-branch', 'bush', 'tree', 'herbs', 'nettle', 'mushroom', 'reeds', 'driftwood', 'pine', 'birch', 'dead-tree', 'hedge', 'berry-bush', 'wild-wheat', 'heather', 'shells', 'dry-scrub', 'boulder', 'ore-clay', 'ore-copper', 'ore-tin', 'ore-iron', 'ore-galena', 'ore-flint', 'ore-silver', 'ore-coal', 'ore-quartz', 'car-wreck', 'rubble', 'scrap-heap', 'lamp-post', 'barrel']);
 /** Money: lot N says how it is made. Until then merchants pay with it. */
 const MONEY = 'charged-cell';
 
@@ -144,11 +146,23 @@ test('every item is for something', () => {
   const used = new Set([...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
   const direct = ['tool', 'weapon', 'ammo', 'armor', 'consume', 'battery', 'radio', 'teaches', 'plants', 'places', 'bagSlots', 'readouts', 'fuelWh'] as const;
   const eaten = new Set(content.animals.list.flatMap((a) => a.eats));
-  const tagged = ['dye', 'module', 'repair', 'vessel', 'money', ...eaten];
-  const idle = items.list.filter((i) => !used.has(i.key) && !direct.some((k) => i[k] !== undefined) && !(i.key in RADIO_PARTS) && !i.tags?.some((t) => tagged.includes(t)));
+  const tagged = ['dye', 'money', ...eaten];
+  // Those without a field in `ItemDef` need a line in a table that says what they do.
+  const told = new Set([RADIO_PARTS, MODULE_EFFECTS, REPAIR_KITS, FILLS].flatMap((t) => Object.keys(t)));
+  const idle = items.list.filter((i) => !used.has(i.key) && !direct.some((k) => i[k] !== undefined) && !told.has(i.key) && !i.tags?.some((t) => tagged.includes(t)));
   expect(keys(idle)).toEqual([]);
-  // A module or a part says what it changes.
-  for (const i of items.list.filter((i) => i.tags?.includes('module'))) expect(MODULE_EFFECTS[i.key], i.key).toBeDefined();
+  // A tool has work: something asks for its kind.
+  const asked = new Set([...SOURCES.map((s) => s.tool), ...recipes.list.map((r) => r.tool)]);
+  expect(TOOL_KINDS.filter((k) => !asked.has(k))).toEqual([]);
+});
+
+test('every made thing finds a buyer', () => {
+  const bought = new Set(merchants.list.flatMap((m) => m.buys.tags));
+  const made = new Set(LOT_CONTENT['e-content'].recipes!.flatMap((r) => r.output.map((o) => o.item)));
+  // Fetched, drunk or burnt on the spot, or too common to be worth a stall.
+  const kept = ['drink', 'vessel', 'stone'];
+  const refused = items.list.filter((i) => LOT_CONTENT['e-content'].items!.includes(i) && made.has(i.key) && !i.tags?.some((t) => bought.has(t) || kept.includes(t)));
+  expect(keys(refused)).toEqual([]);
 });
 
 test('no loop makes value: whatever is made holds no more matter than what went in, and sells below its price', () => {
@@ -185,6 +199,8 @@ test('the crystal receiver within the first hour anywhere, then no single landsc
     expect(steps[1]!.hours, start).toBeLessThan(6);
     for (let i = 1; i < steps.length; i++) expect(steps[i]!.hours - steps[i - 1]!.hours, `${steps[i]!.key} from ${start}`).toBeGreaterThan(1);
     expect(steps.at(-1)!.hours, start).toBeGreaterThan(12);
+    // Up to the message room someone alone can do it; the notebook of the short waves is kept by a boss.
+    expect(steps.map((s) => s.boss), start).toEqual([undefined, undefined, undefined, undefined, undefined, 'the-listener']);
   }
 });
 
@@ -199,7 +215,9 @@ test('the radio keeps to figures an amateur would accept', () => {
     expect(r.sensitivity, r.key).toBeGreaterThan(-135);
   }
   const jammers = new Set(items.list.filter((i) => i.tags?.includes('jammer')).map((i) => i.key));
-  for (const r of sets.filter((r) => r.band === 'lora' && r.canTransmit && !jammers.has(r.key))) expect([r.dutyCycle, r.txPower <= 27], r.key).toEqual([10, true]);
+  for (const r of sets.filter((r) => r.band === 'lora' && r.canTransmit && !jammers.has(r.key))) expect([r.dutyCycle, r.txPower + r.gain <= LORA_EIRP], r.key).toEqual([10, true]);
+  // One antenna, counted once: whoever adds the station and its mast finds the right gain.
+  for (const s of structures.list) if (s.radio && s.mast) expect(s.mast.gain, s.key).toBe(0);
   expect(sets.find((r) => r.key === 'crystal-receiver')).toMatchObject({ idleW: 0, canTransmit: false });
   expect(new Set(sets.map((r) => r.role))).toEqual(new Set(['handheld', 'companion', 'repeater', 'room', 'station', 'beacon']));
   expect(new Set(Object.values(RADIO_PARTS).map((p) => p.part)).size).toBe(6);
@@ -224,6 +242,33 @@ test('weapons, armour and tools follow the curve of their tier', () => {
   }
 });
 
+test('mending costs less than making again, and little for a scratch', () => {
+  for (const i of LOT_CONTENT['e-content'].items!.filter((i) => i.tool || i.weapon || i.armor)) {
+    const price = (worn: number): number => Math.min(...Object.keys(REPAIR_KITS).map((k) => (kitsToRepair(k, i, worn) ?? Infinity) * items.need(k).value!));
+    expect(price(1) / i.value!, `${i.key}, worn out`).toBeLessThan(0.8);
+    expect(price(0.01) / i.value!, `${i.key}, a scratch`).toBeLessThan(0.5);
+  }
+});
+
+test('the five pieces of a set take exactly what the set is said to cost', () => {
+  for (const [set, cloth] of Object.entries(SET_CLOTH)) {
+    const sum: Record<string, number> = {};
+    for (const row of ARMOR.filter((r) => r[6].armor!.set === set)) for (const [item, qty] of Object.entries(row[7]!.in)) sum[item] = (sum[item] ?? 0) + qty;
+    expect(sum, set).toEqual(cloth);
+  }
+});
+
+test('a vessel comes back, and a field gives what it takes to sow it again', () => {
+  for (const r of recipes.list.filter((r) => r.output[0]!.item !== 'water-flask' && r.input.some((c) => c.item === 'water-flask'))) expect(r.output, r.key).toContainEqual({ item: 'empty-flask', qty: 1 });
+  expect(items.need('raw-water-flask').value!).toBeGreaterThanOrEqual(items.need('empty-flask').value!);
+  for (const seed of items.list.filter((i) => i.plants)) {
+    const { rolls, entries } = loot.need(structures.need(seed.plants!).crop!.loot);
+    expect(rolls[0]).toBe(1);
+    // Whatever is drawn is the seed, or gives it by hand.
+    for (const e of entries) expect(e.item === seed.key || recipes.list.some((r) => !r.station && r.input.every((c) => c.item === e.item && c.qty < e.qty[0]) && r.output.some((o) => o.item === seed.key)), seed.key).toBe(true);
+  }
+});
+
 test('balance functions', () => {
   const vein = { seconds: 6, tier: 2 as const };
   expect(gatherSeconds(vein, 1, 0)).toBeUndefined();
@@ -232,7 +277,10 @@ test('balance functions', () => {
   expect(gatherSeconds(vein, 4, 20)).toBeCloseTo(6 / ((3.2 / 1.5) * 1.4));
   expect(gatherSeconds({ seconds: 2 }, undefined, 0)).toBe(2);
   expect([levelAt(0), levelAt(89), levelAt(90), levelAt(1e9)]).toEqual([0, 2, 3, 20]);
-  expect([repairCost(4, 1), repairCost(4, 0.1), repairCost(4, 0)]).toEqual([2, 1, 0]);
+  // A kind of tool without a tier is a gate all the same, and a better tool is faster.
+  const trunk = { seconds: 4, tool: 'axe' };
+  expect([gatherSeconds(trunk, undefined, 0), gatherSeconds(trunk, 1, 0), gatherSeconds(trunk, 4, 0)]).toEqual([undefined, 4, 4 / 3.2]);
+  expect([kitsToRepair('repair-kit', { tier: 2, value: 10 }, 1), kitsToRepair('repair-kit', { tier: 2, value: 10 }, 0.1), kitsToRepair('repair-kit', { value: 10 }, 0), kitsToRepair('repair-kit', { tier: 4, value: 10 }, 1), kitsToRepair('bread', {}, 1)]).toEqual([4, 1, 0, undefined, undefined]);
   expect([absorbed([0.5, 0.5]), absorbed([0.2, -0.1]), damageTaken(40, [0.9]), damageTaken(1, [0.7])]).toEqual([MAX_RESIST, 0.1, 10, 1]);
   expect([merchantPays(1, 1, 0.5), merchantPays(10, 1, 9), merchantAsks(0.5, 1)]).toEqual([0, 5, 1]);
   expect([feltCelsius(0, 10, 0), feltCelsius(0, 10, 1), feltCelsius(30, -9, 1)]).toEqual([10, 1, 17]);
@@ -247,4 +295,10 @@ test('balance functions', () => {
 test('what the objects of the map should cost to gather is written for each, once', () => {
   expect(new Set(SOURCES.map((s) => s.key)).size).toBe(SOURCES.length);
   for (const s of SOURCES) expect(loot.get(s.key), s.key).toBeDefined();
+  // No source is wished for: an object carries it. Lot A brings the last ones with its landscapes.
+  const waiting = SOURCES.filter((s) => !content.objects.get(s.key)?.gather).map((s) => s.key);
+  const drawn = content.biomes.list.length === BIOME_KEYS.length;
+  expect(waiting.filter((k) => drawn || !LOT_A.has(k))).toEqual([]);
+  for (const k of INDOORS) expect(k in PLACED, k).toBe(true);
+  for (const k of [...Object.keys(PLACED), ...EVERYWHERE]) expect(SOURCES.some((s) => s.key === k), k).toBe(true);
 });

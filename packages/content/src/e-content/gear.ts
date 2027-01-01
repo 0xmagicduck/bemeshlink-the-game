@@ -8,9 +8,9 @@ export const TOOLS: Row[] = [
   [200, 'stone-axe', 'Hache de pierre', 'Stone axe', 'Elle ne coupe pas, elle insiste.', 'It does not cut, it insists.', tool('axe', 1), { in: { stick: 2, flint: 1, cord: 1 }, s: 12, skill: 'crafting' }],
   [201, 'iron-axe', 'Hache de fer', 'Iron axe', 'Le manche se change, puis la tête. C’est toujours la même hache.', 'You change the handle, then the head. It is still the same axe.', tool('axe', 2), { in: { stick: 2, 'iron-ingot': 2 }, s: 25, at: 'forge', skill: 'crafting' }],
   [202, 'steel-axe', 'Hache d’acier', 'Steel axe', 'Une pour l’arbre, une pour le fendre, une pour la soupe.', 'One blow for the tree, one to split it, one for the soup.', tool('axe', 3), { in: { stick: 2, 'steel-ingot': 2, leather: 1 }, s: 40, at: 'forge', skill: 'crafting' }],
-  [203, 'electric-chainsaw', 'Tronçonneuse électrique', 'Electric chainsaw', 'Le voisin sait que vous êtes rentré.', 'Now the neighbour knows you are home.', { ...tool('axe', 4), battery: { capacityWh: 200 } }, { in: { 'electric-motor': 1, gear: 2, 'steel-ingot': 3, 'lithium-pack': 1 }, s: 90, at: 'machine-shop', skill: 'crafting' }],
+  [203, 'electric-chainsaw', 'Tronçonneuse électrique', 'Electric chainsaw', 'Le voisin sait qu’il y a quelqu’un à la maison.', 'Now the neighbour knows you are home.', { ...tool('axe', 4), battery: { capacityWh: 200 } }, { in: { 'electric-motor': 1, gear: 2, 'steel-ingot': 3, 'lithium-pack': 1 }, s: 90, at: 'machine-shop', skill: 'crafting' }],
   [204, 'stone-pickaxe', 'Pioche de pierre', 'Stone pickaxe', 'De la pierre contre de la pierre. La plus têtue gagne.', 'Stone against stone. The more stubborn wins.', tool('pickaxe', 1), { in: { stick: 2, stone: 3, cord: 1 }, s: 12, skill: 'crafting' }],
-  [205, 'iron-pickaxe', 'Pioche de fer', 'Iron pickaxe', 'Elle ouvre les roches sombres, celles où dort la galène.', 'It opens the dark rocks, the ones where galena sleeps.', tool('pickaxe', 2), { in: { stick: 2, 'iron-ingot': 3 }, s: 30, at: 'forge', skill: 'crafting' }],
+  [205, 'iron-pickaxe', 'Pioche de fer', 'Iron pickaxe', 'Elle entame le quartz, là où la pierre rebondit.', 'It bites into quartz, where stone bounces off.', tool('pickaxe', 2), { in: { stick: 2, 'iron-ingot': 3 }, s: 30, at: 'forge', skill: 'crafting' }],
   [206, 'steel-pickaxe', 'Pioche d’acier', 'Steel pickaxe', 'Le dos fatigue avant elle.', 'Your back gives out before it does.', tool('pickaxe', 3), { in: { stick: 2, 'steel-ingot': 3, leather: 1 }, s: 45, at: 'forge', skill: 'crafting' }],
   [207, 'rock-drill', 'Perforateur', 'Rock drill', 'Les dents vibrent encore au souper.', 'Your teeth are still humming at supper.', { ...tool('pickaxe', 4), battery: { capacityWh: 250 } }, { in: { 'electric-motor': 1, gear: 3, 'steel-ingot': 4, 'lithium-pack': 1 }, s: 100, at: 'machine-shop', skill: 'crafting' }],
   [208, 'titanium-pickaxe', 'Pioche de titane', 'Titanium pickaxe', 'Aucun bruit de moteur, et la roche cède quand même.', 'No engine noise, and the rock gives way all the same.', tool('pickaxe', 5), { in: { 'titanium-plate': 2, 'composite-sheet': 1, leather: 1 }, s: 120, at: 'machine-shop', skill: 'crafting' }],
@@ -23,7 +23,7 @@ export const TOOLS: Row[] = [
   [215, 'flint-knife', 'Couteau de silex', 'Flint knife', 'Il ouvre un câble, une lettre, un lapin.', 'It opens a cable, a letter, a rabbit.', tool('knife', 1), { in: { flint: 1, stick: 1, cord: 1 }, s: 8, skill: 'crafting' }],
   [216, 'iron-knife', 'Couteau de fer', 'Iron knife', 'Dans la poche droite, toujours.', 'In the right-hand pocket, always.', tool('knife', 2), { in: { 'iron-ingot': 1, stick: 1 }, s: 18, at: 'forge', skill: 'crafting' }],
   [217, 'lineman-knife', 'Couteau d’électricien', 'Electrician’s knife', 'La lame courbe dénude sans entamer le cuivre.', 'The curved blade strips the sheath and spares the copper.', tool('knife', 3), { in: { 'steel-ingot': 1, 'rubber-sheet': 1 }, s: 28, at: 'forge', skill: 'crafting' }],
-  [218, 'multitool', 'Pince multiprise', 'Multitool', 'Onze outils dont sept tire-bouchons, disait son ancien propriétaire.', 'Eleven tools, seven of them corkscrews, its last owner used to say.', tool('knife', 4), { in: { 'titanium-scrap': 1, spring: 2, screws: 4 }, s: 60, at: 'machine-shop', skill: 'crafting' }],
+  [218, 'multitool', 'Outil multifonction', 'Multitool', 'Onze outils dont sept tire-bouchons, disait son ancien propriétaire.', 'Eleven tools, seven of them corkscrews, its last owner used to say.', tool('knife', 4), { in: { 'titanium-scrap': 1, spring: 2, screws: 4 }, s: 60, at: 'machine-shop', skill: 'crafting' }],
   [219, 'stone-hammer', 'Marteau de pierre', 'Stone hammer', 'Un caillou qui a pris de la hauteur.', 'A pebble that has gone up in the world.', tool('hammer', 1), { in: { stone: 2, stick: 1, cord: 1 }, s: 10, skill: 'crafting' }],
   [220, 'iron-hammer', 'Marteau de fer', 'Iron hammer', 'Il monte une maison, il la répare aussi.', 'It puts up a house, and mends it too.', tool('hammer', 2), { in: { stick: 1, 'iron-ingot': 2 }, s: 22, at: 'forge', skill: 'crafting' }],
   [221, 'sledgehammer', 'Masse', 'Sledgehammer', 'Pour ce qui ne se visse pas.', 'For things that have no screws.', tool('hammer', 3), { in: { stick: 2, 'steel-ingot': 4 }, s: 40, at: 'forge', skill: 'crafting' }],
@@ -37,8 +37,8 @@ export const TOOLS: Row[] = [
   [229, 'torch', 'Torche', 'Torch', 'Vingt minutes de courage.', 'Twenty minutes of courage.', { ...tool('torch', 1), stack: 1 }, { in: { stick: 1, resin: 1, rag: 1 }, s: 6, skill: 'crafting' }],
   [230, 'oil-lantern', 'Lanterne à huile', 'Oil lantern', 'Elle éclaire aussi celui qui la porte.', 'It also lights up whoever carries it.', tool('torch', 2), { in: { glass: 2, 'copper-ingot': 1, rag: 1, tallow: 2 }, s: 30, at: 'workbench', skill: 'crafting' }],
   [231, 'headlamp', 'Lampe frontale', 'Headlamp', 'Les deux mains libres. On s’en souvient en haut du pylône.', 'Both hands free. You remember why at the top of the pylon.', { ...tool('torch', 3), battery: { capacityWh: 12 } }, { in: { lens: 1, 'lithium-cell': 1, 'small-parts': 1, 'plastic-scrap': 1 }, s: 35, at: 'electronics-bench', skill: 'electronics' }],
-  [232, 'repair-kit', 'Trousse de réparation', 'Repair kit', 'Du fil, de la colle, trois vis, et un peu d’honneur sauvé.', 'Thread, glue, three screws, and some dignity restored.', { tags: ['repair'], stack: 10 }, { in: { cord: 1, 'bone-glue': 1, 'scrap-iron': 1 }, s: 12, skill: 'crafting' }],
-  [233, 'machine-kit', 'Trousse de mécanicien', 'Mechanic’s kit', 'Pour tout ce qui a un moteur, une lame ou un avis.', 'For anything with an engine, a blade or an opinion.', { tier: 3, tags: ['repair'], stack: 10 }, { in: { screws: 6, tallow: 1, 'rubber-sheet': 1, solder: 1 }, s: 25, at: 'workbench', skill: 'crafting' }],
+  [232, 'repair-kit', 'Trousse de réparation', 'Repair kit', 'Du fil, de la colle, trois vis, et un peu d’honneur sauvé.', 'Thread, glue, three screws, and some dignity restored.', { tags: ['repair'], stack: 20 }, { in: { cord: 1, 'bone-glue': 1, 'scrap-iron': 1 }, out: 5, s: 12, skill: 'crafting' }],
+  [233, 'machine-kit', 'Trousse de mécanicien', 'Mechanic’s kit', 'Pour tout ce qui a un moteur, une lame ou un avis.', 'For anything with an engine, a blade or an opinion.', { tier: 3, tags: ['repair'], stack: 20 }, { in: { screws: 6, tallow: 1, 'rubber-sheet': 1, solder: 1 }, out: 2, s: 25, at: 'workbench', skill: 'crafting' }],
 ];
 
 const melee = (tier: Tier, damage: number, kind: DamageKind, cooldownMs: number, range: number, arc: number, knockback: number): Pick<ItemDef, 'tier' | 'weapon'> => ({ tier, weapon: { damage, kind, cooldownMs, range, arc, knockback, durability: TOOL_USES[tier - 1]! } });
@@ -51,7 +51,7 @@ export const WEAPONS: Row[] = [
   [241, 'flint-spear', 'Lance de silex', 'Flint spear', 'Elle garde le sanglier à une longueur de bras de plus.', 'It keeps the boar one more arm’s length away.', melee(1, 14, 'pierce', 1100, 2.5, 14, 0.5), { in: { stick: 3, flint: 1, cord: 1 }, s: 12, skill: 'melee' }],
   [242, 'machete', 'Machette', 'Machete', 'Pour les ronces, d’abord.', 'For the brambles, first of all.', melee(2, 14, 'blade', 750, 1.6, 44, 0.3), { in: { 'iron-ingot': 2, leather: 1 }, s: 30, at: 'forge', skill: 'melee' }],
   [243, 'boar-spear', 'Épieu', 'Boar spear', 'La garde n’est pas là pour faire joli : il remonte le long du bois.', 'The crossbar is not for show: they climb the shaft.', melee(2, 20, 'pierce', 1100, 2.6, 14, 1), { in: { stick: 3, 'iron-ingot': 2, rope: 1 }, s: 35, at: 'forge', skill: 'melee' }],
-  [244, 'rebar-mace', 'Masse d’armature', 'Rebar mace', 'Un bout de pont, avec du béton encore au bout.', 'A piece of bridge with the concrete still on it.', melee(3, 30, 'blunt', 1150, 1.6, 40, 2), { in: { 'scrap-iron': 4, 'steel-ingot': 1, mortar: 1 }, s: 40, at: 'forge', skill: 'melee' }],
+  [244, 'rebar-mace', 'Masse en fer à béton', 'Rebar mace', 'Un bout de pont, avec du béton encore au bout.', 'A piece of bridge with the concrete still on it.', melee(3, 30, 'blunt', 1150, 1.6, 40, 2), { in: { 'scrap-iron': 4, 'steel-ingot': 1, mortar: 1 }, s: 40, at: 'forge', skill: 'melee' }],
   [245, 'sabre', 'Sabre', 'Sabre', 'Décroché d’une cheminée. Il n’avait jamais servi.', 'Taken down from a mantelpiece. It had never been used.', melee(3, 22, 'blade', 800, 1.8, 48, 0.4), { in: { 'steel-ingot': 3, leather: 1, 'bronze-ingot': 1 }, s: 60, at: 'forge', skill: 'melee' }],
   [246, 'shock-pole', 'Perche électrique', 'Shock pole', 'Elle servait au bétail. Les machines la détestent.', 'Made for cattle. Machines hate it.', { ...melee(4, 38, 'shock', 950, 2.4, 18, 0.5), battery: { capacityWh: 50 } }, { in: { 'composite-sheet': 1, transformer: 1, 'lithium-pack': 1, 'copper-ingot': 1 }, s: 70, at: 'electronics-bench', skill: 'melee' }],
   [247, 'titanium-halberd', 'Hallebarde de titane', 'Titanium halberd', 'Une forme très ancienne dans un métal très récent.', 'A very old shape in a very recent metal.', melee(5, 62, 'blade', 1050, 2.6, 40, 1.2), { in: { 'titanium-plate': 2, 'composite-sheet': 2 }, s: 120, at: 'machine-shop', skill: 'melee' }],
@@ -83,9 +83,9 @@ export const BAGS: Row[] = [
 
 /** Applying a dye sets `tint`; its index is the one lot F gives this key in its palette. */
 export const DYES: Row[] = [
-  [280, 'madder-dye', 'Teinture garance', 'Madder dye', 'Un brun rosé, tiré d’une racine.', 'A rosy brown, drawn from a root.', { tags: ['dye'] }, { in: { 'dye-plants': 3, salt: 1 }, out: 2, s: 20, at: 'campfire', skill: 'crafting' }],
-  [281, 'woad-dye', 'Teinture guède', 'Woad dye', 'L’étoffe sort jaune du bain, puis bleuit à l’air.', 'The cloth leaves the vat yellow, then turns blue in the air.', { tags: ['dye'] }, { in: { 'dye-plants': 3, quicklime: 1 }, out: 2, s: 25, at: 'campfire', skill: 'crafting' }],
-  [282, 'weld-dye', 'Teinture réséda', 'Weld dye', 'Le jaune des lampes et des cirés.', 'The yellow of lamps and raincoats.', { tags: ['dye'] }, { in: { 'dye-plants': 3, resin: 1 }, out: 2, s: 20, at: 'campfire', skill: 'crafting' }],
+  [280, 'madder-dye', 'Teinture garance', 'Madder dye', 'Un brun rosé, tiré d’une racine.', 'A rosy brown, drawn from a root.', { tags: ['dye'] }, { in: { 'dye-plants': 3, salt: 1 }, out: 2, s: 20, at: 'campfire', tool: 'bucket', skill: 'crafting' }],
+  [281, 'woad-dye', 'Teinture guède', 'Woad dye', 'L’étoffe sort jaune du bain, puis bleuit à l’air.', 'The cloth leaves the vat yellow, then turns blue in the air.', { tags: ['dye'] }, { in: { 'dye-plants': 3, quicklime: 1 }, out: 2, s: 25, at: 'campfire', tool: 'bucket', skill: 'crafting' }],
+  [282, 'weld-dye', 'Teinture réséda', 'Weld dye', 'Le jaune des lampes et des cirés.', 'The yellow of lamps and raincoats.', { tags: ['dye'] }, { in: { 'dye-plants': 3, resin: 1 }, out: 2, s: 20, at: 'campfire', tool: 'bucket', skill: 'crafting' }],
   [283, 'bark-dye', 'Teinture brou', 'Bark dye', 'Les mains restent brunes jusqu’au dimanche.', 'Your hands stay brown until Sunday.', { tags: ['dye'] }, { in: { 'willow-bark': 3 }, out: 2, s: 20, at: 'campfire', skill: 'crafting' }],
   [284, 'iron-black-dye', 'Noir de fer', 'Iron black', 'Des clous oubliés dans du vinaigre d’écorce.', 'Nails forgotten in bark vinegar.', { tags: ['dye'] }, { in: { 'willow-bark': 2, 'scrap-iron': 1 }, out: 2, s: 25, at: 'campfire', skill: 'crafting' }],
   [285, 'lime-white-dye', 'Blanc de chaux', 'Lime white', 'Pour disparaître dans la neige, ou se marier.', 'To vanish in the snow, or to get married.', { tags: ['dye'] }, { in: { quicklime: 2 }, out: 2, s: 15, skill: 'crafting' }],
@@ -128,7 +128,7 @@ type SetRow = {
   /** For the five pieces together, before the bonus. `warmth` in degrees: below zero it keeps cool. */
   total: { resist: Partial<Record<DamageKind, number>>; warmth: number; speed?: number };
   bonus: ArmorSetDef['bonus'];
-  /** Materials of the whole set. */
+  /** Materials of the whole set, shared by `spread`. */
   cloth: Record<string, number>;
   craft: Omit<Craft, 'in'>;
   pieces: readonly [Piece, Piece, Piece, Piece, Piece];
@@ -223,6 +223,12 @@ const SETS: SetRow[] = [
 
 /** No piece cuts less than half a percent: rounded to keep the tables readable. */
 const part = (total: number, share: number): number => Math.round(total * share * 1000) / 1000;
+/** Whole units of `n` for each piece, `n` in all: the largest remainders are served first, so a rare plate goes to the coat and not to the gloves. */
+const spread = (n: number): number[] => {
+  const exact = SHARE.map((s) => Math.round(n * s * 1000) / 1000);
+  const served = exact.map((e, i) => [e % 1, i] as const).toSorted((a, b) => b[0] - a[0]).slice(0, n - exact.reduce((sum, e) => sum + Math.floor(e), 0)).map(([, i]) => i);
+  return exact.map((e, i) => Math.floor(e) + Number(served.includes(i)));
+};
 /** Numbers 300 to 359: ten apart would waste ids, five pieces per set are enough for ever. */
 export const ARMOR: Row[] = SETS.flatMap((set) =>
   set.pieces.map((p, i): Row => {
@@ -241,8 +247,10 @@ export const ARMOR: Row[] = SETS.flatMap((set) =>
           ...(set.total.speed && { speed: part(set.total.speed, share) }),
         },
       },
-      { ...set.craft, s: Math.ceil(set.craft.s * (0.5 + share)), in: Object.fromEntries(Object.entries(set.cloth).map(([item, n]) => [item, Math.max(Math.round(n * share), 1)])) },
+      { ...set.craft, s: Math.ceil(set.craft.s * (0.5 + share)), in: Object.fromEntries(Object.entries(set.cloth).map(([item, n]) => [item, spread(n)[i]!] as const).filter(([, n]) => n)) },
     ];
   }),
 );
 export const ARMOR_SETS = SETS.map(({ n, key, fr, en, tier, pieces, bonus }) => ({ n: 2900 + n, key, name: { fr, en }, tier, pieces: pieces.map(([piece]) => piece), bonus }));
+/** What a whole set costs, by set. */
+export const SET_CLOTH = Object.fromEntries(SETS.map((s) => [s.key, s.cloth]));

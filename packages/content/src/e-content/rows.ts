@@ -11,6 +11,8 @@ export type Craft = {
   skill?: SkillKey;
   /** Quantity made, 1 by default. */
   out?: number;
+  /** Handed back once it is made: the vessel. */
+  back?: Record<string, number>;
   /** Learned from a plan, and not by practice. The skill level is still needed. */
   plan?: true;
 };

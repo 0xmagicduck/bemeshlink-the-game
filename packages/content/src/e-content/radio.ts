@@ -2,10 +2,11 @@ import type { Localized, RadioBand, RadioDef, Tier } from '@bml/shared';
 import type { AltRow, Row } from './rows.ts';
 
 /**
- * Figures a radio amateur would accept. Bands in kHz; dBm at the antenna socket; sensitivity for voice on VHF and HF, and
+ * Figures a radio amateur would accept. Bands in kHz; dBm at the antenna socket, without the gain; sensitivity for voice on VHF and HF, and
  * for LoRa at 62.5 kHz, spreading factor 8, as MeshCore is used in Europe. The LoRa sub-band 869.4 to 869.65 MHz allows
- * 27 dBm and a tenth of the time on the air.
+ * 500 mW radiated, 27 dBm ERP, and a tenth of the time on the air: `LORA_EIRP` is the same limit for power and gain added up.
  */
+export const LORA_EIRP = 29.15;
 export const CRYSTAL_KHZ = [150, 1600] as const;
 export const VHF_KHZ = [144_000, 146_000] as const;
 export const LORA_KHZ = [869_400, 869_650] as const;
@@ -37,7 +38,7 @@ export type RadioPart =
   | { part: 'feed-line'; /** Loss in dB for 10 m, by band */ loss: Record<Exclude<RadioBand, 'crystal'>, number> }
   | { part: 'filter'; bands: RadioBand[]; /** dB taken off jamming and noise out of the channel */ rejects: number; /** dB lost on what goes through */ loss: number }
   | { part: 'preamplifier'; bands: RadioBand[]; /** dB gained in sensitivity, lost again when it is jammed */ gain: number }
-  | { part: 'arrester' }
+  | { part: 'arrester'; /** Share of a lightning strike it takes, once: it is then used up */ absorbs: number }
   | { part: 'cable'; /** Metres joined by one item */ metres: number };
 export const RADIO_PARTS: Record<string, RadioPart> = {
   'long-wire-antenna': { part: 'antenna', bands: ['crystal', 'hf'], gain: 0, metres: 20 },
@@ -56,7 +57,7 @@ export const RADIO_PARTS: Record<string, RadioPart> = {
   'mesh-cavity': { part: 'filter', bands: ['lora'], rejects: 18, loss: 1.2 },
   'hf-low-pass': { part: 'filter', bands: ['hf'], rejects: 15, loss: 0.5 },
   'mast-preamplifier': { part: 'preamplifier', bands: ['vhf', 'lora'], gain: 4 },
-  'surge-arrester': { part: 'arrester' },
+  'surge-arrester': { part: 'arrester', absorbs: 0.95 },
   'field-cable': { part: 'cable', metres: 25 },
 };
 export const PARTS: Row[] = [
@@ -72,8 +73,8 @@ export const PARTS: Row[] = [
   [531, 'feed-line-thick', 'Coaxial épais', 'Thick coax', 'Gros comme un pouce. Il rend presque ce qu’on lui donne.', 'As thick as a thumb. It gives back nearly all you put in.', { tier: 3, tags: ['feed-line'] }, { in: { 'copper-wire': 4, 'aluminium-scrap': 1, 'rubber-sheet': 1 }, out: 2, s: 35, at: 'radio-bench', skill: 'radio' }],
   [532, 'feed-line-rigid', 'Ligne rigide', 'Rigid line', 'Elle ne se plie qu’une fois. Mesurez deux fois.', 'It bends only once. Measure twice.', { tier: 4, tags: ['feed-line'] }, { in: { 'copper-ingot': 3, 'plastic-scrap': 1, 'coax-connector': 1 }, out: 2, s: 50, at: 'radio-bench', skill: 'radio' }],
   [533, 'ladder-line', 'Échelle à grenouille', 'Ladder line', 'Deux fils, des barreaux, et presque aucune perte en ondes courtes.', 'Two wires, some rungs, and hardly any loss on short waves.', { tier: 3, tags: ['feed-line'] }, { in: { 'copper-wire': 4, 'plastic-scrap': 2 }, out: 3, s: 30, at: 'workbench', skill: 'radio' }],
-  [534, 'vhf-cavity', 'Cavité VHF', 'VHF cavity', 'Une grande boîte de cuivre qui n’aime qu’une seule note.', 'A big copper can that only likes one note.', { tier: 4, tags: ['filter'] }, { in: { 'copper-ingot': 4, 'coax-connector': 2, screws: 6 }, s: 70, at: 'radio-bench', skill: 'radio' }],
-  [535, 'mesh-cavity', 'Filtre de maillage', 'Mesh filter', 'Le voisin d’à côté hurle sur un pylône. Plus maintenant.', 'The neighbour is shouting from a pylon. Not any more.', { tier: 4, tags: ['filter'] }, { in: { 'copper-ingot': 2, 'coax-connector': 2, screws: 4 }, s: 70, at: 'radio-bench', skill: 'radio' }],
+  [534, 'vhf-cavity', 'Cavité VHF', 'VHF cavity', 'Une grande boîte de cuivre argenté qui n’aime qu’une seule note.', 'A big silvered copper can that only likes one note.', { tier: 4, tags: ['filter'] }, { in: { 'copper-ingot': 4, silver: 1, 'coax-connector': 2, screws: 6 }, s: 70, at: 'radio-bench', skill: 'radio' }],
+  [535, 'mesh-cavity', 'Filtre de maillage', 'Mesh filter', 'Le voisin d’à côté hurle sur un pylône. Plus maintenant.', 'The neighbour is shouting from a pylon. Not any more.', { tier: 4, tags: ['filter'] }, { in: { 'copper-ingot': 2, silver: 1, 'coax-connector': 2, screws: 4 }, s: 70, at: 'radio-bench', skill: 'radio' }],
   [536, 'hf-low-pass', 'Filtre passe-bas', 'Low-pass filter', 'Pour ne pas parler sur trois fréquences à la fois.', 'So as not to talk on three frequencies at once.', { tier: 4, tags: ['filter'] }, { in: { 'ferrite-core': 3, 'small-parts': 2, 'coax-connector': 2 }, s: 50, at: 'radio-bench', skill: 'radio' }],
   [537, 'mast-preamplifier', 'Préamplificateur de mât', 'Mast preamplifier', 'Placé tout en haut, il entend avant que le câble n’oublie.', 'Right at the top, it hears before the cable forgets.', { tier: 5, tags: ['amplifier'] }, { in: { transistor: 2, 'small-parts': 2, 'mesh-cavity': 1, 'sealed-case': 1 }, s: 80, at: 'clean-hood', skill: 'radio' }],
   [538, 'surge-arrester', 'Parafoudre', 'Surge arrester', 'Il ne sert qu’une fois. Cette fois-là compte.', 'It works once. That once matters.', { tier: 3, tags: ['arrester'] }, { in: { 'copper-ingot': 1, 'small-parts': 1, 'coax-connector': 2 }, s: 30, at: 'radio-bench', skill: 'radio' }],

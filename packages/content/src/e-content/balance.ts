@@ -15,15 +15,20 @@ export const TOOL_USES = [80, 200, 500, 1000, 1800] as const;
 export const SPEED_PER_LEVEL = 0.02;
 export const MAX_LEVEL = 20;
 
-/** Seconds of one blow. Undefined when the tool is too weak. */
-export function gatherSeconds(gather: { seconds: number; tier?: Tier }, tool: Tier | undefined, level: number): number | undefined {
-  const needed = gather.tier;
+/** Seconds of one blow. `tool`: tier of the one in hand if it is of the kind asked. Undefined when it is missing or too weak; a kind asked without a tier means the first. */
+export function gatherSeconds(gather: { seconds: number; tool?: string; tier?: Tier }, tool: Tier | undefined, level: number): number | undefined {
+  const needed = gather.tier ?? (gather.tool ? 1 : undefined);
   if (needed !== undefined && (tool ?? 0) < needed) return undefined;
   const faster = needed === undefined ? 1 : at(TOOL_SPEED, tool!) / at(TOOL_SPEED, needed);
   return gather.seconds / (faster * (1 + level * SPEED_PER_LEVEL));
 }
-/** Materials asked to repair: two fifths of what was lost. Cheaper than new, never free, and rounded up. */
-export const repairCost = (qty: number, wornShare: number): number => Math.ceil(qty * Math.min(Math.max(wornShare, 0), 1) * 0.4);
+/** Best tier each kit can mend, and the value lost to wear that one of them puts back: about two and a half times its own. */
+export const REPAIR_KITS: Record<string, { tier: Tier; mends: number }> = { 'repair-kit': { tier: 3, mends: 2.5 }, 'machine-kit': { tier: 5, mends: 18 } };
+/** Kits asked to make good as new. Undefined when this kit is not made for that. Whole kits: one waits until it is worth one. */
+export function kitsToRepair(kit: string, gear: { tier?: Tier; value?: number }, wornShare: number): number | undefined {
+  const k = REPAIR_KITS[kit];
+  return k && (gear.tier ?? 1) <= k.tier ? Math.ceil(((gear.value ?? 0) * Math.min(Math.max(wornShare, 0), 1)) / k.mends) : undefined;
+}
 
 // Skills and recipes
 /** Experience for level n is `SKILL_BASE * n * n`, as in `SkillDef`. */
