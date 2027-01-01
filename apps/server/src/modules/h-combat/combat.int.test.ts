@@ -1,0 +1,572 @@
+import { content } from '@bml/content';
+import { FLAG, type Pos, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, distance, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { dirOf } from '@bml/shared/rules/h-combat/index';
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { createContext } from '../../core/context.ts';
+import type { Core } from '../../core/core.ts';
+import { type Game, TestClient, startGame } from '../../core/testing.ts';
+
+/** In the gallery under the plain world: five tiles high, straight, nothing in the way. One place per test. */
+let game: Game;
+let border: Vec;
+let place = 0;
+const clients: TestClient[] = [];
+const item = (key: string): number => content.items.need(key).id;
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const last = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K] | undefined => c.log.findLast((m) => m.name === name)?.data as ServerMessages[K] | undefined;
+const all = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K][] => c.log.filter((m) => m.name === name).map((m) => m.data as ServerMessages[K]);
+
+async function join(at: Vec, process = 0): Promise<TestClient> {
+  const c = await TestClient.guest(game.ports[process]!, at);
+  clients.push(c);
+  await c.command('tp', at.x, at.y, -1);
+  await c.until('the gallery', () => c.pos.level === -1);
+  return c;
+}
+/** Where nobody has been: the tests of this file never meet. */
+const fresh = (): Vec => {
+  const n = place++;
+  // Every other zone is of the same process.
+  return { x: border.x - 60 - 48 * (n % 8) - 2 * ZONE_TILES * Math.floor(n / 8), y: border.y };
+};
+const core = (process = 0): Core => game.cores[process]!;
+const real = (c: TestClient, process = 0) => core(process).world.players.get(c.id)!;
+const mobs = (c: TestClient, key: string, radius = 40) => core().world.near(real(c).pos, radius, 'mob').filter((e) => (content.mobs.byId(e.def) ?? content.bosses.byId(e.def))!.key === key);
+async function spawn(c: TestClient, key: string, count = 1, dx = 3, dy = 0) {
+  const before = new Set(mobs(c, key).map((e) => e.id));
+  await c.command('combat.test', 'spawn', key, count, dx, dy);
+  return c.until(key, () => {
+    const now = mobs(c, key).filter((e) => !before.has(e.id));
+    return now.length >= count && now;
+  });
+}
+/** Gives a thing and takes it in hand. */
+async function wield(c: TestClient, key: string): Promise<void> {
+  const where = () => [...c.containers].flatMap(([id, b]) => (b.kind === 'hotbar' || b.kind === 'bag' ? b.slots.flatMap((s, i) => (s?.item === item(key) ? [{ id, kind: b.kind, slot: i }] : [])) : []))[0];
+  await c.command('give', item(key), 1);
+  const from = await c.until(key, where);
+  const [hotbar, bar] = [...c.containers].find(([, b]) => b.kind === 'hotbar')!;
+  const slot = from.kind === 'hotbar' ? from.slot : bar.slots.findIndex((s) => !s);
+  if (from.kind === 'bag') c.send('inv.move', { from: { container: from.id, slot: from.slot }, to: { container: hotbar, slot }, qty: 1 });
+  c.send('hold', { slot });
+  await c.until('in hand', () => real(c)?.comps.held === item(key) || core(1).world.players.get(c.id)?.comps.held === item(key));
+}
+const give = async (c: TestClient, key: string, qty: number): Promise<void> => {
+  const had = c.count(item(key));
+  await c.command('give', item(key), qty);
+  await c.until(key, () => c.count(item(key)) === had + qty);
+};
+const face = (c: TestClient, e: { pos: Vec }): number => dirOf(c.pos, e.pos);
+const free = (c: TestClient): Promise<string[]> => c.command('combat.test', 'free');
+const heard: { name: string; data: unknown }[] = [];
+/** What lot I and lot G will say: put in the place of theirs. */
+const answers = (name: string, reply: (about: never) => unknown): void => game.cores.forEach((c) => (c.hooks.answers as Map<string, unknown>).set(name, reply));
+const publish = (topic: string, key: string | number, value: unknown): void => core().bus.broadcast('replica', { topic, key: String(key), value } as never);
+
+beforeAll(async () => {
+  game = await startGame('combat', 2, { BML_LINGER_MS: '300' });
+  const brussels = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
+  const { x, y } = zoneOf(zoneIdAt(brussels.x, brussels.y));
+  border = { x: ((x % 2 ? x + 1 : x) + 1) * ZONE_TILES, y: (y + 0.5) * ZONE_TILES + 0.5 };
+  for (const c of game.cores) {
+    const ctx = createContext(c, 'g-survival');
+    for (const name of ['player.died', 'mob.killed', 'structure.destroyed', 'item.gained', 'goods.moved', 'attack.made'] satisfies (keyof ServerEvents)[]) ctx.events.on(name, (data) => void heard.push({ name, data }));
+  }
+});
+beforeEach(() => void (heard.length = 0));
+afterAll(async () => {
+  await Promise.all(clients.map((c) => c.close()));
+  await game.stop();
+});
+
+test('a hunt: the blow lands, the body holds its loot, and gives it once without taking anything', async () => {
+  const c = await join(fresh());
+  await wield(c, 'sabre');
+  const [sheep] = await spawn(c, 'feral-sheep', 1, 1.2);
+  const hp = content.mobs.need('feral-sheep').hp;
+  for (let n = 0; n < 6 && core().world.entities.has(sheep!.id); n++) {
+    c.send('attack.melee', { dir: face(c, sheep!) });
+    await wait(850);
+    if (distance(real(c).pos, sheep!.pos) > 1.6) await c.walk({ x: sheep!.pos.x - 1, y: sheep!.pos.y });
+  }
+  expect(core().world.entities.has(sheep!.id)).toBe(false);
+  const hits = all(c, 'combat.hit').filter((h) => h.target === sheep!.id);
+  expect(hits.reduce((n, h) => n + h.amount, 0)).toBeGreaterThanOrEqual(hp);
+  expect(hits.at(-1)!.lethal).toBe(true);
+  expect(heard.filter((h) => h.name === 'mob.killed')).toMatchObject([{ data: { mob: 'feral-sheep', boss: false, killer: c.id } }]);
+
+  const body = await c.until('a body', () => [...c.entities].find(([, e]) => e.kind === 'corpse')?.[0]);
+  await c.walk({ x: core().world.entities.get(body)!.pos.x - 1, y: border.y });
+  c.send('container.open', { entity: body });
+  const [id, box] = await c.until('open', () => [...c.containers].find(([, b]) => b.kind === 'corpse'));
+  const from = box.slots.findIndex(Boolean);
+  const bag = [...c.containers].find(([, b]) => b.kind === 'bag')![0];
+  const loot = box.slots[from]!;
+  c.send('inv.move', { from: { container: id, slot: from }, to: { container: bag, slot: 15 }, qty: loot.qty });
+  await c.until('mine', () => c.containers.get(bag)!.slots[15]?.item === loot.item);
+  expect(heard.find((h) => h.name === 'item.gained')?.data).toMatchObject({ player: c.id, qty: loot.qty, how: 'loot' });
+  c.send('inv.move', { from: { container: bag, slot: 15 }, to: { container: id, slot: from }, qty: loot.qty });
+  await c.next('toast', (t) => t.text.key === 'error.cannotMove');
+  expect(c.containers.get(bag)!.slots[15]?.item).toBe(loot.item);
+});
+
+test('a forged client gains nothing: cooldown, range, direction, walls, empty weapon, no weapon', async () => {
+  const at = fresh();
+  const c = await join(at);
+  await wield(c, 'club');
+  const [bear] = await spawn(c, 'brown-bear', 1, 1.4);
+  const hits = (): number => all(c, 'combat.hit').filter((h) => h.target === bear!.id).length;
+  // Twenty blows in a tenth of a second.
+  for (let n = 0; n < 20; n++) c.send('attack.melee', { dir: face(c, bear!) });
+  await wait(600);
+  expect(hits()).toBe(1);
+  await c.command('combat.test', 'clear');
+
+  const [far] = await spawn(c, 'feral-sheep', 1, 3.2);
+  await wait(900);
+  core().world.place(far!, { x: real(c).pos.x + 3.2, y: border.y, level: -1 });
+  c.send('attack.melee', { dir: 0 });
+  await wait(1000);
+  core().world.place(far!, { x: real(c).pos.x + 1, y: border.y, level: -1 });
+  c.send('attack.melee', { dir: 128 });
+  await wait(300);
+  expect(all(c, 'combat.hit').filter((h) => h.target === far!.id)).toEqual([]);
+
+  // A bow: none in hand, then no arrow, then one arrow for ten shots.
+  c.send('attack.ranged', { dir: 0 });
+  await wield(c, 'hunting-bow');
+  c.log.length = 0;
+  c.send('attack.ranged', { dir: 0 });
+  expect((await c.next('combat.refused')).text.key).toBe('combat.noAmmo');
+  expect(all(c, 'effect').filter((e) => e.key.startsWith('shot.'))).toEqual([]);
+  await give(c, 'flint-arrow', 1);
+  for (let n = 0; n < 10; n++) {
+    c.send('attack.ranged', { dir: 64 });
+    await wait(150);
+  }
+  expect(all(c, 'effect').filter((e) => e.key.startsWith('shot.'))).toHaveLength(1);
+  expect(c.count(item('flint-arrow'))).toBe(0);
+});
+
+test('nothing goes through a wall: neither a blade, nor an arrow, nor a blast', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const x = Math.floor(at.x) + 1;
+  for (let y = -3; y <= 3; y++) core().world.applyTile({ x, y: Math.floor(at.y) + y, level: -1, ground: content.grounds.need('bedrock').id });
+  const [sheep] = await spawn(c, 'feral-sheep', 1, 2);
+  const keep = (): void => core().world.place(sheep!, { x: x + 1.5, y: at.y, level: -1 });
+  await wield(c, 'boar-spear');
+  keep();
+  c.send('attack.melee', { dir: 0 });
+  await wield(c, 'hunting-bow');
+  await give(c, 'iron-arrow', 2);
+  await wait(1200);
+  keep();
+  c.send('reload', {});
+  await c.until('loaded', () => last(c, 'combat.ammo')?.loaded === 1);
+  c.send('attack.ranged', { dir: 0 });
+  await c.until('shot', () => all(c, 'effect').some((e) => e.key.startsWith('shot.')));
+  await give(c, 'nail-bomb', 1);
+  await wait(1300);
+  keep();
+  const [box, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item('nail-bomb') ? [[id, i] as const] : [])))[0]!;
+  c.send('inv.useAt', { container: box, slot, x: x + 1, y: Math.floor(at.y) });
+  await c.until('the blast', () => all(c, 'effect').some((e) => e.key === 'boom.nail-bomb'));
+  await wait(200);
+  expect(sheep!.comps.hp!.now).toBe(sheep!.comps.hp!.max);
+  // On this side, the one who threw it is hurt.
+  expect(all(c, 'combat.hit').filter((h) => h.target === c.id && h.kind === 'explosion')).toHaveLength(1);
+});
+
+test('a beginner cannot be hurt by a player, and loses it with his first blow; nor can one who has just come back', async () => {
+  const at = fresh();
+  const [a, b] = [await join(at), await join({ x: at.x + 1, y: at.y })];
+  const hit = async (from: TestClient, to: TestClient): Promise<void> => {
+    from.send('attack.melee', { dir: face(from, to) });
+    await wait(950);
+  };
+  expect(last(a, 'protection')!.beginnerUntil).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+  expect(real(a).comps.flags! & FLAG.protected).toBeTruthy();
+  await hit(a, b);
+  expect(last(a, 'combat.refused')).toMatchObject({ target: b.id, text: { key: 'protection.beginner' } });
+  expect(real(b).comps.hp!.now).toBe(100);
+  // He touched nobody: his own protection holds.
+  expect(real(a).comps.flags! & FLAG.protected).toBeTruthy();
+
+  await free(b);
+  await hit(a, b);
+  expect(real(b).comps.hp!.now).toBeLessThan(100);
+  expect(real(a).comps.flags! & FLAG.protected).toBeFalsy();
+  expect(last(a, 'protection')!.beginnerUntil).toBeLessThanOrEqual(Date.now() + 1000);
+  const before = real(a).comps.hp!.now;
+  await hit(b, a);
+  expect(real(a).comps.hp!.now).toBeLessThan(before);
+
+  await b.command('combat.test', 'revive');
+  await hit(a, b);
+  expect(last(a, 'combat.refused')!.text.key).toBe('protection.invulnerable');
+  expect(real(b).comps.hp!.now).toBe(100);
+  await hit(b, a);
+  await hit(a, b);
+  expect(real(b).comps.hp!.now).toBeLessThan(100);
+});
+
+test('friends are safe: same clan, allied clan; not a pact that is over', async () => {
+  const at = fresh();
+  const [a, b] = [await join(at), await join({ x: at.x + 1, y: at.y })];
+  await free(a);
+  await free(b);
+  const member = (c: TestClient, clan: number): void => publish('member', c.id, { clan, role: 0, permissions: 0, rank: 0 });
+  const tried = async (): Promise<string | undefined> => {
+    a.log.length = 0;
+    await wait(950);
+    a.send('attack.melee', { dir: face(a, b) });
+    await wait(250);
+    return last(a, 'combat.refused')?.text.key;
+  };
+  member(a, 11);
+  member(b, 11);
+  expect(await tried()).toBe('protection.clan');
+  member(b, 12);
+  publish('pact', '11:12', { a: 11, b: 12, kind: 'alliance' });
+  expect(await tried()).toBe('protection.ally');
+  publish('pact', '11:12', { a: 11, b: 12, kind: 'alliance', until: Date.now() - 1 });
+  expect(await tried()).toBeUndefined();
+  expect(last(a, 'combat.hit')).toMatchObject({ target: b.id });
+});
+
+test('a base is only damaged by a clan at war, during the slot, even when its owner is away', async () => {
+  const at = fresh();
+  const c = await join(at);
+  await free(c);
+  const owner = 987_654;
+  const wall = core().spawn({ kind: 'structure', def: content.structures.list.find((s) => s.category === 'wall')!.id, pos: { x: Math.floor(at.x) + 1.5, y: at.y, level: -1 }, comps: { hp: { now: 30, max: 30 }, build: { rot: 0, tier: 1, decay: 0, owner, access: 'owner' } } }, 'g-survival')!;
+  answers('claim', () => ({ entity: 1, owner, clan: 22 }));
+  publish('member', c.id, { clan: 21, role: 0, permissions: 0, rank: 0 });
+  await wield(c, 'rebar-mace');
+  const tried = async (): Promise<string | undefined> => {
+    c.log.length = 0;
+    await wait(1200);
+    c.send('attack.melee', { dir: 0 });
+    await wait(300);
+    return last(c, 'combat.refused')?.text.key;
+  };
+  expect(await tried()).toBe('protection.noWar');
+  const minute = Math.floor(core().clock.now() / 60_000) % 1440;
+  const war = { id: 1, a: 22, b: 21, startsAt: 0, endsAt: Date.now() + 9e8, goal: 'raids' };
+  publish('war', 1, { ...war, slot: { startMinute: (minute + 300) % 1440, minutes: 60 } });
+  expect(await tried()).toBe('protection.outsideSlot');
+  expect(wall.comps.hp!.now).toBe(30);
+  publish('war', 1, { ...war, slot: { startMinute: (minute + 1430) % 1440, minutes: 60 } });
+  expect(await tried()).toBeUndefined();
+  expect(wall.comps.hp!.now).toBeLessThan(30);
+  // Leaving the clan does not leave the war.
+  publish('member', c.id, undefined);
+  publish('warSide', c.id, [{ war: 1, clan: 21 }]);
+  expect(await tried()).toBeUndefined();
+  for (let n = 0; n < 4 && wall.comps.hp!.now; n++) await tried();
+  expect(heard.filter((h) => h.name === 'structure.destroyed')).toMatchObject([{ data: { entity: wall.id, by: c.id } }]);
+  publish('war', 1, undefined);
+  answers('claim', () => undefined);
+  core().world.remove(wall);
+});
+
+test('leaving a fight leaves the avatar for a minute; leaving in peace does not', async () => {
+  const at = fresh();
+  const [a, b] = [await join(at), await join({ x: at.x + 1, y: at.y })];
+  const calm = await join({ x: at.x + 4, y: at.y });
+  await free(a);
+  await free(b);
+  a.send('attack.melee', { dir: face(a, b) });
+  await a.until('a hit', () => last(a, 'combat.hit'));
+  const ids = [a.id, b.id, calm.id];
+  await Promise.all([a.close(), b.close(), calm.close()]);
+  await wait(2500);
+  expect(ids.map((id) => core().world.players.has(id))).toEqual([true, true, false]);
+  // He can still be hurt: that is the point.
+  const p = core().world.players.get(a.id)!;
+  expect(p.comps.flags! & FLAG.offline).toBeTruthy();
+  const t = core().clock.now();
+  expect(p.lingerUntil - t).toBeGreaterThan(50_000);
+  p.lingerUntil = t;
+  await b.until('gone', () => !core().world.players.has(a.id));
+});
+
+test('a shot and a blow cross the border between two processes, and so do their rules', async () => {
+  const [w, e] = [await join({ x: border.x - 2.5, y: border.y }), await join({ x: border.x + 2.5, y: border.y }, 1)];
+  await w.until('see him', () => w.entities.has(e.id));
+  await wield(w, 'crossbow');
+  await give(w, 'crossbow-bolt', 5);
+  w.send('reload', {});
+  await w.until('loaded', () => last(w, 'combat.ammo')?.loaded === 1);
+  w.send('attack.ranged', { dir: 0 });
+  expect((await w.next('combat.refused')).text.key).toBe('protection.beginner');
+  await free(e);
+  await w.until('loaded again', () => last(w, 'combat.ammo')?.loaded === 1);
+  await wait(1900);
+  w.send('attack.ranged', { dir: 0 });
+  const hit = await w.next('combat.hit');
+  expect(hit.target).toBe(e.id);
+  expect(core(1).world.players.get(e.id)!.comps.hp!.now).toBe(100 - hit.amount);
+  expect(core().world.players.get(w.id)!.comps.flags! & FLAG.protected).toBeFalsy();
+  expect(heard.filter((h) => h.name === 'attack.made')).toMatchObject([{ data: { attacker: w.id, target: e.id } }]);
+});
+
+test('armour takes its share and wears; a weapon held across stops what comes from the front', async () => {
+  const c = await join(fresh());
+  const hurt = async (amount: number): Promise<number> => {
+    c.log.length = 0;
+    await c.command('combat.test', 'hp', 100);
+    await c.command('combat.test', 'hurt', 'blade', amount);
+    return (await c.next('combat.hit')).amount;
+  };
+  expect(await hurt(20)).toBe(20);
+  const p = real(c);
+  const gear = p.containers.find((b) => b.kind === 'gear')!;
+  const vest = content.armorSets.need('leather').pieces.map((k) => content.items.need(k));
+  vest.forEach((v, i) => (gear.slots[i] = { item: v.id, qty: 1, wear: 2 }));
+  const whole = await hurt(20);
+  expect(whole).toBeLessThan(20 * 0.75);
+  expect(gear.slots.slice(0, 5).filter((s) => s!.wear === 1)).toHaveLength(1);
+  for (let n = 0; n < 9; n++) await hurt(20);
+  expect(gear.slots.slice(0, 5).filter(Boolean)).toHaveLength(0);
+
+  const [dog] = await spawn(c, 'watch-unit', 1, 1.2);
+  const ctx = createContext(core(), 'h-combat');
+  await wield(c, 'sabre');
+  const bitten = async (on: boolean): Promise<number> => {
+    await c.command('combat.test', 'hp', 100);
+    c.send('attack.block', { on });
+    await wait(500);
+    core().world.place(dog!, { x: p.pos.x + 1.1, y: p.pos.y, level: -1 });
+    core().world.set(p, { dir: 0, hp: { now: 100, max: 100 } });
+    c.log.length = 0;
+    ctx.effect(c.id, 'damage', { amount: 30, kind: 'blunt', source: dog!.id });
+    return all(c, 'combat.hit').find((h) => h.amount)?.amount ?? 100 - p.comps.hp!.now;
+  };
+  const open = await bitten(false);
+  expect(await bitten(true)).toBeLessThan(open / 2);
+});
+
+test('a deep cut bleeds until it is dressed', async () => {
+  const c = await join(fresh());
+  await c.command('combat.test', 'hurt', 'blade', 20);
+  await c.until('bleeding', () => all(c, 'combat.hit').some((h) => h.kind === 'bleed'));
+  createContext(core(), 'g-survival').effect(c.id, 'heal', { amount: 0, cures: ['bleeding'] });
+  c.log.length = 0;
+  await wait(3500);
+  expect(all(c, 'combat.hit')).toEqual([]);
+});
+
+// ---- Creatures --------------------------------------------------------------------------------------------------------
+test('each creature has its manners: one runs, one waits, one circles, one charges', async () => {
+  const c = await join(fresh());
+  const me = (): Pos => real(c).pos;
+  const [hare] = await spawn(c, 'hare', 1, 5);
+  await c.until('the hare runs', () => hare!.comps.mood === 'fleeing' && distance(me(), hare!.pos) > 9);
+  await c.command('combat.test', 'clear');
+
+  // It does not move while one passes at a distance; then it strikes once, twice as hard.
+  const [adder] = await spawn(c, 'adder', 1, 6);
+  const nest = adder!.pos;
+  await wait(1200);
+  expect([adder!.comps.mood, distance(nest, adder!.pos)]).toEqual(['sleeping', 0]);
+  await c.walk({ x: nest.x - 1.2, y: nest.y });
+  await c.until('bitten', () => all(c, 'combat.hit').some((h) => h.target === c.id));
+  expect(all(c, 'combat.hit').find((h) => h.target === c.id)!.amount).toBe(content.mobs.need('adder').attack.damage * 2);
+  await c.command('combat.test', 'clear');
+  await c.command('combat.test', 'hp', 100);
+
+  // They go round him first.
+  const wolves = await spawn(c, 'wolf', 4, 9);
+  const modes = new Set<string>();
+  const began = Date.now();
+  c.log.length = 0;
+  await c.until('the pack strikes', () => {
+    for (const w of wolves) modes.add(w.comps.mood!);
+    return all(c, 'combat.hit').some((h) => h.target === c.id);
+  });
+  expect(modes).toContain('alert');
+  expect(modes).toContain('winding');
+  expect(Date.now() - began).toBeGreaterThan(1500);
+  // Half of them fall: the others understand.
+  const ctx = createContext(core(), 'h-combat');
+  for (const w of wolves.slice(0, 2)) ctx.effect(w.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
+  await c.until('the rest give up', () => wolves.slice(2).every((w) => w.comps.mood === 'fleeing'));
+  await c.command('combat.test', 'clear');
+});
+
+test('a boar that misses runs into the rock, and pays for it', async () => {
+  const at = fresh();
+  const c = await join(at);
+  await c.command('combat.test', 'hp', 100);
+  const [boar] = await spawn(c, 'boar', 1, 5);
+  await c.until('it lowers its head', () => boar!.comps.mood === 'winding');
+  // One step aside.
+  const dir = boar!.comps.dir!;
+  for (const y of [-2, -1, 0, 1, 2]) core().world.applyTile({ x: Math.floor(at.x) - 3, y: Math.floor(at.y) + y, level: -1, ground: content.grounds.need('bedrock').id });
+  core().world.place(real(c), { ...real(c).pos, y: at.y + 2 });
+  await c.until('it hits the rock', () => all(c, 'effect').some((e) => e.key === 'crash') && boar!.comps.flags! & FLAG.stunned);
+  expect(boar!.comps.dir).toBe(dir);
+  expect(all(c, 'combat.hit').filter((h) => h.target === c.id)).toEqual([]);
+  // Open to blows.
+  createContext(core(), 'h-combat').effect(boar!.id, 'damage', { amount: 20, kind: 'blade', source: c.id, player: c.id });
+  expect(boar!.comps.hp!.max - boar!.comps.hp!.now).toBe(30);
+});
+
+test('those who hunt the waves come to whoever talks on the air', async () => {
+  const c = await join(fresh());
+  const [hunter] = await spawn(c, 'wave-hunter', 1, 24);
+  const start = distance(hunter!.pos, real(c).pos);
+  await wait(1500);
+  expect(distance(hunter!.pos, real(c).pos)).toBeGreaterThan(start - 8);
+  // What lot D asks before a text goes out.
+  expect(createContext(core(), 'd-radio').allowed('radio.send', real(c), 'allo', 'clear')).toBeUndefined();
+  expect(real(c).comps.flags! & FLAG.transmitting).toBeTruthy();
+  await c.until('he shoots', () => all(c, 'effect').some((e) => e.key === 'shot.crossbow-bolt'));
+});
+
+test('a prowler takes a handful and runs: nothing is lost, and it is found where he falls', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const box = core().spawn({ kind: 'structure', def: content.structures.need('crate').id, pos: { x: Math.floor(at.x) + 8.5, y: Math.floor(at.y) + 0.5, level: -1 }, containers: [{ kind: 'chest', slots: [{ item: item('tin-of-food'), qty: 7 }, undefined] }] }, 'g-survival')!;
+  const [thief] = await spawn(c, 'prowler', 1, 11);
+  const ground = (): number => core().world.near(at as Pos & Vec, 60, 'item').length + [...core().world.entities.values()].filter((e) => e.kind === 'item' && e.comps.stack?.item === item('tin-of-food')).reduce((n, e) => n + e.comps.stack!.qty, 0);
+  await c.until('he has helped himself', () => box.containers[0]!.slots[0]!.qty === 4, 20_000);
+  expect(ground()).toBeGreaterThanOrEqual(3);
+  const loot = [...core().world.entities.values()].find((e) => e.kind === 'item' && e.comps.stack?.item === item('tin-of-food'))!;
+  const from = { ...loot.pos };
+  await c.until('he carries it', () => distance(from, loot.pos) > 3 && distance(loot.pos, thief!.pos) < 1);
+  createContext(core(), 'h-combat').effect(thief!.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
+  await wait(700);
+  await c.command('tp', loot.pos.x - 0.5, loot.pos.y, -1);
+  await c.until('there', () => distance(c.pos, loot.pos) < 1);
+  c.send('inv.pickup', { entity: loot.id });
+  await c.until('back', () => c.count(item('tin-of-food')) === 3);
+});
+
+test('a mast cutter puts a mast out of tune and does not bring it down', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const def = content.structures.list.find((s) => s.mast && s.size.w === 1)!;
+  const mast = core().spawn({ kind: 'structure', def: def.id, pos: { x: Math.floor(at.x) + 8.5, y: Math.floor(at.y) + 0.5, level: -1 }, comps: { hp: { now: 40, max: 100 }, build: { rot: 0, tier: 1, decay: 0, owner: 1, access: 'owner' } } }, 'g-survival')!;
+  await spawn(c, 'mast-cutter', 1, 9);
+  await c.until('he saws', () => mast.comps.hp!.now < 40);
+  await wait(6000);
+  expect(mast.comps.hp!.now).toBeGreaterThanOrEqual(20);
+  expect(heard.filter((h) => h.name === 'structure.destroyed')).toEqual([]);
+});
+
+// ---- Bosses ------------------------------------------------------------------------------------------------------------
+test('a boss says where it will strike, strikes there, changes at each phase and calls for help', async () => {
+  const c = await join(fresh());
+  await c.command('combat.test', 'hp', 100);
+  const [boss] = await spawn(c, 'old-tusker', 1, 7);
+  const tell = await c.next('effect', (e) => e.key.startsWith('tell.'));
+  const said = Date.now();
+  const before = real(c).comps.hp!.now;
+  expect(tell.power * 20).toBeGreaterThanOrEqual(400);
+  // Out of the lane in time: nothing.
+  core().world.place(real(c), { ...real(c).pos, x: real(c).pos.x - 20 });
+  await wait(tell.power * 20 + 300 - (Date.now() - said));
+  expect(real(c).comps.hp!.now).toBe(before);
+  core().world.place(real(c), { ...boss!.pos, x: boss!.pos.x + 3 });
+  await c.until('it strikes', () => real(c).comps.hp!.now < before, 20_000);
+
+  await c.command('combat.test', 'hp', 100);
+  const def = content.bosses.need('old-tusker');
+  createContext(core(), 'h-combat').effect(boss!.id, 'damage', { amount: Math.ceil(def.hp * 0.65), kind: 'blade', source: c.id, player: c.id });
+  await c.until('the second phase', () => boss!.comps.level === 1);
+  await c.until('the boars', () => mobs(c, 'boar').length === 2);
+  createContext(core(), 'h-combat').effect(boss!.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
+  expect(heard.filter((h) => h.name === 'mob.killed')).toMatchObject([{ data: { mob: 'old-tusker', boss: true, killer: c.id } }]);
+  await c.command('combat.test', 'clear');
+});
+
+test('the Ear goes for the voice, not for the nearest; the Crane only pulls steel', async () => {
+  const at = fresh();
+  const [quiet, talker] = [await join(at), await join({ x: at.x + 20, y: at.y })];
+  const [ear] = await spawn(quiet, 'the-listener', 1, 8);
+  await wait(2500);
+  expect(all(quiet, 'effect').filter((e) => e.key === 'tell.home-on-signal')).toEqual([]);
+  await talker.command('combat.test', 'say');
+  const tell = await talker.next('effect', (e) => e.key === 'tell.home-on-signal');
+  expect(Math.abs(tell.dir - 128)).toBeGreaterThan(100);
+  await talker.until('it is on him', () => distance(ear!.pos, real(talker).pos) < 5);
+  await quiet.command('combat.test', 'clear');
+
+  await quiet.command('combat.test', 'hp', 100);
+  core().world.set(real(quiet), { gear: content.armorSets.need('scrap').pieces.map((k) => ({ item: item(k), tint: 0 })) });
+  await spawn(quiet, 'harbour-crane', 1, 12);
+  await quiet.next('effect', (e) => e.key === 'tell.magnet-pull');
+  const from = real(quiet).pos.x;
+  await quiet.until('pulled', () => real(quiet).pos.x > from + 4);
+  await quiet.command('combat.test', 'clear');
+});
+
+// ---- Merchants ----------------------------------------------------------------------------------------------------------
+test('a merchant sells what he has at the price he shows, and no intent does better', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const cell = item('charged-cell');
+  const baker = content.merchants.need('baker');
+  await c.command('combat.test', 'merchant', 'baker', 2);
+  const npc = await c.until('the baker', () => [...c.entities].find(([, e]) => e.kind === 'npc')?.[0]);
+  await give(c, 'charged-cell', 60);
+  c.send('shop.open', { npc });
+  let sheet = await c.next('shop.open');
+  const bread = sheet.offers[0]!;
+  expect([bread.give.item, bread.price.qty, bread.stock]).toEqual([item('bread'), baker.offers[0]!.price.qty, baker.offers[0]!.stock]);
+  c.send('shop.buy', { npc, offer: 0, times: 2, revision: sheet.revision });
+  const old = sheet.revision;
+  sheet = await c.next('shop.open');
+  await c.until('bread', () => c.count(item('bread')) === 4);
+  expect(c.count(cell)).toBe(60 - 2 * bread.price.qty);
+  expect(sheet.offers[0]!.stock).toBe(bread.stock - 2);
+  expect(heard.filter((h) => h.name === 'goods.moved')).toHaveLength(2);
+
+  const refused = async (key: string, send: () => void): Promise<void> => {
+    c.log.length = 0;
+    send();
+    await c.next('toast', (t) => t.text.key === key);
+  };
+  const cells = c.count(cell);
+  await refused('shop.changed', () => c.send('shop.buy', { npc, offer: 0, times: 1, revision: old }));
+  await refused('shop.soldOut', () => c.send('shop.buy', { npc, offer: 0, times: 200, revision: sheet.revision }));
+  await refused('shop.tooDear', () => c.send('shop.buy', { npc, offer: 0, times: 8, revision: sheet.revision }));
+  // Lot N changes the price while he reads: he is shown the new one.
+  answers('price', (q: { side: string }) => (q.side === 'buy' ? 2 : 1));
+  await refused('shop.changed', () => c.send('shop.buy', { npc, offer: 0, times: 1, revision: sheet.revision }));
+  expect(last(c, 'shop.open')!.offers[0]!.price.qty).toBe(bread.price.qty * 2);
+  answers('price', () => 1);
+  expect(c.count(cell)).toBe(cells);
+
+  // He buys food, by the pile, and nothing else.
+  await give(c, 'honey', 10);
+  c.send('shop.open', { npc });
+  sheet = await c.next('shop.open', (s) => s.buys.some((b) => b.item === item('honey')));
+  const offer = sheet.buys.find((b) => b.item === item('honey'))!;
+  const [box, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item('honey') ? [[id, i] as const] : [])))[0]!;
+  await refused('error.gone', () => c.send('shop.sell', { npc, container: box, slot, qty: 11, revision: sheet.revision }));
+  c.send('shop.sell', { npc, container: box, slot, qty: 10, revision: sheet.revision });
+  await c.until('sold', () => c.count(item('honey')) === 0);
+  await c.until('paid', () => c.count(cell) === cells + offer.price.qty);
+  const mine = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === cell ? [[id, i] as const] : [])))[0]!;
+  await refused('shop.notMine', () => c.send('shop.sell', { npc, container: mine[0], slot: mine[1], qty: 1, revision: sheet.revision }));
+  await c.command('tp', at.x - 12, at.y, -1);
+  await c.until('far', () => distance(c.pos, at) > 10);
+  await refused('error.tooFar', () => c.send('shop.buy', { npc, offer: 0, times: 1, revision: sheet.revision }));
+});
+
+test('fire burns those who stand in it, and the one who dies is told by what', async () => {
+  const c = await join(fresh());
+  await c.command('combat.test', 'hp', 20);
+  const [bear] = await spawn(c, 'brown-bear', 1, 1.5);
+  await c.until('dead', () => real(c).comps.hp!.now === 0, 20_000);
+  expect(heard.filter((h) => h.name === 'player.died')).toMatchObject([{ data: { player: c.id, killer: bear!.id, cause: { key: 'death.mob', params: [{ key: 'mob', value: { t: 'mob', v: bear!.def } }] } } }]);
+  // A dead man does not strike.
+  c.log.length = 0;
+  c.send('attack.melee', { dir: 0 });
+  await wait(300);
+  expect(all(c, 'combat.hit')).toEqual([]);
+});
