@@ -1,4 +1,4 @@
-import { content, tileSolid } from '@bml/content';
+import { content, isWide, tileSolid } from '@bml/content';
 import { type BiomeKey, CHUNK_TILES, type Poi, WORLD_TILES, ZONE_AREA, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, hash, heightAt, rng, zoneOf, zoneOrigin } from '@bml/shared';
 import { type Furniture, type Patch, type Planner, openUp, raise, unitsOf } from './buildings.ts';
 import { COVER, type Land, MARGIN, SIDE, WAY, landOf } from './cover.ts';
@@ -65,9 +65,23 @@ export async function generate(map: WorldMap, zone: number, seed: number, plan?:
     const def = content.objects.get(f.key);
     if (def && f.level === 0) out.objects[f.y * ZONE_TILES + f.x] = def.id;
   }
+  park(out);
   openUp(out, tileSolid);
   out.pois = tiles ? placesOf(tiles, origin) : invented!.pois;
   return out;
+}
+
+/** A car takes three tiles. It stays only where one walks all around it, away from walls and doors: it never shuts a passage. */
+function park({ ground, objects }: ZoneTerrain): void {
+  const free = (i: number): boolean => !tileSolid(ground[i]!, objects[i]!) && !content.grounds.byId(ground[i]!)!.cover && !content.objects.byId(objects[i]!)?.encloses;
+  for (let i = 0; i < ZONE_AREA; i++) {
+    if (!isWide(objects[i]!)) continue;
+    const [x, y] = [i % ZONE_TILES, Math.floor(i / ZONE_TILES)];
+    let room = x > 1 && y > 0 && x < ZONE_TILES - 2 && y < ZONE_TILES - 1;
+    for (let dy = -1; dy < 2 && room; dy++) for (let dx = -2; dx < 3 && room; dx++) room = (!dx && !dy) || free(i + dy * ZONE_TILES + dx);
+    if (room) objects[i - 1] = objects[i + 1] = O['car-end']!;
+    else objects[i] = 0;
+  }
 }
 
 const windowAt = (i: number): number => (Math.floor(i / ZONE_TILES) + MARGIN) * SIDE + (i % ZONE_TILES) + MARGIN;

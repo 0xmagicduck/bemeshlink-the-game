@@ -1,4 +1,4 @@
-import { content, tileSolid } from '@bml/content';
+import { content, isWide, tileSolid } from '@bml/content';
 import {
   COMPONENT_BIT, type ComponentName, type EntityFull, type EntityKind, type ItemStack, type PartialComponents, type Pos, type StructureDef, type TileChange, type Vec, type ZoneTerrain,
   CHUNK_TILES, ENTITY_KINDS, WORLD_CHUNKS, Writer, ZONE_TILES, chunkIdAt, chunkOf, chunkOrigin, clampY, deltaX, distance, footprint, indexInZone, isLevel, ROOM_TILES, roomAround, lineClear, tileKey, tileOf, wrapX,
@@ -84,6 +84,7 @@ type Generated = Map<number, { ground: number; object: number }>;
 type Area = { level: number; left: number; top: number; right: number; bottom: number };
 
 const scratch = new Writer();
+const CAR_END = content.objects.need('car-end').id;
 /** Tiles one may look from before the oldest is forgotten. */
 const MAX_VIEWS = 2048;
 /** Further than any client is told about: beyond, an answer is not kept. */
@@ -570,7 +571,9 @@ export class World {
   setTile(change: TileChange): boolean {
     const zone = this.zones.get(zoneIdAt(change.x, change.y));
     if (!zone) return false;
+    const wide = this.#wide(change);
     this.applyTile(change);
+    if (wide && !this.#wide(change)) for (const x of [change.x - 1, change.x + 1]) if (this.#objectAt(x, change.y, change.level) === CAR_END) this.setTile({ x, y: change.y, level: change.level, object: 0 });
     const key = tileKey(change.x, change.y, change.level);
     this.dirtyTiles.set(key, zone.changes.get(key)!);
     return true;
@@ -580,7 +583,15 @@ export class World {
     const zone = this.zones.get(zoneIdAt(x, y));
     if (!zone?.levels.has(level)) return false;
     if (this.#undo(zone, { x, y, level })) this.dirtyTiles.set(tileKey(x, y, level), { x, y, level });
+    // A car comes back with its ends.
+    if (this.#wide({ x, y, level })) for (const side of [x - 1, x + 1]) if (zone.generated.get(tileKey(side, y, level))?.object === CAR_END) this.restoreTile(side, y, level);
     return true;
+  }
+  #objectAt(x: number, y: number, level: number): number {
+    return this.zones.get(zoneIdAt(x, y))?.levels.get(level)?.objects[indexInZone(x, y)] ?? 0;
+  }
+  #wide({ x, y, level }: Pos): boolean {
+    return isWide(this.#objectAt(x, y, level));
   }
   #undo(zone: OwnedZone | ForeignZone, at: Pos): boolean {
     const key = tileKey(at.x, at.y, at.level);

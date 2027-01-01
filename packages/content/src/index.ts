@@ -97,3 +97,6 @@ const solidObject = new Uint8Array(65_536);
 for (const d of content.objects.list) solidObject[d.id] = d.solid ? 1 : 0;
 /** Collision of a tile, structures aside. Flat tables: it runs for every step of every mob. */
 export const tileSolid = (ground: number, object: number): boolean => solidGround[ground]! + solidObject[object]! > 0;
+const WIDE = new Set(['car-wreck', 'electric-car'].map((key) => content.objects.get(key)?.id));
+/** Drawn three tiles wide: whoever places it puts the object `car-end` on its left and on its right, and they go with it. */
+export const isWide = (object: number): boolean => WIDE.has(object);
