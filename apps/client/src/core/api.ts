@@ -22,7 +22,7 @@ export type Params = Record<string, string | number>;
 
 /** Places of the HUD. Lot K owns the arrangement; each place stacks its entries by `order`. */
 export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre' | /** Full width along the bottom edge: the dial */ 'dock';
-export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean };
+export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean; /** Only in the menu of what was touched: never the main button, nor the action key */ aside?: boolean };
 export type View = { /** World position at the centre of the visible part of the world */ centre: Pos; /** Pixels per tile */ scale: number; width: number; height: number };
 
 export type ClientContext = {

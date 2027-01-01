@@ -38,7 +38,7 @@ export async function boot(): Promise<void> {
 
   const tileProviders: ((at: Pos, tile: { ground: number; object: number }) => Action[])[] = [];
 
-  const actionsOf = (entity: ClientEntity): Action[] => providers.flatMap((p) => p(entity));
+  const actionsOf = (entity: ClientEntity): Action[] => providers.flatMap((p) => p(entity)).toSorted((a, b) => Number(a.aside ?? false) - Number(b.aside ?? false));
   const tileActionsOf = (x: number, y: number): Action[] => {
     const tile = world.tile(x, y);
     return tile ? tileProviders.flatMap((p) => p({ x, y, level: world.predicted.level }, tile)) : [];
@@ -58,9 +58,10 @@ export async function boot(): Promise<void> {
     const on = entity && entityTarget(entity);
     const tile = tileTarget(Math.floor(at.x), Math.floor(at.y));
     const actions = [...(on?.actions ?? []), ...tile.actions];
-    if (actions.length === 1) actions[0]!.run();
+    const alone = actions.length === 1 && !actions[0]!.aside;
+    if (alone) actions[0]!.run();
     const place = scene.toPage(at);
-    ui.menu.value = actions.length > 1 ? { label: (on?.actions.length ? on : tile).name ?? t('ui.actions'), actions, at: place } : undefined;
+    ui.menu.value = actions.length && !alone ? { label: (on?.actions.length ? on : tile).name ?? t('ui.actions'), actions, at: place } : undefined;
   });
   /** As the server judges it: the door of the next house is not offered through a wall. */
   const withinReach = (x: number, y: number): boolean => {
@@ -87,7 +88,7 @@ export async function boot(): Promise<void> {
       const weight = weigh(at, key);
       if (weight >= gap) return;
       const target = make();
-      if (target?.actions.length) [best, gap] = [target, weight];
+      if (target?.actions[0] && !target.actions[0].aside) [best, gap] = [target, weight];
     };
     for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e));
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));

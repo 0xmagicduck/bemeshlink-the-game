@@ -292,6 +292,8 @@ export type ServerContext = {
     list(): Iterable<Player>;
     /** Respawn, fast travel: anywhere in the world, through a save. */
     teleport(player: Player, to: Pos): Promise<void>;
+    /** The name others read above him and when he talks. Lot L alone, which also writes it in PostgreSQL. */
+    rename(player: Player, name: string): void;
     /** Saves and removes the avatar at once, wherever it is. Resolves when the state is in PostgreSQL. */
     evict(id: number): Promise<void>;
     /** Closes the sockets of an account, in any process. */
