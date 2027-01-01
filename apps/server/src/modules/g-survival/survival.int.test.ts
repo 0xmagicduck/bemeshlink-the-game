@@ -104,13 +104,17 @@ test('the crystal receiver is made by hand, from things one picks up; a job give
   await c.until('wood taken', () => c.count(item('wood')) === wood - 3);
   c.send('craft.cancel', { index: 0 });
   await c.until('wood back', () => c.count(item('wood')) === wood);
-  expect(c.count(item('plank'))).toBe(0);
+  const planks = c.count(item('plank'));
+  await wait(6500);
+  expect(c.count(item('plank'))).toBe(planks);
   let bench: number | undefined;
   if (station) {
     await give(c, Object.fromEntries(content.structures.need(station).cost.map((x) => [x.item, x.qty])));
     c.send('craft.queue', { recipe: r.id, times: 1 });
     await refusal(c, 'craft.where');
     bench = await place(c, station, 1);
+    c.send('container.open', { entity: bench });
+    await c.next('craft.state', (s) => s.station === bench);
   }
   c.send('craft.queue', { recipe: r.id, times: 1, ...(bench !== undefined && { station: bench }) });
   const job = (await c.next('craft.state', (s) => s.jobs.some((j) => j.recipe === r.id))).jobs[0]!;
@@ -154,16 +158,22 @@ test('a shelter: walls, a door one opens, a chest, a bed; one pays, and gets it 
   c.send('build.remove', { entity: wall });
   await c.until('gone', () => !c.entities.has(wall));
   await c.until('given back', () => c.count(item('plank')) === now + 4);
+  // A better one takes its place, with what it held.
+  await give(c, { 'iron-ingot': 4, nails: 10 });
+  await wait(260);
+  c.send('build.upgrade', { entity: chest });
+  const better = await c.until('better', () => [...c.entities].find(([id, e]) => id > door && id !== chest && e.comps.label === undefined && (e.comps.hp?.max ?? 0) >= 500)?.[0]);
+  expect(c.entities.has(chest)).toBe(false);
   // A stranger cannot open what is not his: no clan, no friend.
   const thief = await person({ x: corner(1).x, y: corner(1).y + 1 });
-  thief.send('container.open', { entity: chest });
+  thief.send('container.open', { entity: better });
   await refusal(thief, 'build.notYours');
   thief.send('build.remove', { entity: door });
   await refusal(thief, 'build.notYours');
-  c.send('build.access', { entity: chest, access: 'everyone' });
-  await thief.until('shared', () => thief.entities.get(chest)?.comps.build?.access === 'everyone');
-  thief.send('container.open', { entity: chest });
-  await thief.until('opens', () => [...thief.containers.values()].some((b) => b.kind === 'chest'));
+  c.send('build.access', { entity: better, access: 'everyone' });
+  await thief.until('shared', () => thief.entities.get(better)?.comps.build?.access === 'everyone');
+  thief.send('container.open', { entity: better });
+  await thief.until('opens', () => [...thief.containers.values()].some((b) => b.kind === 'chest' && b.slots.some((x) => x?.item === item('hay'))));
 });
 
 test('a claim: the warning first, then nobody else builds there, unless it is shared with him', async () => {
@@ -182,7 +192,7 @@ test('a claim: the warning first, then nobody else builds there, unless it is sh
   expect((await c.next('claim.info', (i) => i.upkeepUntil > until)).upkeepUntil - until).toBe(7 * 120 * 60_000);
   await game.cores[0]!.persistence.flush();
   const { rows } = await game.cores[0]!.db.query('SELECT shared_with FROM claims WHERE id = $1', [post]);
-  expect(rows).toEqual([{ shared_with: [other.id] }]);
+  expect(rows).toEqual([{ shared_with: [String(other.id)] }]);
 });
 
 test('a repeater is fed by what one connects to it, and says so to the radio', async () => {
@@ -263,4 +273,44 @@ test('time: a crop ripens, hunger falls, what nobody keeps wears out', async () 
   c.send('build.repair', { entity: wall });
   await c.until('mended', () => c.entities.get(wall)!.comps.build!.decay === 0);
   expect(worn).toBeGreaterThan(0);
+});
+
+test('two bases that hear each other are one walk apart; a third, silent one is not', async () => {
+  const cost = (key: string): Record<string, number> => Object.fromEntries(content.structures.need(key).cost.map((x) => [x.item, x.qty]));
+  const start = corner(6);
+  const c = await person({ x: start.x, y: start.y + 100 });
+  c.send('claim.acknowledge', {});
+  const posts: number[] = [];
+  for (const dy of [100, 60, 20]) {
+    await c.command('tp', start.x, start.y + dy);
+    await give(c, cost('claim-post'));
+    posts.push(await place(c, 'claim-post', 1));
+    if (dy === 20) break;
+    await give(c, cost('repeater'));
+    await place(c, 'repeater', -2);
+  }
+  await c.command('tp', start.x, start.y + 100);
+  await game.cores[0]!.persistence.flush();
+  // The radio has heard of both.
+  await c.until('linked', () => {
+    c.send('travel.list', {});
+    return last(c, 'travel.list')?.bases.find((b) => b.id === posts[1])?.linked;
+  }, 30_000);
+  expect(last(c, 'travel.list')!.bases.find((b) => b.id === posts[2])?.linked).toBe(false);
+  c.send('travel.go', { base: posts[1]! });
+  await refusal(c, 'travel.loaded');
+  for (const [container, b] of c.containers) if (b.kind === 'bag') for (const [slot, s] of b.slots.entries()) if (s) c.send('inv.drop', { container, slot, qty: s.qty });
+  await c.until('empty', () => [...c.containers.values()].every((b) => b.kind !== 'bag' || b.slots.every((x) => !x)));
+  c.send('travel.go', { base: posts[2]! });
+  await refusal(c, 'travel.silent');
+  c.send('travel.go', { base: posts[1]! });
+  await c.next('travel.state', (s) => s.to === posts[1]);
+  await c.command('clock', 10);
+  await c.until('there', () => Math.abs(c.pos.y - (start.y + 60)) < 6);
+  await c.command('clock', 1);
+  // Dead, he may wake up at home.
+  await c.command('survival.test', 'die', 'thirst');
+  const death = await c.next('death', (d) => d.bases.length === 3);
+  await c.until('time', () => { c.send('respawn', { at: 'base', base: posts[0]! }); return Math.abs(c.pos.y - (start.y + 100)) < 6; }, 12_000);
+  expect(death.bases.map((b) => b.id).toSorted()).toEqual(posts.toSorted());
 });
