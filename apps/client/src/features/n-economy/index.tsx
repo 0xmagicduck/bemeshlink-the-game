@@ -16,7 +16,7 @@ export const feature: ClientFeature = {
     ctx.ui.panel({ id: 'economy', title: 'economy.title', component: createLedger(m), icon: LEDGER_ICON, order: 40, key: 'KeyL', badge: m.fresh, needs: 'contacts' });
     ctx.ui.panel({ id: 'stall', title: 'stall.title', component: createStall(m) });
     ctx.ui.panel({ id: 'trade', title: 'trade.title', component: () => <Barter m={m} /> });
-    ctx.ui.hud('topLeft', { order: 60, component: () => <Asked m={m} /> });
+    ctx.ui.hud('topLeft', { order: 200, component: () => <Asked m={m} /> });
     ctx.actions((e) => {
       const stall = e.kind === 'structure' && content.structures.byId(e.def)?.stall;
       const due = provable(m, e);

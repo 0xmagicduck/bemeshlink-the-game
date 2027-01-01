@@ -20,6 +20,12 @@ export function contracts(ctx: ServerContext, stalls: Stalls): void {
   const service = ctx.service('economy');
   const warn = (p: Player, key: string): void => ctx.toast(p.id, 'warning', key);
 
+  /** The mail leaves with the next save, seconds away: too long for who waits at the counter. */
+  const post: typeof ctx.mail = (...letter) => {
+    ctx.mail(...letter);
+    ctx.flush().catch(() => undefined);
+  };
+
   // ---- Notices: this process only checks what it can see ----------------------------------------------------------------
   ctx.intent('notice.publish', (p, { node, to, kind, goods, price, place, hours }) => {
     const where = placeNamed(ctx, place);
@@ -113,10 +119,10 @@ export function contracts(ctx: ServerContext, stalls: Stalls): void {
     const id = ctx.newId();
     const stacks = take(p, pay, id);
     if (!stacks) return warn(p, 'stall.cannotPay');
-    ctx.mail({ service: 'economy' }, 'economy.offer', { contract: { id, stall: e.id, author: p.id, by: p.name, ...(person !== undefined && { to: person }), terms, pay, deposit, at: placeAt(ctx, e.pos), until: now() + hours * HOUR_MS }, stacks });
+    post({ service: 'economy' }, 'economy.offer', { contract: { id, stall: e.id, author: p.id, by: p.name, ...(person !== undefined && { to: person }), terms, pay, deposit, at: placeAt(ctx, e.pos), until: now() + hours * HOUR_MS }, stacks });
     ctx.toast(p.id, 'success', 'economy.contract.posted');
     // It hangs at the stall; the air only carries the news, and may lose it.
-    if (to?.t === 'radio') void ctx.flush().then(() => ctx.service('radio').cast('payload.send', { player: p.id, to: to.callsign, payload: { contract: id }, bytes: 48 }));
+    if (to?.t === 'radio') void ctx.flush().then(() => ctx.service('radio').cast('payload.send', { player: p.id, to: to.callsign, payload: { contract: id }, bytes: 48 }), () => undefined);
   });
   ctx.onEffect('radio.payload', (target, { payload }) => {
     if ('contract' in payload) service.cast('contract.seen', { contract: payload.contract, player: target.id });
@@ -128,7 +134,7 @@ export function contracts(ctx: ServerContext, stalls: Stalls): void {
     const stacks = take(p, c.deposit, c.id);
     if (!stacks) return warn(p, 'economy.contract.noDeposit');
     busy.set(c.id, now() + BUSY_MS);
-    ctx.mail({ service: 'economy' }, 'economy.sign', { contract: c.id, player: p.id, name: p.name, stacks });
+    post({ service: 'economy' }, 'economy.sign', { contract: c.id, player: p.id, name: p.name, stacks });
   });
   ctx.intent('contract.collect', (p, { contract }) => {
     if (at(p, contract)) service.cast('contract.collect', { contract, player: p.id });
@@ -174,7 +180,7 @@ export function contracts(ctx: ServerContext, stalls: Stalls): void {
     const { terms } = c;
     const proof = (said: Omit<Proof, 'contract' | 'player'>): void => {
       busy.set(c.id, now() + BUSY_MS);
-      ctx.mail({ service: 'economy' }, 'economy.proof', { contract: c.id, player: p.id, ...said });
+      post({ service: 'economy' }, 'economy.proof', { contract: c.id, player: p.id, ...said });
     };
     if (terms.t === 'delivery' || terms.t === 'energy') {
       if (!isIn(ctx, p.pos, terms.to)) return warn(p, 'economy.contract.elsewhere');

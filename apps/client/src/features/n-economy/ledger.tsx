@@ -69,7 +69,7 @@ function Publish({ m }: { m: Market }) {
           <select value={hours.value} onChange={(e) => (hours.value = Number(e.currentTarget.value))}>{HOURS.map((n) => <option key={n} value={n}>{t('economy.notice.hoursOf', { n })}</option>)}</select>
         </Field>
       </div>
-      <Crease class="foot">
+      <Crease>
         <p class="quiet">{t('economy.notice.air', { n: noticeBytes(price.value) })}</p>
         <div class="foot-row"><Button type="submit" class="radio-button" disabled={!good}>{t('economy.notice.send')}</Button></div>
       </Crease>

@@ -178,7 +178,7 @@ export function createStall(m: Market) {
     ];
     return (
       <>
-        <p class="stall-by">{s.mine ? t('stall.mine') : s.owner ? t('stall.by', { name: s.owner }) : t('stall.byNobody')}</p>
+        {!s.mine && <p class="stall-by">{s.owner ? t('stall.by', { name: s.owner }) : t('stall.byNobody')}</p>}
         <Tabs label={t('stall.title')} value={tab} tabs={tabs} />
       </>
     );

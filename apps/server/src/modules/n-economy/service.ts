@@ -303,6 +303,8 @@ export function economyService(ctx: ServerContext): void {
         c.seen[player] = c.state;
         save(c);
         hand(player, stacks, 'economy.contract.collected', c.id);
+        // He stands there with his hands out.
+        ctx.flush().catch(() => undefined);
       },
       'contract.fell'({ player }) {
         for (const c of contracts.values()) if (c.author === player && c.state === 'signed' && c.terms.t === 'escort' && c.started) end(c, 'expired');
