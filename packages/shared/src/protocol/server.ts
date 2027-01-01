@@ -16,6 +16,10 @@ const contract = struct({
   /** What the reader is in it. */
   role: oneOf(['author', 'signer', 'reader']),
   until: c.time,
+  /** Once signed, as far as the reader knows it: what was brought, and at the stall alone the game hours a relay has answered. */
+  progress: optional(struct({ done: array(c.goods, 8), wh: u32, started: bool, hours: optional(u16) })),
+  /** At the stall: something waits there for the reader. */
+  due: optional(bool),
 });
 const notice = struct({ id: c.id, from: c.name, kind: oneOf(['buy', 'sell']), goods: c.goods, price: array(c.goods, 4), place: c.place, heardAt: c.time, until: c.time, mine: bool });
 const choice = struct({ key: str(48), text: c.i18nText });
