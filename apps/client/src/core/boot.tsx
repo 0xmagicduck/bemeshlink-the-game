@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { FLAG, LOTS, type Lot, type Pos, type Vec, chunkIdAt, dayFraction, daylight, deltaX, distance, doorInView, lineClear } from '@bml/shared';
+import { FLAG, LOTS, type Lot, type Pos, type Vec, chunkIdAt, dayFraction, daylight, deltaX, distance, doorInView, lineClear, wrapX } from '@bml/shared';
 import { computed, signal } from '@preact/signals';
 import { render } from 'preact';
 import type { Action, ClientContext, ClientEntity, ClientFeature } from './api.ts';
@@ -67,6 +67,13 @@ export async function boot(): Promise<void> {
     const at = { x: x + 0.5, y: y + 0.5, level: world.centre.level };
     return content.objects.byId(world.tile(x, y)?.object ?? 0)?.toggles ? doorInView(world.centre, at, world.opaque) : lineClear(world.centre, at, world.blocked);
   };
+  /** A wide structure is at hand from any of its sides, not from its first tile alone. */
+  const nearestSide = (e: ClientEntity, from: Vec): Vec => {
+    const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
+    if (!size || size.w * size.h === 1) return e.shown;
+    const [w, h] = (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
+    return { x: wrapX(e.shown.x + Math.min(Math.max(deltaX(e.shown.x, from.x), 0), w - 1)), y: e.shown.y + Math.min(Math.max(from.y - e.shown.y, 0), h - 1) };
+  };
   /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
   let chosen = '';
   const nearest = (): Target | undefined => {
@@ -89,7 +96,7 @@ export async function boot(): Promise<void> {
       const target = make();
       if (target?.actions.length) [best, gap] = [target, weight];
     };
-    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e));
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(nearestSide(e, here), `e${e.id}`, () => entityTarget(e));
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));
     chosen = best?.key ?? '';
     return best;
