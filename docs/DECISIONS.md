@@ -84,7 +84,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Une coupure se dit après 1,5 s, un bouton pour réessayer après 12 s** : la plupart des coupures d'un téléphone passent sans qu'on ait à les lire.
 - **La page vient d'abord du réseau**, du cache seulement sans réseau : on perd quelques millisecondes, personne ne reste sur une vieille version. Si le protocole a changé, la page se recharge seule, une fois.
 - **Sans réseau, le jeu ne se joue pas** : l'écran d'attente le dit et la partie reprend d'elle-même.
-- **Une machine lente dessine moins, et remonte après 30 s de calme** : un point par pixel du dessin, puis sans la chaleur ni les ombres des lampes. L'attente double à chaque rechute, pour que l'image ne change pas sans cesse de finesse. Le plafond de 20 images par seconde ne vaut que là où le processeur dessine.
+- **Une machine lente dessine moins, et remonte après 30 s de calme** : un point par pixel du dessin, puis sans la chaleur ni les ombres des lampes. L'attente double à chaque rechute, pour que l'image ne change pas sans cesse de finesse. Le plafond de 20 images par seconde ne vaut que là où le processeur dessine. Là, un point par pixel du dessin : 110 ms par image au lieu de 250 en 1440×900 sur deux cœurs.
 - **Une page restée ouverte passe seule à la version suivante**, mais seulement cachée ou au retour d'une coupure, sans panneau ouvert ni texte en cours : on ne perd jamais ce que l'on faisait.
 - **« Autres actions », touche F** : le menu de la cible était réservé au clic droit et à l'appui long, il est maintenant à la portée du clavier et d'un lecteur d'écran.
 - **Le nom de quelqu'un qui se tient juste en dessous passe sous ses pieds**, pour ne pas cacher son propre personnage.
