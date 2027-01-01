@@ -11,6 +11,7 @@ test('counts follow the order of the text, even behind an answer that is already
   const c = { all: [{ any: [{ night: false }, { fact: 'mob.killed' as const, count: 2 }] }, { fact: 'trade.done' as const }] };
   expect(meets(c, seen({ counts: [0, 1] }))).toBe(true);
   expect(meets(c, seen({ counts: [1, 0] }))).toBe(false);
+  expect(meets({ any: [{ all: [{ night: true }, { fact: 'mob.killed' }] }, { fact: 'trade.done' }] }, seen({ counts: [1, 0] }))).toBe(false);
   expect(meets({ fact: 'mob.killed', count: 2 }, seen({ counts: [1] }))).toBe(false);
   expect(meets({ not: { any: [] } }, seen())).toBe(true);
   expect(meets({ standing: 'mutes', max: -40 }, seen({ standing: () => -40 }))).toBe(true);

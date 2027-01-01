@@ -203,6 +203,37 @@ test('two people do one step together, and a page of the Register needs them bot
   await Promise.all([dan.close(), emi.close()]);
 }, 120_000);
 
+test('the other half arrives by the mesh, and somebody who leaves the game leaves no note behind', async () => {
+  const home = middle(8470);
+  const lea = await TestClient.guest(game.ports[0]!, home, 'Léa');
+  const max = await TestClient.guest(game.ports[0]!, { x: home.x + 200, y: home.y }, 'Max');
+  const sets: number[] = [];
+  for (const c of [lea, max]) {
+    await c.command('give', item('mesh-companion'), 1);
+    sets.push((await c.until('the set', () => last(c, 'radio.nodes')?.nodes.find((n) => n.role === 'companion'))).id);
+  }
+  await lea.command('story', 'fragment', 'the-fall-north');
+  await max.command('story', 'fragment', 'the-fall-south');
+  const north = content.fragments.need('the-fall-north').id;
+  await wait(1500);
+  max.send('radio.advert', { node: sets[1]!, flood: false });
+  const contact = await lea.until('the contact', () => last(lea, 'radio.contacts')?.list.find((c) => c.role === 'companion'), 30_000);
+  // Nobody of that name, then a page one does not hold: nothing leaves.
+  lea.send('fragment.share', { fragment: north, to: { t: 'radio', node: 0, callsign: 'Personne' } });
+  lea.send('fragment.share', { fragment: content.fragments.need('soap').id, to: { t: 'radio', node: 0, callsign: contact.callsign } });
+  lea.send('fragment.share', { fragment: north, to: { t: 'radio', node: 0, callsign: contact.callsign } });
+  await max.until('a whole page', () => last(max, 'fragment.list')?.list.filter((f) => f.readable).length === 2, 60_000);
+  expect(life(max).fragments.toSorted()).toEqual(['the-fall-north', 'the-fall-south']);
+  expect(life(lea).fragments).toEqual(['the-fall-north']);
+  await ctx[0].flush();
+  await ctx[1].flush();
+  const kept = async (c: TestClient): Promise<number> => (await game.cores[0]!.db.query('SELECT 1 FROM story_notes WHERE player_id = $1', [c.id])).rowCount!;
+  expect(await kept(max)).toBeGreaterThan(0);
+  await ctx[0].service('story').call('forget', { player: max.id });
+  expect([await kept(max), (await kept(lea)) > 0]).toEqual([0, true]);
+  await Promise.all([lea.close(), max.close()]);
+}, 120_000);
+
 test('a region leaves one half of a page, and its neighbour the other', async () => {
   const fay = await TestClient.guest(game.ports[0]!, middle(8488, 5496), 'Fay');
   const gus = await TestClient.guest(game.ports[0]!, middle(8488 + 16, 5496), 'Gus');
