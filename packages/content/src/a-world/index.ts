@@ -99,7 +99,7 @@ export const content: LotContent = {
     { id: id(100), key: 'forgotten-crate', name: { fr: 'Caisse oubliée', en: 'Forgotten crate' }, category: 'storage', size: { w: 1, h: 1 }, solid: true, cost: [], hp: 60, slots: 8, color: 0x8a6a3c },
   ],
   items: [
-    { id: id(200), key: 'printed-atlas', name: { fr: 'Atlas imprimé', en: 'Printed atlas' }, desc: { fr: 'Les pays d’avant le Silence. Il ne dit pas où sont les gens.', en: 'The countries from before the Silence. It does not say where people are.' }, stack: 1, readouts: ['sheets'] },
+    { id: id(200), key: 'printed-atlas', name: { fr: 'Atlas imprimé', en: 'Printed atlas' }, desc: { fr: 'Les pays d’avant le Silence. Il ne dit pas où sont les gens.', en: 'The countries from before the Silence. It does not say where people are.' }, stack: 1, value: 12, readouts: ['sheets'] },
   ],
   // What a crate holds, by the place where it was left. Lot E balances it.
   loot: [
