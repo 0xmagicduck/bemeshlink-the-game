@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { placeLabels, type Wanted } from './labels.ts';
+import { hides, placeLabels, type Wanted } from './labels.ts';
 
 const overlap = (wanted: Wanted[]): boolean => {
   const at = placeLabels(wanted);
@@ -23,4 +23,11 @@ test('in a crowd, what is shown never overlaps, and nobody is named far above hi
   const at = placeLabels(crowd);
   expect(at.size).toBeGreaterThan(4);
   for (const w of crowd) if (at.has(w.id)) expect(w.y - at.get(w.id)!).toBeLessThanOrEqual(4 * 18);
+});
+
+test('the name of somebody who stands just below does not hide one’s own character', () => {
+  const body = { left: -12, right: 12, top: -44, bottom: 0 };
+  expect(hides(name(1, 0, -3), body, 0)).toBe(true);
+  expect(hides(name(1, 0, -50), body, 0)).toBe(false);
+  expect(hides(name(1, 80, -3), body, 0)).toBe(false);
 });

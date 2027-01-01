@@ -1,9 +1,10 @@
 import { daylight, dayFraction } from '@bml/shared';
-import { Container, GlProgram, Mesh, RenderTexture, type Renderer, Shader } from 'pixi.js';
-import { BAYER, VERTEX, picture, quad } from './ground.ts';
+import { BufferImageSource, Container, GlProgram, Mesh, RenderTexture, type Renderer, Shader } from 'pixi.js';
+import { ART, BAYER, VERTEX, picture, quad } from './ground.ts';
+import { RAYS, type Walls, cast } from './shade.ts';
 
 /** In pixels of the drawing, from the top left of the light map. */
-export type Light = { x: number; y: number; radius: number; /** 0..1 */ strength: number };
+export type Light = { x: number; y: number; radius: number; /** 0..1 */ strength: number; /** The same place, in tiles of `Walls` */ at: { x: number; y: number } };
 /** The nearest ones win. */
 const MAX_LIGHTS = 48;
 type Rgb = readonly [number, number, number];
@@ -30,6 +31,7 @@ export function sky(now: number, x: number, level: number, weather: string | und
 const FRAGMENT = /* glsl */ `#version 300 es
 in vec2 vAt;
 out vec4 color;
+uniform highp sampler2D uReach;
 uniform vec4 uLights[${MAX_LIGHTS}];
 uniform int uCount;
 uniform vec2 uOffset;
@@ -44,8 +46,12 @@ void main() {
   float dither = bayer(ivec2(p + uOffset));
   float w = 0.;
   for (int i = 0; i < uCount; i++) {
-    float d = length((p - uLights[i].xy) * vec2(1., 1.25)) / uLights[i].z;
-    if (d < 1.) w = max(w, floor((1. - d) * (1. - d * .35) * 5. + dither) / 5. * uLights[i].w);
+    vec2 v = p + .5 - uLights[i].xy;
+    float radius = abs(uLights[i].z), d = length(v * vec2(1., 1.25)) / radius;
+    if (d >= 1.) continue;
+    /* Negative: there are walls around this one. */
+    if (uLights[i].z < 0. && length(v) > texelFetch(uReach, ivec2(int(fract(atan(v.y, v.x) / 6.2831853 + 1.) * ${RAYS}.) & ${RAYS - 1}, i), 0).x) continue;
+    w = max(w, floor((1. - d) * (1. - d * .35) * 5. + dither) / 5. * uLights[i].w);
   }
   vec3 c = mix(uDark, uLit, w);
   if (uFog.a > 0.) {
@@ -64,6 +70,7 @@ class Pass {
   #shader = new Shader({
     glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'light', preferredFragmentPrecision: 'highp' }),
     resources: {
+      uReach: new BufferImageSource({ resource: new Float32Array(1), width: 1, height: 1, format: 'r32float' }),
       light: {
         uLights: { value: new Float32Array(MAX_LIGHTS * 4), type: 'vec4<f32>', size: MAX_LIGHTS },
         uCount: { value: 0, type: 'i32' },
@@ -76,17 +83,18 @@ class Pass {
   });
   #mesh = new Mesh({ geometry: this.#geometry, shader: this.#shader as never });
 
-  constructor(blendMode: 'multiply' | 'add') {
+  constructor(blendMode: 'multiply' | 'add', reach: BufferImageSource) {
+    this.#shader.resources.uReach = reach;
     this.view = picture(this.#target, this.#geometry);
     this.view.blendMode = blendMode;
   }
-  draw(renderer: Renderer, width: number, height: number, set: { lights: Light[]; offset: readonly [number, number]; dark: Rgb; lit: Rgb; fog: readonly [drift: number, tone: number, 0, amount: number] }): void {
+  draw(renderer: Renderer, width: number, height: number, set: { lights: (Light & { shaded: boolean })[]; offset: readonly [number, number]; dark: Rgb; lit: Rgb; fog: readonly [drift: number, tone: number, 0, amount: number] }): void {
     if (this.#target.width !== width || this.#target.height !== height) {
       this.#target.resize(width, height);
       this.#geometry.positions = new Float32Array([0, 0, width, 0, width, height, 0, height]);
     }
     const u = this.#shader.resources.light.uniforms as { uLights: Float32Array; uCount: number; uOffset: Float32Array; uDark: Float32Array; uLit: Float32Array; uFog: Float32Array };
-    set.lights.forEach((l, i) => u.uLights.set([l.x, l.y, l.radius, l.strength], i * 4));
+    set.lights.forEach((l, i) => u.uLights.set([l.x, l.y, l.shaded ? -l.radius : l.radius, l.strength], i * 4));
     u.uCount = set.lights.length;
     u.uOffset.set(set.offset);
     u.uDark.set(set.dark);
@@ -98,17 +106,26 @@ class Pass {
 
 /** The sky multiplies the world in cold, lamps give it back its colours and add a little warmth. */
 export class LightMap {
-  #multiply = new Pass('multiply');
-  #add = new Pass('add');
+  /** One row per light: how far it goes in each direction, in pixels of the drawing. */
+  #reach = new Float32Array(RAYS * MAX_LIGHTS);
+  #reachSource = new BufferImageSource({ resource: this.#reach, width: RAYS, height: MAX_LIGHTS, format: 'r32float', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
+  #multiply = new Pass('multiply', this.#reachSource);
+  #add = new Pass('add', this.#reachSource);
   readonly view = new Container({ children: [this.#multiply.view, this.#add.view] });
 
   /** `origin`: place of the top left of the map, in pixels of the drawing. */
-  draw(renderer: Renderer, [width, height]: readonly [number, number], origin: readonly [number, number], lights: Light[], { dark, multiply, add }: ReturnType<typeof sky>, fog: { amount: number; drift: number }, flash: number, /** The second pass: warmth, sun, lightning */ glowing: boolean): void {
+  draw(renderer: Renderer, [width, height]: readonly [number, number], origin: readonly [number, number], lights: Light[], walls: Walls | undefined, { dark, multiply, add }: ReturnType<typeof sky>, fog: { amount: number; drift: number }, flash: number, /** The second pass: warmth, sun, lightning */ glowing: boolean): void {
     const near = lights
       .filter((l) => l.x > -l.radius && l.y > -l.radius && l.x < width + l.radius && l.y < height + l.radius)
       .toSorted((a, b) => Math.hypot(a.x - width / 2, a.y - height / 2) - Math.hypot(b.x - width / 2, b.y - height / 2))
       .slice(0, MAX_LIGHTS)
-      .map((l) => ({ ...l, strength: l.strength * dark }));
+      .map((l, i) => {
+        const row = this.#reach.subarray(i * RAYS, (i + 1) * RAYS);
+        const shaded = !!walls && cast(walls, l.at.x, l.at.y, l.radius / ART, row);
+        if (shaded) for (let k = 0; k < RAYS; k++) row[k]! *= ART;
+        return { ...l, shaded, strength: l.strength * dark };
+      });
+    if (near.some((l) => l.shaded)) this.#reachSource.update();
     const offset = [((origin[0] % 4096) + 4096) % 4096, ((origin[1] % 4096) + 4096) % 4096] as const;
     this.#multiply.draw(renderer, width, height, { lights: near, offset, dark: multiply, lit: [1, 0.88, 0.66], fog: [fog.drift, 0.72, 0, fog.amount * 0.6] });
     this.#add.view.visible = glowing;

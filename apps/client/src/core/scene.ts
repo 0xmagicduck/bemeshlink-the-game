@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, type Pos, type Vec, chunkIdAt, chunkOrigin, deltaX, distance, hash, roomAround, wrapX } from '@bml/shared';
+import { CHUNK_TILES, type EntityKind, FLAG, type MoveInput, type ObjectDef, type Pos, type Vec, chunkIdAt, chunkOrigin, deltaX, distance, footprint, hash, roomAround, wrapX } from '@bml/shared';
 import { Application, Container, Graphics, type Mesh, type RenderTexture, Sprite, type WebGLRenderer } from 'pixi.js';
 import type { ClientEntity, View } from './api.ts';
 import { Falling } from './falling.ts';
@@ -11,6 +11,7 @@ import { still } from './motion.ts';
 import { type Effort, Pace, drawnByProcessor } from './pace.ts';
 import { type Burst, Particles } from './particles.ts';
 import { playerRenderer } from './people.ts';
+import type { Walls } from './shade.ts';
 import type { Sprites } from './sprites.ts';
 import type { Chunk, ClientWorld } from './world.ts';
 
@@ -56,6 +57,7 @@ export class Scene {
   #frames: ((ms: number, view: View) => void)[] = [];
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
   #light = new LightMap();
+  #walls: Walls & { key: string } = { key: '', x: 0, y: 0, w: 0, h: 0, cells: new Uint8Array() };
   #falling = new Falling();
   #extra: (Vec & { tiles: number; strength: number })[] = [];
   #particles = new Particles((at) => this.#art(at));
@@ -71,7 +73,8 @@ export class Scene {
   #roofsMoving = false;
   #flash = { next: 0, left: 0 };
   #time = 0;
-  #pace = new Pace(0);
+  #pace = new Pace();
+  #byProcessor = false;
   #pressed = 0;
   view: View = { centre: { x: 0, y: 0, level: 0 }, scale: ART, width: 1, height: 1 };
   /** For the sounds: lightning strikes, somebody takes a step. */
@@ -87,7 +90,8 @@ export class Scene {
 
   async start(host: HTMLElement, input: () => MoveInput): Promise<void> {
     await this.app.init({ resizeTo: window, background: '#08212a', antialias: false, autoDensity: true, resolution: Math.min(devicePixelRatio, 2), preference: 'webgl' });
-    if (drawnByProcessor((this.app.renderer as WebGLRenderer).gl)) this.#spare(2);
+    // The processor has the rest of the game to run too.
+    if (drawnByProcessor((this.app.renderer as WebGLRenderer).gl)) [this.#byProcessor, this.app.ticker.maxFPS] = [true, 20];
     host.append(this.app.canvas);
     this.app.canvas.setAttribute('aria-hidden', 'true');
     this.app.stage.addChild(this.#root);
@@ -120,9 +124,8 @@ export class Scene {
     this.app.ticker.add(({ elapsedMS }) => this.#frame(Math.min(elapsedMS, 250), input()));
   }
 
-  #spare(saved: Effort): void {
-    this.#pace.saved = saved;
-    if (saved === 2) this.app.ticker.maxFPS = 20;
+  get #effort(): Effort {
+    return this.#byProcessor ? 2 : this.#pace.saved;
   }
   layer(z: number): Container {
     let layer = this.#layers.get(z);
@@ -217,9 +220,9 @@ export class Scene {
     const centre = this.#world.centre;
     const zoom = Math.max(width >= WIDE_PX ? 1.5 : 1, Math.ceil((Math.max(width, height) / MAX_TILES / ART) * 2) / 2);
     const scale = ART * zoom;
-    if (document.visibilityState === 'visible' && this.#pace.frame(ms)) this.#spare(this.#pace.saved);
-    const sharp = Math.min(devicePixelRatio, 2);
-    const resolution = this.#pace.saved ? Math.min(1 / zoom, sharp) : sharp;
+    if (document.visibilityState === 'visible') this.#pace.frame(ms);
+    // Never under one dot per pixel of the page: a name must stay readable.
+    const resolution = this.#effort ? 1 : Math.min(devicePixelRatio, 2);
     if (this.app.renderer.resolution !== resolution) this.app.renderer.resize(width, height, resolution);
     this.view = { centre, scale, width, height };
     this.#recentre(centre);
@@ -343,12 +346,15 @@ export class Scene {
     while (below < 24 && cover(x, y + below + 2)) below++;
     const half = (above + below) / 2;
     const list: Roof[] = [];
+    const where = `${wrapX(origin.x + x)},${origin.y + y}`;
+    // Drawn again because of a door or of a neighbour: it stays as open as it was.
+    const lifted = this.#lifted.tiles.has(where);
     const put = (key: string, dy = 0, tint = 0xffffff, mirror = false): void => {
-      const view = new Sprite({ texture: this.#sprites.get(key), tint });
+      const view = new Sprite({ texture: this.#sprites.get(key), tint, alpha: lifted ? 0 : 1, visible: !lifted });
       view.position.set(at.x + (mirror ? x + 1 : x) * ART, at.y + y * ART + dy);
       if (mirror) view.scale.x = -1;
       this.#roofs.addChild(view);
-      list.push({ view, lifted: false });
+      list.push({ view, lifted });
     };
     const light = above < half ? 0.72 + 0.1 * (above / Math.max(half, 1)) : 1 - 0.14 * ((above - half) / Math.max(half, 1));
     const v = Math.round(light * 255);
@@ -356,7 +362,7 @@ export class Scene {
     if (below === 0) put('fx.roof-eave', ART);
     if (!cover(x - 1, y)) put('fx.roof-edge');
     if (!cover(x + 1, y)) put('fx.roof-edge', 0, 0xffffff, true);
-    drawn.roofs.set(`${wrapX(origin.x + x)},${origin.y + y}`, list);
+    drawn.roofs.set(where, list);
   }
 
   /** The roof goes away over the room where the player is, and over those where he sees somebody. */
@@ -388,6 +394,7 @@ export class Scene {
       if (changed) {
         for (const c of this.#chunks.values()) for (const [at, list] of c.roofs) for (const r of list) r.lifted = tiles.has(at);
         this.#roofsMoving = true;
+        this.#walls.key = '';
       }
     }
     if (!this.#roofsMoving) return;
@@ -434,10 +441,11 @@ export class Scene {
       const text = e.kind === 'player' ? e.comps.name : e.comps.label;
       if (!text || e.id === me) continue;
       const on = this.toScreen(e.shown);
-      if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (e.comps.ride ? 1.55 : 1.1), faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
+      if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (e.comps.ride ? 1.55 : 1.1), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
     }
     for (const [id, { view }] of this.#views) if (!this.#world.entities.has(id)) this.#drop(id, view);
-    this.#labels.frame(ms, names);
+    const own = this.toScreen(this.view.centre);
+    this.#labels.frame(ms, names, { left: own.x - scale * 0.3, right: own.x + scale * 0.3, top: own.y - scale * 1.1, bottom: own.y + scale * 0.1 });
   }
   /** From its position to the line where it touches the ground. */
   #base(e: ClientEntity): number {
@@ -482,7 +490,9 @@ export class Scene {
     this.#light.view.scale.set(zoom);
 
     const lights: Light[] = [];
-    const add = (p: Vec, tiles: number, strength = 1): void => void lights.push({ x: deltaX(corner.x, p.x) * ART, y: (p.y - corner.y) * ART, radius: tiles * ART, strength });
+    // Near the camera, so that a wall on the other side of the antimeridian has its place.
+    const near = (p: Vec): Vec => ({ x: centre.x + deltaX(centre.x, p.x), y: p.y });
+    const add = (p: Vec, tiles: number, strength = 1): void => void lights.push({ x: deltaX(corner.x, p.x) * ART, y: (p.y - corner.y) * ART, radius: tiles * ART, strength, at: near(p) });
     if (light.dark > 0) {
       // A flame breathes, by steps and a little.
       const breath = still() ? 1 : 1 + 0.03 * Math.sin(Math.floor(this.#time / 140) * 1.7);
@@ -495,7 +505,7 @@ export class Scene {
         const { flags = 0, power, pos } = e.comps;
         const lit = e.kind === 'structure' ? (power && !(power.on && power.supplied) ? 0 : (content.structures.byId(e.def)?.light ?? 0)) : 0;
         if (lit && pos) add(e.shown, lit * breath);
-        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) add({ x: e.shown.x, y: e.shown.y - 0.4 }, LAMP_TILES, 0.85);
+        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, LAMP_TILES, 0.85);
       }
       for (const l of this.#extra) add(l, l.tiles, l.strength);
     }
@@ -510,7 +520,7 @@ export class Scene {
     }
     this.#flash.left = Math.max(this.#flash.left - ms, 0);
     const fog = weather?.kind === 'fog' ? 0.35 + (weather.intensity / 255) * 0.3 : 0;
-    this.#light.draw(this.app.renderer, size, origin, lights, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#pace.saved < 2);
+    this.#light.draw(this.app.renderer, size, origin, lights, light.dark > 0 && this.#effort < 2 ? this.#wallsAround() : undefined, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#effort < 2);
 
     this.#falling.view.position.set(-this.#root.x, -this.#root.y);
     const dry = this.#lifted.inside.map((t) => {
@@ -518,6 +528,35 @@ export class Scene {
       return { x: p.x + this.#root.x, y: p.y + this.#root.y, side: scale };
     });
     this.#falling.frame(ms, weather?.kind, (weather?.intensity ?? 0) / 255, { width, height }, zoom, origin, dry);
+  }
+
+  /** What stops the light of a lamp, on the screen and a little beyond. Trees do not: a forest at night would be all stripes. */
+  #wallsAround(): Walls {
+    const { centre, width, height, scale } = this.view;
+    const [w, h] = [Math.ceil(width / scale) + 16, Math.ceil(height / scale) + 16];
+    const [x, y] = [Math.floor(centre.x - w / 2), Math.floor(centre.y - h / 2)];
+    const key = `${x},${y},${w},${h},${centre.level},${this.#world.revision.peek()}`;
+    if (key === this.#walls.key) return this.#walls;
+    const cells = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const tile = this.#world.tile(x + i, y + j);
+        const object = content.objects.byId(tile?.object ?? 0);
+        const ground = content.grounds.byId(tile?.ground ?? 0);
+        // A closed roof too: light that comes in by the door is under it.
+        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`))) cells[j * w + i] = 1;
+      }
+    }
+    for (const e of this.#world.entities.values()) {
+      const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
+      if (!def?.encloses || !def.opaque || e.comps.open) continue;
+      for (const t of footprint(e.shown.x, e.shown.y, def.size, e.comps.build?.rot ?? 0)) {
+        const [i, j] = [Math.floor(deltaX(centre.x, t.x) + centre.x) - x, t.y - y];
+        if (i >= 0 && j >= 0 && i < w && j < h) cells[j * w + i] = 1;
+      }
+    }
+    this.#walls = { key, x, y, w, h, cells };
+    return this.#walls;
   }
 
   /** Four corners, as a surveyor frames a detail. */

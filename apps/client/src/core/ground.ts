@@ -20,13 +20,14 @@ const AROUND = 48;
 const LOOK = { land: 0, water: 1, ford: 2, road: 3, floor: 4, rock: 5, unknown: 6, tiles: 7 } as const;
 /** Added to the look of a land tile that has nothing else within two tiles: no outline to compute, which is half of the work. */
 const PLAIN = 8;
+/** Added when there is a road within two tiles. */
+const BY_ROAD = 16;
 function lookOf(def: GroundDef | undefined): number {
   if (!def || def.id === 0) return LOOK.unknown;
   if (def.water) return def.solid ? LOOK.water : LOOK.ford;
   if (def.cover) return def.step === 'wood' ? LOOK.floor : LOOK.tiles;
   if (def.solid && def.opaque) return LOOK.rock;
-  // One walks faster on a road than beside it: that is what makes it one.
-  return (def.speed ?? 1) > 1 ? LOOK.road : LOOK.land;
+  return def.step === 'road' || (def.speed ?? 1) > 1 ? LOOK.road : LOOK.land;
 }
 
 export const VERTEX = /* glsl */ `#version 300 es
@@ -45,7 +46,8 @@ float bayer(ivec2 p) { return (B4[(p.y & 3) * 4 + (p.x & 3)] + .5) / 16.; }`;
 const FRAGMENT = /* glsl */ `#version 300 es
 in vec2 vAt;
 out vec4 color;
-uniform sampler2D uTiles, uRelief;
+/* Without the word, a phone reads the relief on 16 bits, and the contours become stairs. */
+uniform highp sampler2D uTiles, uRelief;
 uniform vec2 uOrigin;
 uniform float uSurface;
 ${BAYER}
@@ -73,7 +75,8 @@ void main() {
   int k = look(own);
   float water = 0., road = 0., rock = 0., land = 0.;
   vec3 waterColor = vec3(0.), roadColor = vec3(0.), landColor = vec3(0.), rockColor = vec3(0.);
-  bool plain = own.a * 255. > ${PLAIN - 0.5};
+  int near = int(own.a * 255. + .5);
+  bool plain = (near & ${PLAIN}) != 0;
   ivec2 b;
   vec2 f;
   if (!plain) {
@@ -87,9 +90,18 @@ void main() {
       float w = wx[i] * wy[j];
       int k = look(t);
       if (k == ${LOOK.water} || k == ${LOOK.ford}) { water += w; waterColor += t.rgb * w; }
-      else if (k == ${LOOK.road}) { road += w; roadColor += t.rgb * w; }
       else if (k == ${LOOK.rock}) { rock += w; rockColor += t.rgb * w; }
       else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
+    }
+    if ((near & ${BY_ROAD}) != 0) {
+      /* Nature wanders, a road was drawn with a ruler: its own share, from the point itself. */
+      vec2 at = p - .5;
+      ivec2 c = ivec2(floor(at));
+      wx = spline(fract(at.x)), wy = spline(fract(at.y));
+      for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        vec4 t = tile(c + ivec2(i - 1, j - 1));
+        if (look(t) == ${LOOK.road}) { road += wx[i] * wy[j]; roadColor += t.rgb * wx[i] * wy[j]; }
+      }
     }
   }
   vec3 c;
@@ -201,13 +213,16 @@ export class GroundPainter {
       }
     }
     const at = (x: number, y: number): number => (y * SIDE + x) * 4;
+    const looks = Uint8Array.from({ length: SIDE * SIDE }, (_, i) => this.#tiles[i * 4 + 3]!);
+    const around = (x: number, y: number, test: (i: number) => boolean): boolean => {
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (test((y + j) * SIDE + x + i)) return true;
+      return false;
+    };
     for (let y = MARGIN; y < SIDE - MARGIN; y++) {
       for (let x = MARGIN; x < SIDE - MARGIN; x++) {
         const own = this.#tiles.subarray(at(x, y), at(x, y) + 4);
-        if (own[3] !== LOOK.land) continue;
-        let plain = true;
-        for (let j = -2; plain && j <= 2; j++) for (let i = -2; i <= 2; i++) plain &&= own.every((v, n) => (n < 3 ? v === this.#tiles[at(x + i, y + j) + n] : ((this.#tiles[at(x + i, y + j) + 3] ?? 0) & 7) === v));
-        if (plain) own[3] = LOOK.land + PLAIN;
+        if (around(x, y, (i) => looks[i] === LOOK.road)) own[3]! |= BY_ROAD;
+        else if (own[3] === LOOK.land && !around(x, y, (i) => looks[i] !== LOOK.land || own[0] !== this.#tiles[i * 4] || own[1] !== this.#tiles[i * 4 + 1] || own[2] !== this.#tiles[i * 4 + 2])) own[3]! |= PLAIN;
       }
     }
     if (origin.level === 0) {
