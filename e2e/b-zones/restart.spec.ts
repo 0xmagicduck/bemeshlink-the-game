@@ -28,7 +28,8 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
   };
   const servers = [await start(0), await start(1)];
   for (const n of [0, 1]) {
-    run(['node_modules/vite/bin/vite.js', 'preview', 'apps/client'], { BML_SERVERS: server(n), BML_CLIENT_PORT: String(ports.client + 1 + n) });
+    // On purpose beside the preview of the other specs: each only reads the built client.
+    run(['node_modules/vite/bin/vite.js', 'preview', 'apps/client', '--bypass-lock'], { BML_SERVERS: server(n), BML_CLIENT_PORT: String(ports.client + 1 + n) });
     await answers(client(n));
   }
   const players = await Promise.all([0, 1].map(async (n) => {
