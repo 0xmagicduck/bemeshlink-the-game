@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { AIR } from '@bml/content/o-story/index';
-import { type ChapterDef, type ChapterState, DAY_MS, type Pos, type RadioDef, type RadioNodeSpec, type Vec, ZONE_TILES, distance, isNight, lonLatToTile, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { type ChapterDef, type ChapterState, DAY_MS, type RadioDef, type RadioNodeSpec, type Vec, ZONE_TILES, distance, isNight, lonLatToTile, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { type Ballot, tally, verdict } from '@bml/shared/rules/o-story/index';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
 import type { Wanted } from './names.ts';
