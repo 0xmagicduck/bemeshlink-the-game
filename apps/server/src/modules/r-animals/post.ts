@@ -171,15 +171,17 @@ export function createPost(farm: Farm, life: Life, hands: Hands) {
   const list = async (p: Player, before: number | undefined): Promise<void> => {
     const fresh = [...sent.values()].filter((l) => l.from === p.id && (before === undefined || l.id < before));
     const now = new Map(settled);
-    const { rows } = await ctx.db.query<{ id: string; from_player: string; from_name: string; loft_name: string; body: string; sent_at: string; outcome: Outcome }>(
-      `SELECT id, from_player, from_name, loft_name, body, sent_at, outcome FROM letters
+    const { rows } = await ctx.db.query<{ id: string; from_player: string; to_player: string; from_name: string; loft_name: string; body: string; sent_at: string; outcome: Outcome }>(
+      `SELECT id, from_player, to_player, from_name, loft_name, body, sent_at, outcome FROM letters
        WHERE (from_player = $1 OR (to_player = $1 AND (outcome = 'arrived' OR id = ANY($4)))) AND ($2::bigint IS NULL OR id < $2) ORDER BY id DESC LIMIT $3`,
       [p.id, before ?? null, PAGE + 1, [...now].filter(([, o]) => o === 'arrived').map(([id]) => id)],
     );
     const all = new Map<number, ServerMessages['letter.list']['letters'][number]>();
     for (const l of fresh) all.set(l.id, { id: l.id, at: Math.round(l.sentAt), from: l.fromName, loft: l.loftName, mine: true, text: l.body, outcome: 'flying' });
     for (const r of rows) {
-      const mine = Number(r.from_player) === p.id;
+      const here = Number(r.to_player) === p.id && (r.outcome === 'arrived' || now.get(Number(r.id)) === 'arrived');
+      // Written to oneself and taken from the loft: it is a letter like another.
+      const mine = Number(r.from_player) === p.id && !here;
       all.set(Number(r.id), { id: Number(r.id), at: Number(r.sent_at), from: r.from_name, loft: r.loft_name, mine, text: r.body, outcome: mine ? 'flying' : 'arrived' });
     }
     const letters = [...all.values()].toSorted((a, b) => b.id - a.id);

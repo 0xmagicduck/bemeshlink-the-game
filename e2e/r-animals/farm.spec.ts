@@ -173,5 +173,7 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
     await act(p, loft, undefined);
     await expect(page.getByRole('dialog', { name: 'Courrier du pigeonnier' }).getByText('Le pont tient encore. Venez avant la crue.').first()).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
+  // Written to oneself, it has arrived like another.
+  await expect(page.getByText(/^De /)).toBeVisible();
   await p.command('weather');
 });
