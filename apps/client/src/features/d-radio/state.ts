@@ -48,12 +48,13 @@ export function createRadio(ctx: ClientContext) {
 
   const node = computed(() => nodes.value.find((n) => n.id === chosen.value) ?? nodes.value.find((n) => n.txPower > 0 && n.on) ?? nodes.value.find((n) => n.on) ?? nodes.value[0]);
   const carried = computed(() => [...ctx.state.containers.value.values()].filter((c) => c.entity === undefined || c.entity === ctx.state.me.value?.id).flatMap((c) => c.slots).flatMap((s) => (s && content.items.byId(s.item)) ?? []));
-  /** The object behind a node. Its view says neither its item nor its antenna: what he carries answers, closest in power. */
+  /** The object behind a node. Its view does not say: those he carries come in the order of the catalogue. */
   const defOf = (n: NodeView): Def | undefined => {
-    const built = content.structures.byId(ctx.state.entities.get(n.id)?.def ?? -1);
+    const builtOf = (x: NodeView): StructureDef | undefined => content.structures.byId(ctx.state.entities.get(x.id)?.def ?? -1);
+    const built = builtOf(n);
     if (built?.radio) return built as Def;
-    const close = (d: ItemDef): number => Math.abs((d.radio!.canTransmit ? d.radio!.txPower : 0) - n.txPower);
-    return carried.value.filter((d) => d.radio?.band === n.band && d.radio.role === n.role && d.radio.canTransmit === n.txPower > 0).toSorted((a, b) => close(a) - close(b))[0] as Def | undefined;
+    const alike = nodes.value.filter((x) => x.band === n.band && x.role === n.role && x.txPower > 0 === n.txPower > 0 && !builtOf(x)?.radio).indexOf(n);
+    return [...new Set(carried.value)].filter((d) => d.radio?.band === n.band && d.radio.role === n.role && d.radio.canTransmit === n.txPower > 0).toSorted((a, b) => a.id - b.id)[alike] as Def | undefined;
   };
   const nameOf = (n: NodeView): string => {
     const def = defOf(n);

@@ -54,7 +54,7 @@ export function Station({ r }: { r: Radio }) {
             apply();
           }}
         >
-          <Field label={t('radio.set.callsign')} hint={t('radio.set.callsignHint')}>
+          <Field label={t('radio.set.callsign')} hint={t(r.ctx.state.entities.has(node.id) ? 'radio.set.stationHint' : 'radio.set.callsignHint')}>
             <input value={callsign.value} maxLength={24} autoComplete="off" onInput={(e) => (callsign.value = e.currentTarget.value)} />
           </Field>
           {node.txPower > 0 && (

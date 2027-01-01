@@ -26,7 +26,8 @@ export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: {
   const { t } = ctx;
   const lang = ctx.lang.value;
   const shown = held.value ?? freq;
-  const heard = alive(peaks.value);
+  // One station may speak several times, and another set hear another band.
+  const heard = new Set(alive(peaks.value).map((p) => p.freq).filter((f) => f >= range[0] && f <= range[1])).size;
   const step = STEP[band];
 
   const tune = (to: number): void => {
@@ -45,7 +46,7 @@ export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: {
     if (send.current === undefined) held.value = undefined;
   }, [freq]);
   useEffect(() => {
-    const draw = (): void => paint(canvas.current!, held.peek() ?? freq, step || 1, alive(peaks.peek()), lang);
+    const draw = (): void => void (canvas.current && paint(canvas.current, held.peek() ?? freq, step || 1, alive(peaks.peek()), lang));
     draw();
     const timer = setInterval(draw, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1000 : 120);
     addEventListener('resize', draw);
@@ -61,7 +62,7 @@ export function Dial({ ctx, band, freq, range, peaks, state, onTune, onOpen }: {
         <button type="button" class="dial-open" onClick={onOpen}>
           <span class="dial-name">{t('radio.title')}</span> {mhz(shown, lang)}
         </button>
-        <span>{state && `${state}, `}{t(heard.length === 0 ? 'dial.silence' : heard.length === 1 ? 'dial.one' : 'dial.many', { n: heard.length })}</span>
+        <span>{state && `${state}, `}{t(heard === 0 ? 'dial.silence' : heard === 1 ? 'dial.one' : 'dial.many', { n: heard })}</span>
       </div>
       <canvas
         ref={canvas}

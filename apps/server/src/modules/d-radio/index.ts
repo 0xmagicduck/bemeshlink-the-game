@@ -174,7 +174,8 @@ export const module: ServerModule = {
     /** Tells the service what he can operate. */
     function attend(p: Player): void {
       const sets = carried(p).map((c) => carriedStation(p, c));
-      const at = [...carried(p).filter((c) => c.item).map((c) => c.set.id), ...stations(p).map((e) => e.id)];
+      // In the order of the catalogue: that is how the client tells two receivers apart.
+      const at = [...carried(p).filter((c) => c.item).toSorted((a, b) => content.items.need(a.key).id - content.items.need(b.key).id).map((c) => c.set.id), ...stations(p).map((e) => e.id)];
       // Radio only knows his cell and the kind of place he is in: inside, walking tells nothing new.
       const key = JSON.stringify([at, zoneIdAt(p.pos.x, p.pos.y), siteAt(p.pos.x, p.pos.y), p.pos.level, sets.map((s) => [s.on, s.freq, s.gain, s.height, s.azimuth, s.txPower, s.listening, s.jamming])]);
       const before = told.get(p.id);
@@ -184,7 +185,8 @@ export const module: ServerModule = {
     }
     /** Nobody at the set: it must not count as an ear, nor acknowledge what nobody reads. */
     function away(player: number): void {
-      if (told.delete(player)) radio.cast('attend', { player, sets: [], at: [] });
+      told.delete(player);
+      radio.cast('attend', { player, sets: [], at: [] });
     }
     ctx.events.on('player.left', ({ player }) => away(player));
     let [look, energy] = [0, 0];
@@ -196,7 +198,7 @@ export const module: ServerModule = {
       if (due) energy = t + ENERGY_MS;
       for (const p of ctx.players.list()) {
         if (p.online) attend(p);
-        else away(p.id);
+        else if (told.has(p.id)) away(p.id);
         if (due && p.online) for (const c of carried(p)) if (c.item && c.radio.batteryWh) void drain(p, c);
       }
       for (const id of told.keys()) if (!ctx.players.get(id)) told.delete(id);
@@ -205,7 +207,8 @@ export const module: ServerModule = {
     });
     ctx.events.on('player.connected', ({ player }) => {
       const p = ctx.players.get(player);
-      told.delete(player);
+      // His client may have started afresh before anybody saw him leave: everything is told again.
+      away(player);
       if (p) attend(p);
     });
     ctx.onReset(() => {

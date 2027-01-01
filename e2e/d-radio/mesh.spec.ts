@@ -1,5 +1,6 @@
 import { type BrowserContextOptions, expect, test } from '@playwright/test';
-import { chain } from '../../apps/server/src/modules/d-radio/air.fixture.ts';
+import { HERE, Sky, chain } from '../../apps/server/src/modules/d-radio/air.fixture.ts';
+import { beaconSignal, beaconsAround } from '../../apps/server/src/modules/d-radio/beacons.ts';
 import { content } from '../../packages/content/src/index.ts';
 import { ZONE_TILES } from '../../packages/shared/src/index.ts';
 import { Player } from '../game.ts';
@@ -25,7 +26,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   const radio = async (p: Player): Promise<void> => p.page.getByRole('button', { name: /^Radio/ }).click();
   const tab = async (p: Player, name: string): Promise<void> => p.page.getByRole('tab', { name }).click();
   const say = async (p: Player, text: string): Promise<void> => {
-    await p.page.getByLabel(/^Message/).fill(text);
+    await p.page.getByRole('textbox', { name: /^Message/ }).fill(text);
     await p.page.getByRole('button', { name: 'Émettre' }).click();
   };
   await Promise.all([ada.enter(), bob.enter()]);
@@ -54,7 +55,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await shot(ada, '3-alone');
   await ada.page.getByRole('button', { name: 'Qui m’entend ?' }).click();
   await tab(ada, 'Réseau');
-  await expect(ada.page.getByRole('list', { name: 'Répéteurs connus' }).getByRole('listitem')).toHaveCount(1, { timeout: 20_000 });
+  await expect(ada.page.getByRole('list', { name: 'Répéteurs connus' }).getByRole('listitem').first()).toBeVisible({ timeout: 20_000 });
   await ada.page.getByRole('button', { name: 'Essayer ce site' }).click();
   await expect(ada.page.getByText(/Un répéteur y serait entendu/)).toBeVisible();
   await shot(ada, '4-network-plan');
@@ -84,8 +85,10 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await tab(ada, 'Poste');
   await shot(ada, '8-set');
   await tab(bob, 'Réseau');
-  await expect(bob.page.getByRole('list', { name: 'Répéteurs connus' }).getByRole('listitem')).toHaveCount(1);
+  await expect(bob.page.getByRole('list', { name: 'Répéteurs connus' }).getByRole('listitem').first()).toBeVisible();
   await shot(bob, '8-network');
+  await tab(bob, 'Poste');
+  await shot(bob, '9-set');
 
   // Out of reach, it fails, and says where and what to do. The name of the repeater is public, hers is not given.
   await tab(bob, 'Messages');
@@ -112,17 +115,18 @@ test('two people out of reach, a repeater between them: a message crosses an emp
 
 test('a voice loses words with distance, and the keyboard is enough', async ({ browser }, info) => {
   const [ada, bob] = (await Promise.all([computer, phone].map(async (o) => new Player(await (await browser.newContext({ ...o, locale: 'fr-BE' })).newPage())))) as [Player, Player];
-  await Promise.all([ada.enter('Liège'), bob.enter('Liège')]);
-  const { x, y } = await ada.position();
+  await Promise.all([ada.enter(), bob.enter()]);
+  const { x, y } = chain(1)[0]!;
+  await ada.teleport({ x, y });
   await ada.command('give', item('vhf-handheld'), 1);
   await ada.page.waitForTimeout(1500);
   await ada.page.keyboard.press('r');
   const field = ada.page.getByLabel(/^Message en clair sur 145,00 MHz/);
   await expect(field).toBeVisible();
   const text = 'le relais de la crête tombe chaque nuit quand la pluie commence et personne ne sait pourquoi venez voir';
-  // Farther and farther, until some of it is lost on the way.
-  for (const cells of [14, 18, 22, 26, 30, 36]) {
-    await bob.teleport({ x: x + cells * ZONE_TILES, y });
+  // Far enough for some of it to be lost on the way, whatever the weather.
+  for (const cells of [4, 6, 7, 8]) {
+    await bob.teleport({ x: x - cells * ZONE_TILES, y });
     await bob.page.waitForTimeout(2000);
     await field.fill(text);
     await field.press('Enter');
@@ -135,4 +139,26 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   await bob.page.screenshot({ path: shots ? `${shots}/390-voice-lost.png` : info.outputPath('voice.png') });
   await ada.page.screenshot({ path: shots ? `${shots}/1440-voice.png` : info.outputPath('voice-sent.png') });
   await Promise.all([ada, bob].map((p) => p.page.context().close()));
+});
+
+test('with the receiver of the first day, a station of the game answers the dial', async ({ browser }, info) => {
+  const ada = new Player(await (await browser.newContext({ ...phone, locale: 'en-GB' })).newPage());
+  await ada.page.goto('/');
+  await ada.page.getByRole('button', { name: 'Play' }).click();
+  await ada.page.getByRole('button', { name: 'Pick a city' }).click();
+  await ada.page.getByRole('button', { name: 'Appear here' }).click();
+  await ada.ready();
+  await ada.teleport(HERE);
+  const sky = new Sky();
+  const set = sky.node(1, HERE, content.items.need('vhf-receiver').radio!, { clutter: 4 });
+  const best = beaconsAround('vhf', HERE).map((b) => ({ b, snr: beaconSignal(b, set, 0, 0, sky.air.noiseAt(set))?.snr ?? -99 })).toSorted((a, b) => b.snr - a.snr)[0]!.b;
+  await ada.page.getByRole('button', { name: /^Radio/ }).click();
+  const dial = ada.page.getByRole('slider', { name: 'Frequency' });
+  await dial.focus();
+  const now = Number(await dial.getAttribute('aria-valuenow'));
+  for (let i = 0; i < Math.abs(best.freq - now) / 10; i++) await dial.press(best.freq > now ? 'ArrowRight' : 'ArrowLeft');
+  await expect(dial).toHaveAttribute('aria-valuenow', String(best.freq));
+  await expect(ada.page.getByText(/^Voice, .* signal/).first()).toBeVisible({ timeout: 90_000 });
+  await ada.page.screenshot({ path: shots ? `${shots}/390-beacon-en.png` : info.outputPath('beacon.png') });
+  await ada.page.context().close();
 });

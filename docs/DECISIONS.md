@@ -169,3 +169,21 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
 - **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
 - **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.
+
+## Lot D : radio
+
+- **Un site compte par sa cellule et par sa classe : creux, versant ou crête.** La distance et le trajet partent toujours du milieu de la cellule zoom 14, aux deux bouts ; la classe vient du relief de la tuile exacte, comparé à celui des alentours. Choisir la colline change donc vraiment la portée (un répéteur de crête joint 90 % des postes à 10 km, 66 % depuis un creux), et un attaquant n'apprend qu'une chose de plus que la cellule : laquelle des trois classes. Un test mesure tout ce que rendent des milliers de lectures prises de partout : une valeur par couple cellule et classe, jamais plus. Cela remplace la règle « un site compte par sa cellule, pas par la tuile ».
+- **Les stations du jeu sont sur une grille tirée du hachage, pas dans la base** : elles existent partout, même sans données de carte, et ne coûtent rien tant que personne n'écoute. Elles donnent la météo à venir, les tempêtes solaires et des conseils : il y a une raison d'écouter. Leurs noms sont refusés aux joueurs.
+- **Le récepteur à cristal entend toujours la Porteuse**, en bas de sa bande, partout dans le monde : la première heure a toujours une voix.
+- **Un joueur a un indicatif pour tous ses postes portés**, tiré au sort, puis au choix. Ce qui ressemble à un vrai indicatif est refusé. Une station a le sien, et en change quand elle change de mains : on ne se fait pas passer pour celui qu'on a pillé.
+- **Un canal est sa clé** : créer un canal du même nom fait une nouvelle clé, et ceux qui gardent l'ancienne n'entendent plus rien. C'est la rotation.
+- **Les conversations restent sur l'appareil du joueur.** Le serveur ne garde que ce qu'une salle garde, et les messages en route.
+- **Un échec ne dit son endroit et sa raison que devant un répéteur**, qui est public. Devant une personne, c'est « personne ne l'a entendu », sans plus : le reste dirait où elle est.
+- **« Qui m'entend ? » est une annonce locale** : les répéteurs et les salles à portée répondent une fois. L'annonce au loin est relayée, et coûte du temps d'antenne.
+- **Le maillage en clair, c'est le canal public** : tout le monde en a la clé.
+- **Une antenne directive portée dans le sac ne sert qu'une fois orientée** ; une antenne filaire longue ne se porte pas, elle demande un mât.
+- **Une station sans alimentation connue est nourrie gratuitement** tant qu'aucun lot ne répond à la demande `power`. Dès qu'une réponse vient, c'est elle qui compte.
+- **Un câble est perdu quand l'un de ses deux bouts tombe.**
+- **Cinq messages d'affilée, puis un toutes les 1,5 s**, en plus du temps d'antenne légal. Le lot L refuse un texte par la garde `radio.send`, un indicatif par `radio.callsign`, et une personne bloquée par `hear`.
+- **Le relèvement tire son erreur une fois par couple de lieux** et la garde : le répéter ne l'affine pas.
+- **Le parafoudre n'agit pas** : la foudre ne frappe pas encore les mâts.

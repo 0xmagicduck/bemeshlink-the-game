@@ -25,7 +25,7 @@ export function Network({ r }: { r: Radio }) {
   const { ctx } = r;
   const { t } = ctx;
   const canvas = useRef<HTMLCanvasElement>(null);
-  const zoom = useSignal(2);
+  const zoom = useSignal(1);
   const me = ctx.state.me.value?.shown;
   useEffect(() => ctx.send('radio.map', {}), []);
   useEffect(() => {
@@ -37,6 +37,8 @@ export function Network({ r }: { r: Radio }) {
     const began = performance.now();
     let width = 0;
     const draw = (): void => {
+      // The sheet may close between two drawings.
+      if (!c.clientWidth) return;
       const at = ctx.state.me.peek()?.shown ?? me;
       if (c.clientWidth !== width) {
         width = c.clientWidth;
@@ -159,8 +161,9 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, 
   c.font = '13px B612, sans-serif';
   c.textBaseline = 'middle';
   const taken: [number, number][] = [];
-  for (const x of repeaters) {
-    const [px, py] = places.get(x.id)!;
+  const [x, y] = at(me);
+  for (const { id, callsign } of repeaters) {
+    const [px, py] = places.get(id)!;
     if (px < -20 || px > width + 20 || py < -20 || py > HEIGHT + 20) continue;
     c.fillStyle = '#e0eee6';
     c.beginPath();
@@ -168,14 +171,13 @@ function paintNetwork(c: CanvasRenderingContext2D, r: Radio, { me, span, width, 
     c.fill();
     if (taken.some(([a, b]) => Math.abs(a - px) < 90 && Math.abs(b - py) < 16)) continue;
     taken.push([px, py]);
-    const left = px > width - 110;
+    const left = px > width - 110 || (x > px && x < px + 110 && Math.abs(y - py) < 14);
     c.textAlign = left ? 'right' : 'left';
     c.strokeStyle = '#08212a';
     c.lineWidth = 3;
-    c.strokeText(x.callsign, px + (left ? -11 : 11), py);
-    c.fillText(x.callsign, px + (left ? -11 : 11), py);
+    c.strokeText(callsign, px + (left ? -11 : 11), py);
+    c.fillText(callsign, px + (left ? -11 : 11), py);
   }
-  const [x, y] = at(me);
   c.fillStyle = '#08212a';
   c.fillRect(x - 6, y - 6, 12, 12);
   c.fillStyle = '#f2b65c';

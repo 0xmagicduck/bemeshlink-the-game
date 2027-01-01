@@ -444,6 +444,7 @@ export function radioService(ctx: ServerContext): void {
   }
   function arrived(p: Packet, node: Node, signal: Signal, path: number[]): void {
     const by = air.nodes.get(p.origin);
+    const room = rooms.get(node.id);
     const listeners = [...(ears.get(node.id) ?? [])].filter((l) => l !== p.player && (p.player === undefined || !ctx.allowed('hear', l, p.player)));
     if (p.kind === 'advert') {
       if (!by) return;
@@ -452,10 +453,9 @@ export function radioService(ctx: ServerContext): void {
         ctx.effect(l, 'radio.fact', { received: { kind: 'advert', freq: node.freq, ...(by.beacon && { beacon: by.beacon }) } });
       }
       // Somebody looks for his neighbours: those who can help answer once.
-      if (p.local && p.body === 'who' && node.relay && rarely(`who:${node.id}:${p.origin}`, 20_000)) advert(node, false);
+      if (p.local && p.body === 'who' && (node.relay || room) && rarely(`who:${node.id}:${p.origin}`, 20_000)) advert(node, false);
       return;
     }
-    const room = rooms.get(node.id);
     if (room && typeof p.to === 'object' && 'node' in p.to) return enterRoom(p, node, room);
     if (p.kind === 'text' || p.kind === 'line') {
       const channel = typeof p.to === 'object' && 'channel' in p.to ? p.to.channel : undefined;
