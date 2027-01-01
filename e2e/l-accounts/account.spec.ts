@@ -68,6 +68,14 @@ for (const [size, options] of [['phone', PHONE], ['desk', DESK]] as const) {
     expect(await p.id()).toBe(id);
 
     await account(p);
+    await sheet(p).getByRole('button', { name: 'Changer le mot de passe' }).click();
+    await sheet(p).getByLabel('Mot de passe actuel').fill('pas le bon du tout');
+    await sheet(p).getByLabel('Nouveau mot de passe').fill('la cave du voisin');
+    await sheet(p).getByRole('button', { name: 'Changer', exact: true }).click();
+    await expect(sheet(p).getByRole('alert')).toContainText('Ce n’est pas votre mot de passe actuel');
+    await shot(page, 'password');
+    await sheet(p).getByLabel('Mot de passe actuel').fill(GOOD);
+    await sheet(p).getByRole('button', { name: 'Changer', exact: true }).click();
     await sheet(p).getByRole('button', { name: 'Se déconnecter partout' }).click();
     await page.getByRole('button', { name: 'J’ai déjà un compte' }).click();
     await page.getByRole('button', { name: 'Mot de passe perdu' }).click();

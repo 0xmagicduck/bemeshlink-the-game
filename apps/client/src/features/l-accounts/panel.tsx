@@ -110,8 +110,9 @@ export function makePanel(ctx: ClientContext, account: Account) {
     );
   };
 
+  const view = signal<'all' | 'password' | 'erase'>('all');
+  ctx.on('toast', ({ text }) => void (text.key === 'account.passwordChanged' && (view.value = 'all')));
   const Mine = () => {
-    const view = useSignal<'all' | 'password' | 'erase'>('all');
     const session = ctx.state.session.value;
     if (!session) return null;
     const { name, guest } = session;
