@@ -73,7 +73,8 @@ export function Network({ r }: { r: Radio }) {
   const { t } = ctx;
   const zoom = useSignal(1);
   const me = r.here.value;
-  useEffect(() => ctx.send('radio.map', {}), []);
+  // Again with each change of the directory: a repeater may answer while he looks.
+  useEffect(() => ctx.send('radio.map', {}), [r.contacts.value]);
   if (!me) return null;
 
   const plan = r.plan.value;

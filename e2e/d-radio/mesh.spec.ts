@@ -67,9 +67,10 @@ test('two people out of reach, a repeater between them: a message crosses an emp
 
   // She builds on the ridge, then goes home. Nobody is left there.
   await ada.teleport(ridge);
-  await ada.command('give', item('mesh-companion'), 1);
   await ada.command('radio.test', 'place', 'repeater', 2, -1);
-  await ada.page.waitForTimeout(1500);
+  await ada.page.waitForTimeout(2500);
+  // Too late for its first announcement: she will only know it by asking, with the list already before her eyes.
+  await ada.command('give', item('mesh-companion'), 1);
   await shot(ada, '2-repeater');
   await ada.teleport(west);
   await bob.command('give', item('mesh-companion'), 1);
