@@ -15,7 +15,7 @@
 .fight-wait { position: absolute; inset: 0; background: var(--raise); transform-origin: bottom; animation: fight-wait linear both; }
 @keyframes fight-wait { from { transform: scaleY(0); } 99% { transform: scaleY(1); opacity: 1; } to { transform: scaleY(1); opacity: 0; } }
 /* Next to the thumb, over whatever is there, for a moment. */
-.fight-word { position: absolute; z-index: 2; right: 5.25rem; bottom: 0; }
+.fight-word { pointer-events: none !important; position: absolute; z-index: 2; right: 5.25rem; bottom: 0; }
 .fight-word span { display: block; width: max-content; max-width: min(15rem, calc(100vw - 7.5rem)); padding: 0.5rem 0.75rem; background: var(--sheet); border-inline-end: 4px solid var(--hurt); animation: fight-word 90ms steps(3); }
 @keyframes fight-word { from { translate: 6px 0; } }
 .fight-shield { max-width: min(15rem, 52vw); line-height: 1.3; font-variant-numeric: tabular-nums; }

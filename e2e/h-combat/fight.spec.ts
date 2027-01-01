@@ -145,7 +145,7 @@ test('a boss has its name on the map and draws where it will strike; a beginner 
   await a.page.keyboard.press('KeyD');
   await a.send('attack.melee', { dir: 0 });
   await expect(a.page.getByText('Cette personne débute. Personne ne peut la blesser.')).toBeVisible();
-  await expect(b.page.getByText(/^Les autres joueurs ne peuvent pas vous blesser/)).toBeVisible();
+  await expect(b.page.getByText(/^À l’abri des joueurs/)).toBeVisible();
 
   await b.page.context().close();
   await a.command('combat.test', 'hp', 100);
