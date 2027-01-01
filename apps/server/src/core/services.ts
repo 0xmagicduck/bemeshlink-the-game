@@ -19,6 +19,8 @@ export class Services {
   #halted: string[] = [];
   /** Times the state was dropped. */
   #drops = 0;
+  /** Services nobody ran a moment ago. Their callers try again together: one at his own pace would overtake who called first. */
+  #pauses = new Map<string, Promise<unknown>>();
   #topics = new Map<ReplicaTopic, Map<string, unknown>>();
   watchers = new Map<ReplicaTopic, ((key: string, value: unknown) => void)[]>();
 
@@ -107,6 +109,7 @@ export class Services {
     const { bus } = this.#core;
     const until = performance.now() + CALL_TIMEOUT_MS;
     for (;;) {
+      await this.#pauses.get(service);
       const [holder] = this.#running.has(service) ? [bus.id] : await bus.holders([`service:${service}`]);
       try {
         // A dead one keeps its lease for a while: wait for the next.
@@ -116,7 +119,7 @@ export class Services {
         if ((e as Error).message !== NOT_HERE) throw e;
       }
       if (performance.now() > until) throw new Error(`service ${service} unavailable`);
-      await new Promise((r) => setTimeout(r, 200));
+      if (!this.#pauses.has(service)) this.#pauses.set(service, new Promise((r) => setTimeout(r, 200)).then(() => this.#pauses.delete(service)));
     }
   }
 
