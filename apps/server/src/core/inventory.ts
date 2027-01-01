@@ -1,5 +1,5 @@
 import { content, stackSize } from '@bml/content';
-import { type ClientMessages, GEAR_SLOTS, type ItemStack, type Pos, addStack, countItem, moveStack, reaches, removeItem, takeSlot, wrapX, clampY, zoneIdAt } from '@bml/shared';
+import { type ClientMessages, GEAR_SLOTS, type ItemStack, type Pos, Writer, addStack, countItem, itemStack, moveStack, reaches, removeItem, takeSlot, wrapX, clampY, zoneIdAt } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext, Veto } from './api.ts';
 import type { Core } from './core.ts';
 import { type Box, Ent, type PlayerEnt } from './world.ts';
@@ -7,12 +7,22 @@ import { type Box, Ent, type PlayerEnt } from './world.ts';
 /** Tiles between a player and what he handles. */
 export const REACH = 3;
 const DROP_LIFE_MS = 30 * 60_000;
+/** What the protocol carries: slots of a container, items of a pile. */
+const MAX_SLOTS = 128;
+const MAX_PILE = 0xffff;
 
 const fitsGear = (slot: number, item: number): boolean => {
   const def = content.items.byId(item);
   const name = GEAR_SLOTS[slot];
   return !!def && (name === 'back' ? def.bagSlots !== undefined : name === 'radio' ? def.radio !== undefined : def.armor?.slot === name);
 };
+const scratch = new Writer();
+/** A state the protocol cannot carry would block the inventory of whoever looks, and come back from PostgreSQL. A quantity may exceed a pile. */
+export function checkStack(stack: ItemStack): void {
+  if (!Number.isSafeInteger(stack.qty) || stack.qty <= 0) throw new Error(`${stack.qty} is not a quantity`);
+  scratch.reset();
+  itemStack.write(scratch, { ...stack, qty: 1 });
+}
 const accepts = (c: Box) => (c.kind === 'gear' ? fitsGear : () => true);
 
 /** Implements `ctx.inventory`, over the pure functions of shared: nothing else writes a slot. */
@@ -52,7 +62,7 @@ export class Inventory {
 
   // ---- Changes ---------------------------------------------------------------------------------------------------
   #touch(c: Box, slots: Iterable<number>): void {
-    this.#core.world.dirtyContainers.add(c);
+    this.#save(c);
     let set = this.#changed.get(c);
     if (!set) this.#changed.set(c, (set = new Set()));
     for (const s of slots) set.add(s);
@@ -60,6 +70,15 @@ export class Inventory {
     if (owner?.kind !== 'player') return;
     if (c.kind === 'gear') this.#core.world.set(owner, { gear: c.slots.map((s) => ({ item: s?.item ?? 0, tint: s?.tint ?? 0 })) });
     if (c.kind === 'hotbar') this.#showHeld(owner as PlayerEnt);
+  }
+  /** What a mob carries goes with it: nothing would ever read or delete its row. */
+  #save(c: Box): void {
+    const { world } = this.#core;
+    const owner = world.entities.get(c.owner);
+    if (!owner || !world.saves(owner)) return;
+    world.dirtyContainers.add(c);
+    // A container has no epoch: the one of its player must be checked with it.
+    if (owner.kind === 'player') world.save(owner);
   }
   #showHeld(p: PlayerEnt): void {
     const held = this.held(p)?.stack.item ?? 0;
@@ -70,7 +89,10 @@ export class Inventory {
     container: (id) => this.container(id),
     of: (entity, kind) => entity.containers.find((c) => c.kind === kind),
     count: (entity, item) => this.#carried(entity).reduce((n, c) => n + countItem(c.slots, item), 0),
-    give: (entity, stack) => this.#carried(entity).reduce((left, c) => (left > 0 ? this.api.add(c, { ...stack, qty: left }) : 0), stack.qty),
+    give: (entity, stack) => {
+      checkStack(stack);
+      return this.#carried(entity).reduce((left, c) => (left > 0 ? this.api.add(c, { ...stack, qty: left }) : 0), stack.qty);
+    },
     take: (entity, items) => {
       const need = new Map<number, number>();
       for (const { item, qty } of items) need.set(item, (need.get(item) ?? 0) + qty);
@@ -96,10 +118,13 @@ export class Inventory {
       const c = this.#box(container);
       const stack = c.slots[slot];
       if (!stack) throw new Error('empty slot');
-      c.slots[slot] = { ...stack, ...change };
+      const changed = { ...stack, ...change };
+      checkStack(changed);
+      c.slots[slot] = changed;
       this.#touch(c, [slot]);
     },
     add: (container, stack) => {
+      checkStack(stack);
       const c = this.#box(container);
       const { left, touched } = addStack(c.slots, stack, stackSize, accepts(c));
       if (touched.length) this.#touch(c, touched);
@@ -127,6 +152,8 @@ export class Inventory {
     return container && stack ? { container, slot, stack } : undefined;
   }
   resize(entity: Ent, kind: Box['kind'], size: number): Box {
+    if (!this.#core.world.has(entity) || entity.ghost || entity.frozen) throw new Error('container not available');
+    if (!Number.isInteger(size) || size < 0 || size > MAX_SLOTS) throw new Error(`${size} is not a number of slots`);
     let c = entity.containers.find((b) => b.kind === kind);
     if (!c) {
       c = { id: this.#core.ids.next(), kind, owner: entity.id, slots: [] };
@@ -134,15 +161,16 @@ export class Inventory {
     }
     while (c.slots.length > size && c.slots.at(-1) === undefined) c.slots.pop();
     while (c.slots.length < size) c.slots.push(undefined);
-    this.#core.world.dirtyContainers.add(c);
+    this.#save(c);
     if (entity.kind === 'player') this.#core.send(entity.id, 'inv.container', { container: c });
     return c;
   }
 
   drop(pos: Pos, stacks: ItemStack[]): void {
     const { world, rng, clock } = this.#core;
-    for (const stack of stacks) {
-      if (stack.qty <= 0) continue;
+    for (const stack of stacks) checkStack(stack);
+    const piles = stacks.flatMap((s) => Array.from({ length: Math.ceil(s.qty / MAX_PILE) }, (_, i) => ({ ...s, qty: Math.min(s.qty - i * MAX_PILE, MAX_PILE) })));
+    for (const stack of piles) {
       let at = pos;
       for (let i = 0; i < 8; i++) {
         const near = { x: wrapX(pos.x + rng.next() * 1.6 - 0.8), y: clampY(pos.y + rng.next() * 1.6 - 0.8), level: pos.level };
@@ -195,7 +223,9 @@ export class Inventory {
     }
     for (const [c, slots] of this.#changed) {
       const data = { container: c.id, slots: [...slots].map((slot) => ({ slot, ...(c.slots[slot] && { stack: c.slots[slot] }) })) };
-      for (const id of this.viewers(c)) this.#core.send(id, 'inv.slots', data);
+      this.#core.guarded('inventory', () => {
+        for (const id of this.viewers(c)) this.#core.send(id, 'inv.slots', data);
+      });
     }
     this.#changed.clear();
   }

@@ -70,6 +70,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       },
       changeLevel: (entity, level) => players.changeLevel(owned(entity), level),
       speed: (entity, reason, factor) => {
+        if (!Number.isFinite(factor) || factor < 0) throw new Error(`${factor} is not a speed factor`);
         const { speeds } = owned(entity);
         if (factor === 1) speeds.delete(`${lot}:${reason}`);
         else speeds.set(`${lot}:${reason}`, factor);
@@ -84,6 +85,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
         if (after !== before) world.set(owned(entity), { flags: after });
       },
       structureAt: (x, y, level) => world.structureAt(x, y, level),
+      structuresAt: (x, y, level) => world.structuresAt(x, y, level),
     },
     canPerceive: (observer, target) => world.canPerceive(observer as Ent, target as Ent),
     riding: {
@@ -166,6 +168,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
 
     db: core.db,
     persist: (hook) => void core.persistence.hooks.push({ hook, active: () => true }),
+    onReset: (hook) => void hooks.reset.push(hook),
     flush: () => core.persistence.flush(),
     gauge: (name, read) => once(hooks.gauges, name, read, 'gauge'),
   };
@@ -265,9 +268,14 @@ function registerCore(core: Core): void {
     if (name === 'give') {
       const left = inventory.api.give(p, { item: Number(args[0]), qty: Number(args[1] ?? 1) });
       if (left) throw new Error(`${left} did not fit`);
+    } else if (name === 'mail') {
+      const stack = { item: Number(args[1]), qty: Number(args[2]) };
+      if (!inventory.api.take(p, [stack])) throw new Error('not in the bag');
+      core.mailbox.send({ player: Number(args[0]) }, 'items', { stacks: [stack], reason: { key: 'test.mail', params: [] } });
     } else await core.players.teleport(p, { x: Number(args[0]), y: Number(args[1]), level: Number(args[2] ?? 0) });
   });
-  for (const name of ['give', 'tp']) {
+  /** `give <item> [<qty>]`, `mail <player> <item> <qty>`, `tp <x> <y> [<level>]` */
+  for (const name of ['give', 'mail', 'tp']) {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {

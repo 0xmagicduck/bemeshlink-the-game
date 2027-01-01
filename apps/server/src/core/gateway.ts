@@ -36,6 +36,10 @@ class Sock implements Session {
   queue: Promise<void> = Promise.resolve();
   queued = 0;
   entering = false;
+  /** Asked to enter again before the end. */
+  again = false;
+  /** Checks in a row that found his avatar nowhere. */
+  strays = 0;
 
   constructor(core: Core, ws: WebSocket, ip: string) {
     this.#core = core;
@@ -110,10 +114,15 @@ export class Gateway {
     bus.on<Uint8Array>('gate.all', (bytes) => {
       for (const s of this.sessions.values()) if (s.player !== undefined) s.write(bytes);
     });
-    bus.on<number>('session.replaced', (player) => this.#byPlayer.get(player)?.end('replaced'));
+    bus.on<number>('session.replaced', (player) => {
+      const s = this.#byPlayer.get(player);
+      // While entering, this is about a former socket: he is the one who replaces.
+      if (s && !s.entering) s.end('replaced');
+    });
     bus.on<number>('session.reenter', (player) => {
       const s = this.#byPlayer.get(player);
-      if (s) this.#core.detached('enter again', this.enter(s, player));
+      if (s?.entering) s.again = true;
+      else if (s) this.#core.detached('enter again', this.enter(s, player));
     });
     bus.on<{ account: number; by: number }>('session.replace', ({ account, by }) => {
       for (const s of this.sessions.values()) if (s.account === account && s.id !== by) s.end('replaced');
@@ -156,6 +165,16 @@ export class Gateway {
     this.#byPlayer.delete(s.player);
     const host = s.host ?? this.#core.players.directory.get(s.player)?.host;
     if (host) this.#core.bus.send(host, 'player.detach', s.player);
+  }
+
+  /** Every second: an open socket whose avatar is simulated nowhere, because its host died or its message was lost. */
+  rescue(): void {
+    for (const [player, s] of this.#byPlayer) {
+      const host = this.#core.players.directory.get(player)?.host;
+      if (!s.open || s.entering || (host && host === s.host)) s.strays = 0;
+      // Twice: a route and a presence may be on their way.
+      else if (++s.strays > 1) this.#core.detached('enter again', this.enter(s, player));
+    }
   }
 
   #message(s: Sock, ws: WebSocket, data: Buffer, binary: boolean): void {
@@ -212,6 +231,7 @@ export class Gateway {
   async enter(s: Sock, player: number): Promise<void> {
     if (s.entering) return;
     s.entering = true;
+    s.again = false;
     const { db, bus, zones, players, log } = this.#core;
     const other = this.#byPlayer.get(player);
     if (other && other !== s) other.end('replaced');
@@ -225,7 +245,11 @@ export class Gateway {
           const host = players.directory.get(player)?.host;
           if (host && bus.peers.includes(host) && (await bus.call(host, 'player.attach', { player, gateway: bus.id }))) return;
           const { rows } = await db.query<{ x: number; y: number }>('SELECT x, y FROM players WHERE id = $1', [player]);
-          if (!rows[0]) return s.refuse('error.noPlayer');
+          if (!rows[0]) {
+            this.#byPlayer.delete(player);
+            s.player = undefined;
+            return s.refuse('error.noPlayer');
+          }
           const target = await zones.locate(zoneIdAt(rows[0].x, rows[0].y));
           await bus.call(target, 'player.enter', { player, gateway: bus.id }, 10_000);
           return;
@@ -239,7 +263,9 @@ export class Gateway {
       s.entering = false;
       // Gone while we were entering: the avatar must not believe it is connected.
       const host = players.directory.get(player)?.host;
-      if (!s.open && host) bus.send(host, 'player.detach', player);
+      // Unless another socket has taken over, or the closing of this one is still to come: those do it themselves.
+      if (!s.open && host && !this.#byPlayer.has(player)) bus.send(host, 'player.detach', player);
+      if (s.again && s.open && s.player === player) this.#core.detached('enter again', this.enter(s, player));
     }
   }
 }

@@ -85,7 +85,7 @@ export interface Guards {
 export const PHASE = { ai: 100, combat: 200, survival: 300, world: 400, late: 900 } as const;
 
 export type Persist<T> = {
-  /** Synchronous copy of what is dirty, which is then considered saved. Undefined when there is nothing. */
+  /** Synchronous copy of what is dirty, which is then considered saved (see `onReset`). Undefined when there is nothing. */
   copy(): T | undefined;
   /** Writes the copy inside the common transaction. May run again after a failure: make it idempotent. */
   write(tx: PoolClient, copy: T): Promise<void>;
@@ -175,8 +175,10 @@ export type ServerContext = {
     /** Merges components. Visible to everyone around at the end of the tick. */
     set(entity: Entity, comps: PartialComponents): void;
     flag(entity: Entity, flag: keyof typeof FLAG, on: boolean): void;
-    /** Structure covering a tile. */
+    /** Structure covering a tile: the one that blocks or closes a room first, if several share it. Never a roof. */
     structureAt(x: number, y: number, level: number): Entity | undefined;
+    /** Everything built on a tile: walls, furniture, rugs, roofs. */
+    structuresAt(x: number, y: number, level: number): Entity[];
   };
   /**
    * May this one know about that? Same level, and the same room or an opening in view. Snapshots obey it; ask it for
@@ -214,7 +216,7 @@ export type ServerContext = {
     onLoad(hook: (zone: Zone, elapsed: number) => void): void;
     /** A level has just been generated, the ground included; its `pois` are now in `zone.pois`. It leaves with the zone. */
     onLevel(hook: (zone: Zone, level: number, terrain: ZoneTerrain) => void): void;
-    /** Just before the last save. Its entities are still there. */
+    /** Just before the last save. Its entities are still there. Not called when the state is dropped: see `onReset`. */
     onUnload(hook: (zone: Zone) => void): void;
     list(): Iterable<Zone>;
     /** Private state of this lot on the zone; `touch(zone)` after a change. */
@@ -319,6 +321,12 @@ export type ServerContext = {
   readonly db: Pool;
   /** Adds the tables of a lot to the common transaction. */
   persist<T>(hook: Persist<T>): void;
+  /**
+   * The process has dropped its state (a refused save, a lost lease) and loads it again from PostgreSQL. Entities, zones
+   * and players are already gone, without `onUnload` nor `player.left`, and what `persist` copied last may not be saved.
+   * Synchronous: empty here every map this lot keeps about them, dirty marks included. Services get `stop` instead.
+   */
+  onReset(hook: () => void): void;
   /** Resolves when everything dirty now is saved. */
   flush(): Promise<void>;
   /** Figure exposed on /metrics as `bml_<name>`. */
