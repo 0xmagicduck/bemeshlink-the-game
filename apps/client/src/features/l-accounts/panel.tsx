@@ -369,7 +369,10 @@ export function makePanel(ctx: ClientContext, account: Account) {
     if (action === 'mod.mute') return a === '0' ? t('mod.unmute') : `${t('mod.mute', { time: duration(Number(a)) })} : ${why}`;
     if (action === 'mod.ban') return a === '0' ? t('mod.unban') : `${Number(a) > 365 * DAY ? t('mod.banForGood') : t('mod.ban', { time: duration(Number(a)) })} : ${why}`;
     if (action === 'mod.kick') return `${t('mod.kick')} : ${a}`;
-    return [action, a, why].filter(Boolean).join(' ');
+    if (action.endsWith('.role')) return `${t('mod.didRole')} : ${a}`;
+    if (action === 'mod.close') return `${t('mod.didClose')} : ${t(why === 'dismissed' ? 'mod.dismiss' : 'mod.settle')}`;
+    const read_ = { 'mod.reports': t('mod.didReports'), 'mod.report': t('mod.didReport'), 'mod.player': t('mod.didPlayer'), 'mod.journal': t('mod.journal') }[action];
+    return read_ ?? [action, a, why].filter(Boolean).join(' ');
   };
 
   const Moderation = () => {

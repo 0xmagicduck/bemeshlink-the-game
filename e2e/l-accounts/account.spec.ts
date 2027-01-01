@@ -152,6 +152,9 @@ test('somebody unpleasant is silenced and reported from his menu, then judged by
   await sheet(boss).getByRole('button', { name }).click();
   await expect(sheet(boss).getByText('sale tricheuse')).toBeVisible();
   await shot(boss.page, 'report');
+  await boss.page.setViewportSize(PHONE.viewport);
+  await shot(boss.page, 'report');
+  await boss.page.setViewportSize(DESK.viewport);
   await sheet(boss).getByLabel('Sanction').selectOption('Suspendu 7 j');
   await sheet(boss).getByLabel('Raison').fill('Harcèlement répété');
   await sheet(boss).getByRole('button', { name: 'Appliquer' }).click();

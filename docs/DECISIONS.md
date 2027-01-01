@@ -232,3 +232,24 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot L : comptes, modération, vie privée
+
+- **Un invité devient un compte avec un nom, un mot de passe et un code de secours** de 24 signes, montré une fois et gardé haché. Le code sert une fois, déconnecte tous les appareils et en donne un autre. Pas d'adresse e-mail.
+- **Mots de passe en argon2id** (`node:crypto`, 19 Mio, 2 passes, environ 20 ms), deux à la fois dans les fils de libuv, 64 en attente au plus. Le coût est écrit avec le haché. Jetons et codes sont tirés au hasard et longs : SHA-256 suffit.
+- **Un nom inconnu et un mauvais mot de passe ont la même réponse et la même durée.** À l'inscription, un nom pris se dit : les noms se lisent déjà au-dessus des têtes.
+- **Une session dure 90 jours après la dernière visite**, et non après la première : un invité qui joue ne perd plus son personnage. Dix appareils par compte.
+- **Un invité n'a pas de bouton de déconnexion** : son jeton est la seule clé de son personnage. Pour passer à un autre compte, il garde ou supprime celui-ci.
+- **Les limites comptent par adresse (un /64 en IPv6), par compte et par joueur, dans chaque processus**, et dorment en mode test. Elles visent une machine, pas une classe qui partage une adresse. À compter dans Valkey s'il y a plus de quelques processus.
+- **Le lieu d'arrivée est une case** : le navigateur tire un point au hasard, et le serveur en tire un autre dans la même case. On ne choisit pas la cour de quelqu'un.
+- **Refuser la localisation ouvre la carte** : on amène une case de zoom 14 au centre, la ville choisie dans la liste y conduit, et la position passe par le même flou.
+- **Bloquer et signaler passent par le processus de la zone**, seul à savoir qui est en vue. On désigne quelqu'un en vue, entendu depuis moins de 15 minutes, ou entendu à la radio. Le reste répond comme un identifiant qui n'existe pas.
+- **Un blocage vaut pour la personne entière**, voix et radio, mais la liste montre le nom par lequel elle a été désignée. Bloquer la même personne par sa voix et par son indicatif fait deux lignes : une seule dirait que c'est la même.
+- **Un signalement joint les dernières paroles entendues** près de celui qui signale, gardées en mémoire par le serveur. Un message radio n'est joint que s'il est encore dans une salle : rien d'autre n'est gardé.
+- **Le filtre masque la haine et les appels au suicide, pas les jurons**, ainsi que les adresses e-mail, les numéros de téléphone et les coordonnées précises : le monde suit la vraie carte. Une clé de canal passe.
+- **Sanctions en temps réel**, même quand l'horloge du jeu s'accélère. Un modérateur agit sur les joueurs, un administrateur sur tous sauf lui. Toute commande, lecture comprise, est écrite un an dans le journal. Aucun écran de modération ne montre un lieu.
+- **Le premier administrateur est nommé depuis la machine** : `docker compose exec server0 node apps/server/src/modules/l-accounts/role.ts <nom> admin`. Il doit avoir un mot de passe.
+- **Supprimer un compte efface tout de suite** : le personnage quitte le monde, `player.deleted` part dans chaque processus, puis les lignes s'en vont. Le sac disparaît avec lui, pour que personne ne supprime un compte afin de donner ses biens. Restent des identifiants qui ne mènent à personne (journal des biens, contrats, votes). Un arrêt au milieu reprend au démarrage suivant.
+- **Les données personnelles sont une liste** (`personal.ts`), qui sert à l'export et à l'effacement. Une table nouvelle avec `player_id` ou `account_id` y entre seule ; toute autre colonne d'identifiant fait échouer un test tant que personne n'a dit ce qu'elle est.
+- **Le protocole entier est parcouru par les tests de vie privée** : chaque champ numérique nouveau doit être classé, lieu ou non, et chaque lieu dit qui peut le lire. Un espion envoie chaque message avec les identifiants de quatre personnes hors de vue, et relit toutes ses trames.
+- **Un refus du serveur s'affiche dans le formulaire**, au-dessus du bouton, et non dans un message qui passe.
