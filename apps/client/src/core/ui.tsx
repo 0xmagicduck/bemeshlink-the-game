@@ -30,8 +30,10 @@ export class Ui {
   /** `at`: where the finger was, in the page. */
   menu = signal<{ label: string; actions: Action[]; at: Vec } | undefined>(undefined);
   /** What the main button does now, and to what. */
-  main = signal<{ label: string; name: string | undefined; danger: boolean | undefined } | undefined>(undefined);
+  main = signal<{ label: string; name: string | undefined; danger: boolean | undefined; /** It can do something else too */ more: boolean } | undefined>(undefined);
   act: () => void = () => undefined;
+  /** Opens the menu of what the main button acts on. */
+  more: () => void = () => undefined;
   question = signal<(Question & { answer(yes: boolean): void }) | undefined>(undefined);
   /** The panel that folds back. */
   leaving = signal<string | undefined>(undefined);
@@ -101,7 +103,12 @@ const Slot = ({ ui, slot, readouts }: { ui: Ui; slot: HudSlot; readouts: Readout
 function Menu({ ui }: { ui: Ui }) {
   const menu = ui.menu.value;
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.querySelector('button')?.focus(), [menu]);
+  useEffect(() => {
+    if (!menu) return;
+    const before = document.activeElement;
+    ref.current?.querySelector('button')?.focus();
+    return () => queueMicrotask(() => document.activeElement === document.body && before instanceof HTMLElement && before.focus());
+  }, [menu]);
   if (!menu) return null;
   const close = (): void => void (ui.menu.value = undefined);
   const low = menu.at.y > innerHeight * 0.45;
@@ -139,6 +146,13 @@ function Main({ ui, touch }: { ui: Ui; touch: boolean }) {
   const pressed = useRef(false);
   if (!main) return null;
   return (
+    <>
+    {main.more && (
+      <button type="button" class="more" aria-haspopup="menu" onClick={ui.more}>
+        {t('act.more')}
+        {!touch && <kbd>F</kbd>}
+      </button>
+    )}
     <button
       type="button"
       class={main.danger ? 'main-action main-danger' : 'main-action'}
@@ -154,6 +168,7 @@ function Main({ ui, touch }: { ui: Ui; touch: boolean }) {
       {main.name && <small>{main.name}</small>}
       {!touch && <kbd>E</kbd>}
     </button>
+    </>
   );
 }
 

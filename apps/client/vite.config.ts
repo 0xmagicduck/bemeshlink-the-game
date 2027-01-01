@@ -28,9 +28,14 @@ const rootFiles = (): Plugin => ({
       for (const name of ['manifest.webmanifest', 'favicon.svg']) this.emitFile({ type: 'asset', fileName: name, source: here(name) });
       const version = createHash('sha256');
       for (const [name, source] of files) version.update(name).update(source);
+      const name = `bml-${version.digest('hex').slice(0, 16)}`;
+      // The page knows which version it is, to see that a newer one has come (`update.ts`).
+      const page = bundle['index.html'];
+      if (page?.type !== 'asset') throw new Error('no index.html in the build');
+      page.source = String(page.source).replace('__VERSION__', name);
       // `woff` is for browsers older than those the game runs on.
       const kept = [...files.map(([name]) => name).filter((name) => !name.endsWith('.woff')), '/manifest.webmanifest', '/favicon.svg', ...KEPT_IMAGES];
-      const source = here('sw.js').replace('__VERSION__', `bml-${version.digest('hex').slice(0, 16)}`).replace("['__FILES__']", JSON.stringify(kept));
+      const source = here('sw.js').replace('__VERSION__', name).replace("['__FILES__']", JSON.stringify(kept));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
     },
   },

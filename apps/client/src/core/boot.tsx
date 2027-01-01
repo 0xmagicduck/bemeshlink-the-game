@@ -168,6 +168,11 @@ export async function boot(): Promise<void> {
     target.actions[0]!.run();
   };
   ui.act = act;
+  const more = (): void => {
+    const target = nearest();
+    if (target && target.actions.length > 1) ui.menu.value = { label: target.name ?? t('ui.actions'), actions: target.actions, at: scene.toPage(target.at) };
+  };
+  ui.more = more;
   // The title says that it connects; after that, the truth.
   const away = signal(false);
   let silence: ReturnType<typeof setTimeout> | undefined;
@@ -179,6 +184,7 @@ export async function boot(): Promise<void> {
   });
   ui.screens.value = [{ id: 'away', priority: 90, when: computed(() => away.value && !world.playing.value), component: () => <Away retry={() => net.retry()} /> }, ...ui.screens.peek()].toSorted((a, b) => b.priority - a.priority);
   input.bind('KeyE', 'keys.act', act);
+  input.bind('KeyF', 'keys.more', more);
   let looked = 0;
   scene.onFrame(() => {
     if (performance.now() - looked < 100) return;
@@ -186,7 +192,8 @@ export async function boot(): Promise<void> {
     const target = nearest();
     const action = target?.actions[0];
     const before = ui.main.peek();
-    if (before?.label !== action?.label || before?.name !== target?.name) ui.main.value = action && { label: action.label, danger: action.danger, name: target!.name };
+    const more = !!target && target.actions.length > 1;
+    if (before?.label !== action?.label || before?.name !== target?.name || !!before?.more !== more) ui.main.value = action && { label: action.label, danger: action.danger, name: target!.name, more };
     scene.mark = target?.tiles ? target : undefined;
     // The mouse shows what it would do before one clicks.
     const at = input.touch.peek() ? undefined : scene.pointer;
@@ -210,8 +217,8 @@ export async function boot(): Promise<void> {
   await Promise.allSettled(['700 15px B612', '15px B612', 'italic 17px Alegreya', '25px Alegreya'].map((f) => document.fonts.load(f)));
   ui.covered = (left, bottom) => scene.cover(left, bottom);
   await scene.start(document.querySelector('#world')!, () => (ui.screen.peek() ? { dx: 0, dy: 0, run: false } : input.read()));
-  keepShell(net.connection);
+  keepShell(net.connection, () => !!ui.opened.peek() || !!ui.question.peek() || !!document.activeElement?.matches('input, textarea, select'));
   net.connect();
   // Handle for the end-to-end tests, only against a server in test mode.
-  net.test.subscribe((test) => test && Object.assign(globalThis, { bml: { world, net, scene, send: net.send.bind(net) } }));
+  net.test.subscribe((test) => test && Object.assign(globalThis, { bml: { world, net, scene, send: net.send.bind(net), actions: (provider: (typeof providers)[number]) => providers.push(provider) } }));
 }

@@ -1,10 +1,15 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { ports } from '../../tools/ports.ts';
+import { content } from '../../packages/content/src/index.ts';
+import { ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 type Box = { x: number; y: number; width: number; height: number };
-declare const bml: { scene: { layer(z: number): { children: { visible: boolean; text?: string; getBounds(): Box }[] } }; net: { drop(): void } };
+type Node = { visible: boolean; text?: string; alpha?: number; children?: Node[]; getBounds(): Box };
+type Action = { label: string; run(): void };
+declare const bml: { scene: { layer(z: number): { children: Node[] } }; net: { drop(): void }; world: { tile(x: number, y: number): { object: number } | undefined }; actions(provider: (e: { id: number; kind: string }) => Action[]): void; done?: string };
 
 const names = (page: Page): Promise<Box[]> =>
   page.evaluate(() => bml.scene.layer(400).children.filter((c) => c.visible && c.text).map((c) => (({ x, y, width, height }) => ({ x, y, width, height }))(c.getBounds())));
@@ -37,7 +42,9 @@ test('a phone walks with one thumb and acts with the other; the line drops and c
   const touch = await context.newCDPSession(p.page);
   const thumb = { x: 120, y: 420, id: 1 };
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+  const from = await p.position();
   await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...thumb, x: 140 }] });
+  await expect.poll(async () => (await p.position()).x - from.x).toBeGreaterThan(0.2);
   const other = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 };
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...thumb, x: 140 }, other] });
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ ...thumb, x: 140 }] });
@@ -76,7 +83,20 @@ test('installable, kept for when there is no network, and never an old version w
   await context.setOffline(false);
   await expect(page.getByRole('button', { name: 'Jouer' })).toBeEnabled({ timeout: 20_000 });
 
-  // A new version is published: the next page is the new one, although the worker holds the former.
+  // A new version arrives while the page is open: once the player is back from a cut, he is on it.
+  const files = ['sw.js', 'index.html'].map((name) => ({ path: `apps/client/dist/${name}`, text: readFileSync(`apps/client/dist/${name}`, 'utf8') }));
+  const old = /bml-[0-9a-f]{16}/.exec(files[0]!.text)![0];
+  try {
+    for (const { path, text } of files) writeFileSync(path, text.replaceAll(old, 'bml-next'));
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(page.locator('meta[name=version]')).toHaveAttribute('content', 'bml-next', { timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Jouer' })).toBeEnabled();
+  } finally {
+    for (const { path, text } of files) writeFileSync(path, text);
+  }
+
+  // The next page is the new one, although the worker holds the former.
   await context.route('/', async (route) => route.fulfill({ contentType: 'text/html', body: '<title>Version suivante</title>' }));
   await page.goto('/');
   await expect(page).toHaveTitle('Version suivante');
@@ -107,6 +127,11 @@ test('the kit is used with the keyboard alone, and with the mouse', async ({ pag
     await key('Enter');
     await key('Escape');
     await expect(cell('À portée de main', 'Gourde, 1')).toHaveAttribute('aria-pressed', 'false');
+    // The grid goes away: nothing stays in hand.
+    await cell('Rangement', 'Pierre, 31').press('Enter');
+    await page.getByRole('tab', { name: 'Savoir-faire' }).click();
+    await page.getByRole('tab', { name: 'Rangement' }).click();
+    await expect(cell('Rangement', 'Pierre, 31')).toHaveAttribute('aria-pressed', 'false');
     // From one grid to the other.
     await cell('Rangement', 'Biscuit, 3').dragTo(cell('À portée de main', 'Case vide 4'));
     await expect(cell('À portée de main', 'Biscuit, 3')).toBeVisible();
@@ -115,6 +140,15 @@ test('the kit is used with the keyboard alone, and with the mouse', async ({ pag
     await key('ArrowRight');
     await expect(page.getByRole('tabpanel')).toContainText('encore 40 s');
     await expect(page.getByLabel('Indicatif')).toHaveAccessibleDescription('Quelqu’un porte déjà cet indicatif. Choisissez-en un autre.');
+
+    // A list is one stop too.
+    const row = (name: string) => page.getByRole('list', { name: 'Contacts' }).getByRole('button', { name });
+    await row('Brume 27').focus();
+    await key('ArrowDown');
+    await expect(row('Genêt 4')).toBeFocused();
+    await key('Tab');
+    await key('Shift+Tab');
+    await expect(row('Genêt 4')).toBeFocused();
 
     await page.getByRole('button', { name: 'Démonter le relais' }).focus();
     await key('Enter');
@@ -126,4 +160,67 @@ test('the kit is used with the keyboard alone, and with the mouse', async ({ pag
   } finally {
     await vite.close();
   }
+});
+
+test('with the keyboard alone: a panel gives the focus back, even without motion, and every action is within reach', async ({ page }) => {
+  const p = new Player(page);
+  await p.enter();
+  const bag = page.getByRole('button', { name: 'Sac' });
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await bag.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Sac' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(bag).toBeFocused();
+  }
+
+  await bag.press('Enter');
+  await page.getByRole('button', { name: 'Bois, 5' }).click();
+  await page.getByRole('button', { name: 'Jeter' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Ramasser' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Autres actions' })).toHaveCount(0);
+  await page.evaluate(() => bml.actions((e) => (e.kind === 'item' ? [{ label: 'Examiner', run: () => (bml.done = 'seen') }] : [])));
+  await expect(page.getByRole('button', { name: 'Autres actions' })).toBeVisible();
+  await page.keyboard.press('f');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Examiner' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => bml.done)).toBe('seen');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('the roof stays open over the player while a door is used', async ({ page }) => {
+  const p = new Player(page);
+  await p.enter();
+  const at = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
+  const cell = zoneOf(zoneIdAt(at.x, at.y));
+  const middle = { x: (cell.x + 0.5) * ZONE_TILES, y: (cell.y + 0.5) * ZONE_TILES };
+  // In the house of the provisional generator, then next to its door.
+  await p.teleport(middle);
+  const door = await page.evaluate(({ m, id }) => {
+    for (let y = -6; y < 6; y++) for (let x = -6; x < 6; x++) if (bml.world.tile(m.x + x, m.y + y)?.object === id) return { x: m.x + x, y: m.y + y };
+    return undefined;
+  }, { m: middle, id: content.objects.need('door-closed').id });
+  await p.teleport({ x: door!.x + 0.5, y: door!.y + (door!.y > middle.y ? -0.5 : 1.5) });
+  /** The most opaque roof over the character, during so many images. */
+  const over = (images: number): Promise<number> =>
+    page.evaluate(async (n) => {
+      let most = 0;
+      for (let i = 0; i < n; i++) {
+        await new Promise(requestAnimationFrame);
+        const [x, y] = [innerWidth / 2, innerHeight / 2 - 10];
+        for (const roof of bml.scene.layer(250).children[0]!.children!) {
+          const box = roof.getBounds();
+          if (x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height) most = Math.max(most, roof.visible ? roof.alpha! : 0);
+        }
+      }
+      return most;
+    }, images);
+  await expect.poll(() => over(1)).toBe(0);
+  const watched = over(40);
+  await page.keyboard.press('e');
+  expect(await watched).toBe(0);
+  await expect(page.getByRole('button', { name: 'Fermer' })).toBeVisible();
 });

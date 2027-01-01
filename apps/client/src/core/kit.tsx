@@ -1,7 +1,7 @@
 import type { ItemStack } from '@bml/shared';
 import { type ReadonlySignal, type Signal, signal } from '@preact/signals';
 import type { ComponentChildren, JSX, TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
-import { useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from './i18n.ts';
 
 /**
@@ -22,14 +22,19 @@ const CROSS = 'M6 6l12 12M18 6L6 18';
 export function Panel({ title, closeLabel, onClose, leaving = false, children }: { title: string; closeLabel: string; onClose: () => void; /** It folds back: seen, but gone */ leaving?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null);
   const before = useRef<Element | null>(null);
-  useEffect(() => {
-    if (leaving) {
-      if (before.current instanceof HTMLElement && before.current.isConnected) before.current.focus();
-      return;
-    }
+  const giveBack = (): void => {
+    const to = before.current;
+    before.current = null;
+    if (to instanceof HTMLElement && to.isConnected) to.focus();
+  };
+  // Before the page is painted: on a phone the sheet hides the button that opened it, which then loses the focus.
+  useLayoutEffect(() => {
+    if (leaving) return giveBack();
     before.current = document.activeElement;
     ref.current?.focus();
   }, [leaving]);
+  // Gone without folding: reduced motion, or the object that gave it is lost. Once the page is up to date, unless something else took the focus.
+  useEffect(() => () => queueMicrotask(() => document.activeElement === document.body && giveBack()), []);
   return (
     <section ref={ref} class={leaving ? 'sheet sheet-leaving' : 'sheet'} tabIndex={-1} role="dialog" aria-label={title} inert={leaving}>
       <header class="sheet-head">
@@ -120,8 +125,10 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 }
 
 /** Moves the focus with the arrows among the `[data-rove]` of an element, which is one stop of the Tab key. */
-export function rove(e: TargetedKeyboardEvent<HTMLElement>, columns = 1): HTMLElement | undefined {
+export function rove(e: TargetedKeyboardEvent<HTMLElement>, grid = false): HTMLElement | undefined {
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-rove]:not(:disabled)')];
+  // As many as the page shows in the first row: fewer with a large text.
+  const columns = grid ? all.filter((one) => one.offsetTop === all[0]!.offsetTop).length : 1;
   const now = all.indexOf(document.activeElement as HTMLElement);
   const to = { ArrowRight: now + 1, ArrowLeft: now - 1, ArrowDown: now + columns, ArrowUp: now - columns, Home: 0, End: all.length - 1 }[e.key];
   if (to === undefined || now < 0) return undefined;
@@ -155,11 +162,14 @@ export function Tabs({ label, tabs, value }: { label: string; tabs: { id: string
 }
 
 export type ListRow = { id: string | number; title: string; /** Second line */ detail?: string; /** On the right: number, time, state */ end?: ComponentChildren; /** On the left */ picture?: ComponentChildren; /** Makes a button of the row */ onSelect?: () => void; selected?: boolean };
-export const List = ({ label, rows, empty }: { label: string; rows: ListRow[]; empty?: ComponentChildren }) =>
-  rows.length === 0 && empty ? (
-    <>{empty}</>
-  ) : (
-    <ul class="list" aria-label={label}>
+/** Rows with `onSelect` are one stop of the Tab key; the arrows go from one to the next. */
+export function List({ label, rows, empty }: { label: string; rows: ListRow[]; empty?: ComponentChildren }) {
+  const [last, setLast] = useState<ListRow['id']>();
+  const choices = rows.filter((r) => r.onSelect);
+  const stop = (choices.find((r) => r.id === last) ?? choices.find((r) => r.selected) ?? choices[0])?.id;
+  if (rows.length === 0 && empty) return <>{empty}</>;
+  return (
+    <ul class="list" aria-label={label} onKeyDown={(e) => rove(e)}>
       {rows.map(({ id, title, detail, end, picture, onSelect, selected }) => {
         const inside = (
           <>
@@ -174,7 +184,7 @@ export const List = ({ label, rows, empty }: { label: string; rows: ListRow[]; e
         return (
           <li key={id}>
             {onSelect ? (
-              <button type="button" class="list-row" aria-pressed={selected} onClick={onSelect}>
+              <button type="button" class="list-row" data-rove tabIndex={id === stop ? 0 : -1} aria-pressed={selected} onFocus={() => setLast(id)} onClick={onSelect}>
                 {inside}
               </button>
             ) : (
@@ -185,6 +195,7 @@ export const List = ({ label, rows, empty }: { label: string; rows: ListRow[]; e
       })}
     </ul>
   );
+}
 
 /** Nothing here yet: say why, then what to do. */
 export const Empty = ({ title, text, children }: { title: string; text?: string; /** At most one button */ children?: ComponentChildren }) => (
@@ -294,14 +305,24 @@ export function createSlots({ paint, name, move }: SlotOptions): { Slots(props: 
     cell.addEventListener('touchmove', noScroll, { passive: false });
   };
 
-  const Slots = ({ container, label, slots, columns = 6 }: { container: number; label: string; slots: readonly (ItemStack | undefined)[]; columns?: number }) => (
+  const Slots = ({ container, label, slots, columns = 6 }: { container: number; label: string; slots: readonly (ItemStack | undefined)[]; columns?: number }) => {
+    // What is held is what the slot holds now, never what it held: the server may have changed it, or the panel was closed.
+    useLayoutEffect(() => {
+      const from = held.peek();
+      if (from?.container !== container) return;
+      const now = slots[from.slot];
+      if (now?.item !== from.stack.item) held.value = undefined;
+      else if (now !== from.stack) held.value = { ...from, stack: now };
+    }, [slots]);
+    useEffect(() => () => void (held.peek()?.container === container && (held.value = undefined)), [container]);
+    return (
     <div
       class="slots-grid"
       role="group"
       aria-label={label}
       style={{ '--columns': columns }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !held.peek()) return void rove(e, columns);
+        if (e.key !== 'Escape' || !held.peek()) return void rove(e, true);
         // Puts back first; the next one closes the panel.
         e.preventDefault();
         e.stopPropagation();
@@ -332,6 +353,7 @@ export function createSlots({ paint, name, move }: SlotOptions): { Slots(props: 
         );
       })}
     </div>
-  );
+    );
+  };
   return { Slots, held, over };
 }
