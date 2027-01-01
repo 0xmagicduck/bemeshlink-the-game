@@ -250,6 +250,16 @@ test('a region leaves one half of a page, and its neighbour the other', async ()
   await Promise.all([fay.close(), gus.close()]);
 }, 120_000);
 
+// Before anybody calls Marthe elsewhere by hand: she is in one place only.
+test('a character lives in his town from the day somebody comes near it', async () => {
+  const pia = await TestClient.guest(game.ports[0]!, lonLatToTile({ lon: 4.87, lat: 50.46 }), 'Pia');
+  const home = await pia.until('the home of Marthe', () => ctx[0].replica('storyHome').get('marthe'), 30_000);
+  expect(ctx[1].replica('storyHome').get('yuna')).toBeUndefined();
+  await goTo(pia, home.at);
+  await pia.until('Marthe', () => [...pia.entities.values()].some((e) => e.kind === 'npc' && e.comps.name === 'Marthe'), 30_000);
+  await pia.close();
+}, 90_000);
+
 test('somebody in the flesh: he opens up, remembers, is paid once, and shuts the door on his enemies', async () => {
   const hal = await TestClient.guest(game.ports[0]!, middle(8500), 'Hal');
   await hal.command('story', 'done', 'first-night', 'name');
@@ -283,15 +293,6 @@ test('somebody in the flesh: he opens up, remembers, is paid once, and shuts the
   expect(at.ask('standing', { player: hal.id, faction: 'tuners' })).toBeLessThan(-90);
   await hal.close();
 }, 60_000);
-
-test('a character lives in his town from the day somebody comes near it', async () => {
-  const pia = await TestClient.guest(game.ports[0]!, lonLatToTile({ lon: 4.87, lat: 50.46 }), 'Pia');
-  const home = await pia.until('the home of Marthe', () => ctx[0].replica('storyHome').get('marthe'), 30_000);
-  expect(ctx[1].replica('storyHome').get('yuna')).toBeUndefined();
-  await goTo(pia, home.at);
-  await pia.until('Marthe', () => [...pia.entities.values()].some((e) => e.kind === 'npc' && e.comps.name === 'Marthe'), 30_000);
-  await pia.close();
-}, 90_000);
 
 test('requests say what is true, and stop when it is not', async () => {
   const ivy = await TestClient.guest(game.ports[0]!, middle(8520), 'Ivy');
