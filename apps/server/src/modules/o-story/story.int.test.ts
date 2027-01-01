@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, distance } from '@bml/shared';
+import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, dayFraction, distance } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -50,6 +50,9 @@ test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', a
   const [bagId, bag] = await ada.until('the bag', () => [...ada.containers].find(([, c]) => c.slots.some((s) => s?.item === item('vhf-receiver'))));
   ada.send('inv.drop', { container: bagId, slot: bag.slots.findIndex((s) => s?.item === item('vhf-receiver')), qty: 1 });
   await ada.until('nothing', () => ada.count(item('vhf-receiver')) === 0);
+  // Morning, whatever the hour the world began.
+  await ada.command('clock', 1, Math.ceil(((1.4 - dayFraction(ctx[0].clock.now(), ada.pos.x)) % 1) * 120));
+  await wait(500);
   await ada.command('story', 'forget', 'first-night');
   expect((await noted(ada, 'story.first-night.dusk')).params).toEqual([]);
   // A day in two minutes: night falls, then goes.
