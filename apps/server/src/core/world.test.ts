@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Pos, type StructureDef, ZONE_TILES, type ZoneTerrain, zoneIdAt } from '@bml/shared';
+import { type Pos, type StructureDef, ZONE_TILES, type ZoneTerrain, chunkIdAt, rng, zoneIdAt } from '@bml/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Ent, type OwnedZone, World } from './world.ts';
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   id = 1;
   const area = ZONE_TILES * ZONE_TILES;
   const terrain: ZoneTerrain = { ground: new Uint8Array(area).fill(content.grounds.need('grass').id), objects: new Uint16Array(area), biomes: new Uint8Array(256), pois: [] };
-  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), wantedAt: 0, read: '' };
+  const zone: OwnedZone = { id: zoneIdAt(0, 0), epoch: 1, levels: new Map(), pois: [], data: {}, dataDirty: false, changes: new Map(), generated: new Map(), wantedAt: 0, read: '' };
   world.zones.set(zone.id, zone);
   world.addLevel(zone, 0, terrain);
 });
@@ -114,6 +114,66 @@ test('the same pair of tiles is traced once, until something opens', () => {
   expect(look()).toBe(false);
   world.place(walker, at(2, 8));
   world.set(door, { open: false });
+  expect(look()).toBe(false);
+});
+
+test('what is kept after a change is what one would find by looking again', () => {
+  house();
+  const r = rng(5);
+  // Around the house and the first tiles of its garden.
+  const eyes = Array.from({ length: 24 }, () => build(RUG, r.int(0, 8), r.int(0, 8)));
+  const look = (): string => eyes.flatMap((a) => eyes.map((b) => Number(world.canPerceive(a, b)))).join('');
+  const objects = ['tree', 'house-wall'].map((key) => content.objects.need(key).id);
+  const answers = new Set<string>();
+  for (let n = 0; n < 1000; n++) {
+    for (let changes = r.int(1, 2); changes > 0; changes--) {
+      const [x, y] = [r.int(0, 5), r.int(0, 5)];
+      const part = world.structuresAt(x, y, 0).find((e) => e.def !== RUG);
+      const draw = r.next();
+      if (draw < 0.4 && part) world.set(part, { open: !part.comps.open });
+      else if (draw < 0.5 && part) world.remove(part);
+      else if (draw < 0.6) world.setTile({ x, y, level: 0, object: r.chance(0.8) ? 0 : r.pick(objects) });
+    }
+    // What is missing is soon built again: one hole, and everything is outside.
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 5; x++) {
+        const has = world.structuresAt(x, y, 0).map((e) => e.def);
+        if (!has.includes(ROOF) && r.chance(0.5)) build(ROOF, x, y);
+        if ((x % 4 === 0 || y % 4 === 0) && has.every((def) => def === ROOF || def === RUG) && r.chance(0.5)) build(r.pick([WALL, WALL, WINDOW, DOOR]), x, y);
+      }
+    }
+    const kept = look();
+    // Every eye and every wall is in this chunk: all starts again from nothing.
+    world.knowChunk(chunkIdAt(0, 0, 0), n % 2 === 0);
+    expect(look()).toBe(kept);
+    answers.add(kept);
+  }
+  expect(answers.size).toBeGreaterThan(100);
+});
+
+test('what loads far away, or a tower that falls there, does not make anybody look again here', () => {
+  const door = house();
+  world.set(door, { open: true });
+  const rug = build(RUG, 2, 2);
+  const sight = vi.spyOn(world, 'sight');
+  const look = (): boolean => world.canPerceive(at(2, 8), rug);
+  expect([look(), sight.mock.calls.length]).toEqual([true, 1]);
+  const room = world.roomOf(at(1, 1));
+  const tower = Array.from({ length: 100 }, (_, i) => build(WALL, 420 + (i % 10), 420 + Math.floor(i / 10)));
+  const far = { ...[...world.zones.values()][0]!, id: zoneIdAt(3 * ZONE_TILES, 0), levels: new Map() };
+  const area = ZONE_TILES * ZONE_TILES;
+  for (const change of [
+    () => undefined,
+    () => tower.forEach((e) => world.remove(e)),
+    () => world.knowChunk(chunkIdAt(600, 600, 0), true),
+    () => world.knowChunk(chunkIdAt(600, 600, 0), false),
+    () => world.addLevel(far, 0, { ground: new Uint8Array(area), objects: new Uint16Array(area), biomes: new Uint8Array(256), pois: [] }),
+  ]) {
+    change();
+    expect([look(), sight.mock.calls.length, world.roomOf(at(1, 1))]).toEqual([true, 1, room]);
+  }
+  // Near, a hundred changes at once are seen.
+  for (let i = 0; i < 100; i++) build(WALL, i % 10, 6 + Math.floor(i / 10));
   expect(look()).toBe(false);
 });
 

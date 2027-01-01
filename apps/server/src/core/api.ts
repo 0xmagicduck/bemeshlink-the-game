@@ -226,6 +226,8 @@ export type ServerContext = {
     get(x: number, y: number, level: number): { ground: number; object: number } | undefined;
     /** Permanent change, visible to everyone around. False outside the zones of this process. What was there first: `terrain.read`. */
     set(change: TileChange): boolean;
+    /** Gives the tile back to the generator, ground and object: a tree that has grown again. False outside the zones of this process, or while that level is not loaded. */
+    restore(x: number, y: number, level: number): boolean;
     /** Ground, object or structure: nobody walks there. */
     blocked(x: number, y: number, level: number): boolean;
     /** Same level, and nothing opaque between two points. */

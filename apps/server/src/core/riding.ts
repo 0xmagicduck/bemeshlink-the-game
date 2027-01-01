@@ -74,6 +74,21 @@ export class Riding {
     world.place(p, e.pos);
     return undefined;
   }
+  /** Back in the saddle after a reload, if he had not left it and the carrier is still there. */
+  remount(p: PlayerEnt): void {
+    if (!p.saddle) return;
+    const { carrier, seat, reach } = p.saddle;
+    const e = this.#core.world.entities.get(carrier);
+    const def = e && this.def(e);
+    if (!e || !def || p.comps.ride || seat >= def.seats || e.ghost || e.frozen || !reaches(p.pos, e.pos, reach)) return;
+    const riders = Array.from({ length: def.seats }, (_, i) => this.#comps(e).riders[i] ?? 0);
+    p.saddle = undefined;
+    if (riders[seat]) return;
+    riders[seat] = p.id;
+    this.#core.world.set(e, { carrier: { ...this.#comps(e), riders } });
+    this.#core.world.set(p, { ride: { carrier: e.id, seat } });
+    this.#core.world.place(p, e.pos);
+  }
   dismount(p: Ent): void {
     if (!p.comps.ride) return;
     const { world } = this.#core;

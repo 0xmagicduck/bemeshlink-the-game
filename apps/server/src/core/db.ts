@@ -5,7 +5,12 @@ import pg from 'pg';
 // Every bigint of the schema is an id or a date below 2^53.
 pg.types.setTypeParser(pg.types.builtins.INT8, Number);
 
-export const openDb = (url: string): pg.Pool => new pg.Pool({ connectionString: url, max: 10 });
+export function openDb(url: string): pg.Pool {
+  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // The pool listens to idle connections only: one cut during a transaction would end the process. Its query fails anyway.
+  pool.on('connect', (client) => void client.on('error', () => undefined));
+  return pool;
+}
 
 export async function transaction<T>(pool: pg.Pool, run: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
   const tx = await pool.connect();
