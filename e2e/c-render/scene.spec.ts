@@ -16,13 +16,16 @@ test('several lots draw the same kind, each its own entities; the pointer tells 
     const { constructor: Container } = bml.scene.layer(0);
     const by = new Set<string>();
     const me = bml.world.me.value.id;
-    const lot = (name: string): object => ({ create: () => new Container(), update: () => void by.add(name) });
+    const lot = (name: string): object => ({ create: () => new Container(), update: (_view: object, e: Entity) => void by.add(`${name}: ${e.id === me ? 'me' : 'another'}`) });
     bml.scene.draw('player', lot('mine'), (e) => e.id === me);
     bml.scene.draw('player', lot('others'), (e) => e.id !== me);
     await new Promise((r) => setTimeout(r, 500));
     return [...by];
   });
-  expect(drawn).toEqual(['mine']);
+  // Anybody may stand nearby: he was born here, or has just left.
+  expect(drawn).toContain('mine: me');
+  expect(drawn).not.toContain('mine: another');
+  expect(drawn).not.toContain('others: me');
 
   await page.mouse.move(300, 300);
   const from = await page.evaluate(() => ({ ...bml.scene.pointer!, scale: bml.scene.view.scale }));

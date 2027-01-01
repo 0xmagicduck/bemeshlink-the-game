@@ -3,6 +3,7 @@ import { type Effects, type ItemStack, type Pos, ZONE_TILES, lonLatToTile, zoneI
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import pg from 'pg';
 import { afterEach, expect, test } from 'vitest';
 import { TICK_MS } from './clock.ts';
 import { createContext } from './context.ts';
@@ -386,20 +387,49 @@ test('an occupied zone does not move while PostgreSQL is away, nor while somebod
 });
 
 test('a process says with its exit code whether all was saved', async () => {
-  const game = await start('exit', 1);
-  const core = game.cores[0]!;
-  await enter(game, 0, off(-3));
-  await core.db.query('UPDATE zones SET epoch = epoch + 1');
-  // The save of every few seconds may find out first: the one of the stop is then told that the state is gone. Both are refusals.
-  await expect(core.stop()).rejects.toThrow(/belong to another process|the state was dropped/);
+  for (const [name, why] of [['exit_own', 'belong to another process'], ['exit_running', 'the state was dropped']] as const) {
+    // Without the save of every few seconds: one that ended between the two lines below would have found out alone, dropped the
+    // state and said so, and the stop, with nothing left to save, would be right to succeed.
+    const game = await start(name, 1, { BML_FLUSH_MS: '600000' });
+    const core = game.cores[0]!;
+    await enter(game, 0, off(-3));
+    await core.db.query('UPDATE zones SET epoch = epoch + 1');
+    // One under way finds out first: the stop learns from it that what it wanted to save is gone.
+    if (name === 'exit_running') core.persistence.flush().catch(() => undefined);
+    const stopped = core.stop();
+    // Ctrl+C, then a supervisor that insists: the second signal does not cut the save, nor say that it went well.
+    const again = core.stop();
+    await expect(stopped).rejects.toThrow(why);
+    await expect(again).rejects.toThrow(why);
+    open.games.pop();
+  }
 
   // Stopped as soon as it speaks, before it listens; then once it does.
-  const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0' };
+  const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0', BML_FLUSH_MS: '600000' };
   for (const word of ['migrations applied', 'listening']) {
     const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    const code = new Promise((done) => child.once('exit', done));
-    createInterface({ input: child.stdout }).on('line', (line) => line.includes(word) && child.kill('SIGTERM'));
-    expect(await code).toBe(0);
+    const code = new Promise((done) => child.once('exit', (exit, signal) => done(exit ?? signal)));
+    const line = await new Promise<string>((found) => createInterface({ input: child.stdout }).on('line', (l) => l.includes(word) && found(l)));
+    let c: TestClient | undefined;
+    if (word === 'listening') {
+      open.clients.push((c = await TestClient.guest((JSON.parse(line) as { port: number }).port, liege)));
+      const from = c.pos;
+      // Somewhere in a town: one side at least is free.
+      for (const [dx, dy] of [[127, 0], [0, 127], [-127, 0], [0, -127]] as const) for (let n = 0; n < 5 && c.pos.x === from.x && c.pos.y === from.y; n++) {
+        c.step(dx, dy);
+        await c.alive();
+      }
+      expect([c.pos.x, c.pos.y]).not.toEqual([from.x, from.y]);
+    }
+    // Twice the same: `node --watch` passes on the Ctrl+C that the terminal has already sent to everybody.
+    child.kill('SIGTERM');
+    await pause(3);
+    child.kill('SIGTERM');
+    expect(await code, word).toBe(0);
+    if (!c) continue;
+    const db = new pg.Pool({ connectionString: env.DATABASE_URL });
+    const { rows } = await db.query('SELECT x, y, owner FROM players WHERE id = $1', [c.id]).finally(() => db.end());
+    expect(rows).toEqual([{ x: c.pos.x, y: c.pos.y, owner: null }]);
   }
 });
 
