@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { GroundDef, ObjectDef, StructureDef } from '../../content.ts';
-import { type Job, type Site, advanceQueue, cropStage, decayPercent, delayQueue, feltOf, joined, loadOf, mendCost, placement, salvage, schedule, settle, warmthOf, woundOf } from './index.ts';
+import { type Job, type Site, advanceQueue, cropStage, decayPercent, delayQueue, feltOf, healPerMinute, joined, loadOf, mendCost, placement, salvage, schedule, settle, tiredSpeed, warmthOf, woundOf } from './index.ts';
 
 const job = (recipe: string, times: number, startedAt = 0): Job => ({ recipe, times, unitMs: 10, startedAt, by: 1 });
 
@@ -33,9 +33,11 @@ test('the body follows the air slowly', () => {
   expect(settle(50, -30, 0)).toBe(50);
   expect(woundOf('blade', 30)?.key).toBe('bleeding');
   expect(woundOf('blade', 3)).toBeUndefined();
+  expect([healPerMinute({ hunger: 80, thirst: 80 }, true), healPerMinute({ hunger: 20, thirst: 80 }, true), healPerMinute({ hunger: 80, thirst: 20 }, false)]).toEqual([6, 0, 0]);
+  expect([tiredSpeed(0), tiredSpeed(10), tiredSpeed(50)]).toEqual([0.6, 0.85, 1]);
 });
 
-const grounds: Record<string, Partial<GroundDef>> = { g: { step: 'grass' }, w: { solid: true, water: 'fresh', unbuildable: true }, f: { step: 'wood', cover: true, unbuildable: true }, s: { step: 'stone' }, r: { solid: true, unbuildable: true } };
+const grounds: Record<string, Partial<GroundDef>> = { g: { step: 'grass' }, w: { solid: true, water: 'fresh', unbuildable: true }, f: { step: 'wood', cover: true, unbuildable: true }, s: { step: 'stone' }, r: { solid: true, unbuildable: true }, p: { step: 'stone', unbuildable: true } };
 const site = (rows: string[], more: Partial<Site> = {}): Site => ({
   tile: (x, y) => (rows[y]?.[x] ? { ground: grounds[rows[y]![x]!] as GroundDef ?? (grounds.g as GroundDef), object: rows[y]![x] === 't' ? ({ solid: true } as ObjectDef) : undefined } : undefined),
   structures: () => [], occupied: () => false, level: 0, season: 'spring', ...more,
@@ -49,6 +51,7 @@ test('the ground says where one can build, the same on both sides', () => {
   expect(why(thing(), ['gt'])).toBe('build.no.object');
   expect(why(thing(), ['gw'])).toBe('build.no.water');
   expect(why(thing(), ['gr'])).toBe('build.no.ground');
+  expect(why(thing(), ['gp'])).toBe('build.no.ground');
   // One moves in to a house of the map.
   expect(why(thing({ category: 'workshop' }), ['ff'])).toBeUndefined();
   expect(why(thing({ category: 'roof', roof: true }), ['ff'])).toBe('build.no.roofed');
@@ -62,6 +65,7 @@ test('the ground says where one can build, the same on both sides', () => {
   expect(why(thing(), ['gg'], 0, 0, { structures: () => [roof] })).toBeUndefined();
   const wheat = thing({ category: 'farm', size: { w: 1, h: 1 }, crop: { stages: 2, minutesPerStage: 1, loot: '', seasons: [0] } });
   expect([why(wheat, ['g']), why(wheat, ['s']), why(wheat, ['g'], 0, 0, { season: 'winter' }), why(wheat, ['g'], 0, 0, { level: -1 })]).toEqual([undefined, 'build.no.soil', 'build.no.season', 'build.no.sky']);
+  expect(why(wheat, ['g'], 0, 0, { structures: () => [roof] })).toBe('build.no.sky');
   const wheel = thing({ category: 'power', power: { supplyW: 1, source: 'water' } });
   expect([why(wheel, ['ggw'], 0), why(wheel, ['ggg'], 0)]).toEqual([undefined, 'build.no.river']);
   expect(why(thing({ category: 'claim', claim: { radius: 1, upkeep: [] } }), ['gg'], 0, 0, { level: -2 })).toBe('build.no.underground');
