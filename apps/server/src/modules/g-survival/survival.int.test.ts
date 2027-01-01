@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { FLAG, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -76,6 +76,11 @@ test('one starts without a radio, gathers by hand, needs the right tool, and lea
   await c.next('gather.state', (g) => !g.active);
   await c.until('something in the bag', () => c.count(item('stone')) + c.count(item('flint')) > 0);
   expect(last(c, 'skills')!.list.find((s) => s.skill === content.skills.need('foraging').id)!.progress).toBeGreaterThan(before);
+  // Stone does not bite into iron.
+  object(c.pos, 'ore-iron', 2);
+  await give(c, { 'stone-pickaxe': 1 });
+  c.send('gather.start', at(c, 2));
+  await refusal(c, 'gather.weakTool');
   // The axe opens the tree, and wears.
   await give(c, { 'stone-axe': 1 });
   const wood = c.count(item('wood'));
@@ -230,15 +235,16 @@ test('he dies: his bag stays there, his belt does not; he gets up elsewhere and 
   expect(death.cause.key).toBe('death.cold');
   await c.until('the bag is down', () => c.count(item('stone')) === 0);
   expect(c.count(item('water-flask'))).toBe(1);
+  // One does not get up at once.
+  c.send('respawn', { at: 'here' });
+  await wait(1600);
+  expect(c.entities.get(c.id)!.comps.flags! & FLAG.dead).toBe(FLAG.dead);
   const corpse = await c.until('a bag', () => [...c.entities].find(([, e]) => e.kind === 'corpse')?.[0]);
   // First his: a stranger has to wait.
   const thief = await person({ x: there.x + 1, y: there.y });
   await thief.until('sees it', () => thief.entities.has(corpse));
   thief.send('container.open', { entity: corpse });
   await refusal(thief, 'death.notYours');
-  c.send('respawn', { at: 'here' });
-  await wait(500);
-  expect((c.entities.get(c.id)!.comps.flags ?? 0) & 2, 'too early').toBe((c.entities.get(c.id)!.comps.flags ?? 0) & 2);
   await wait(5000);
   c.send('respawn', { at: 'here' });
   await c.until('up', () => c.entities.get(c.id)?.comps.hp?.now === 60);
