@@ -177,7 +177,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Le récepteur à cristal entend toujours la Porteuse**, en bas de sa bande, partout dans le monde : la première heure a toujours une voix.
 - **Un joueur a un indicatif pour tous ses postes portés**, tiré au sort, puis au choix. Ce qui ressemble à un vrai indicatif est refusé. Une station a le sien, et en change quand elle change de mains : on ne se fait pas passer pour celui qu'on a pillé.
 - **Un canal est sa clé** : créer un canal du même nom fait une nouvelle clé, et ceux qui gardent l'ancienne n'entendent plus rien. C'est la rotation.
-- **Les conversations restent sur l'appareil du joueur.** Le serveur ne garde que ce qu'une salle garde, et les messages en route.
+- **Les conversations restent sur l'appareil du joueur**, par choix : le serveur ne garde que ce qu'une salle garde, et les messages en route. Qui change d'appareil les perd ; une salle est faite pour cela.
 - **Un échec ne dit son endroit et sa raison que devant un répéteur**, qui est public. Devant une personne, c'est « personne ne l'a entendu », sans plus : le reste dirait où elle est.
 - **« Qui m'entend ? » est une annonce locale** : les répéteurs et les salles à portée répondent une fois. L'annonce au loin est relayée, et coûte du temps d'antenne.
 - **Le maillage en clair, c'est le canal public** : tout le monde en a la clé.
@@ -186,4 +186,17 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un câble est perdu quand l'un de ses deux bouts tombe.**
 - **Cinq messages d'affilée, puis un toutes les 1,5 s**, en plus du temps d'antenne légal. Le lot L refuse un texte par la garde `radio.send`, un indicatif par `radio.callsign`, et une personne bloquée par `hear`.
 - **Le relèvement tire son erreur une fois par couple de lieux** et la garde : le répéter ne l'affine pas.
-- **Le parafoudre n'agit pas** : la foudre ne frappe pas encore les mâts.
+- **La foudre frappe les stations pendant les orages**, d'autant plus que leur antenne est haute. Les coups sont une fonction pure de la station et de l'heure : le service, qui tourne sans la zone, et la zone, à son réveil, trouvent les mêmes. Un parafoudre monté encaisse un coup et disparaît (il échoue une fois sur vingt) ; une station dont la recette en contient un est à l'abri pour de bon. Sans lui, le préamplificateur et le filtre brûlent, et la station reste éteinte jusqu'à ce que quelqu'un vienne la rallumer.
+- **Le premier message direct est toujours relayé par tous ; seuls l'accusé de réception et ce qui fut adressé à soi apprennent un chemin.** Une annonce ou un message de canal montrent qui l'on entend, pas qui nous entend.
+- **L'accusé d'un message relayé par tous est lui aussi relayé par tous, après un silence.** Renvoyé par un seul chemin, il était recouvert neuf fois sur dix par le message qui se propageait encore (mesure : 250 relais, 6 accusés sur 60 avant, 59 après, et moins d'émissions en tout car on ne recommence plus). Un relais qui a mal entendu parle le dernier : le chemin appris passe par les bons liens.
+- **Un essai raté n'est pas un échec.** Trois essais par le chemin connu, puis deux par tous les relais. Le joueur lit « nouvel essai, 2 sur 5 » et la raison du précédent ; l'échec n'est dit qu'une fois, à la fin.
+- **La carte suit un seul chemin**, le plus long parcouru, puis celui qui a abouti : chaque trait correspond à un saut qui a eu lieu, même quand vingt relais ont repris le message.
+- **Un canal n'accuse rien.** « Entendu par quelqu'un » ne vient que de qui a la clé et écoute. Un inconnu qui capte le chiffré ne se trahit pas, et un poste muet n'entend pas les canaux, seulement ce qui lui est adressé.
+- **Une salle sert trois membres à la fois, dans l'ordre, chacun par son chemin.** Ce qu'un membre a manqué reste dû tant qu'il n'en a pas accusé réception ; sans réponse, on réessaie cinq minutes plus tard, ou dès qu'il donne signe. Une salle prise est vidée, dans la base aussi. Un message refusé par la salle est dit refusé, pas reçu.
+- **Une émission donne un seul cône**, depuis l'endroit où elle fut entendue, et seulement à une antenne tournante de la même bande. On relève tout ce qu'on entend, brouillage et messages chiffrés compris : pour croiser, il faut une deuxième émission et un deuxième lieu.
+- **Un câble part par courrier** : les rouleaux quittent le sac et le câble existe, ou les rouleaux reviennent, jamais autre chose.
+- **La pluie et la neige mouillent le feuillage** aux deux bouts d'un lien VHF ou LoRa ; le brouillard porte plus loin. Le site essayé avant de bâtir en tient compte.
+- **Dans une galerie, deux personnes s'entendent à portée de roche quelle que soit leur cellule** : sous terre, la radio connaît un bloc de 32 tuiles, et ne donne ce lieu à personne.
+- **L'azimut 0 veut dire « jamais tournée »** : régler sa puissance n'oriente pas une Yagi vers l'est par accident.
+- **Événements du monde** : `radioNoise` est un bruit en dB et `hfBlackout` une part de 0 à 1, tous deux à pleine puissance de l'événement (255) ; `radius` est lu en tuiles.
+- **Un message sans nouvelles pendant trois minutes est dit perdu**, à renvoyer : un processus tué avant sa sauvegarde n'a plus rien à en dire. Un message déjà sauvegardé, lui, repart (test qui tue le processus).
