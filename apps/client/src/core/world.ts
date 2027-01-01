@@ -13,6 +13,8 @@ const SPARE_MS = DELAY_MS - TICK_MS;
 const CATCH_UP = 0.05;
 /** The server has stalled for long, or another one speaks: its time starts again. */
 const LATE_MS = 400;
+/** Between a carrier and the cart it pulls. */
+const ROPE_TILES = 1.3;
 /** Farther than this, it is a teleport. */
 const JUMP_TILES = 4;
 
@@ -42,6 +44,8 @@ export class ClientWorld {
   #net: Net;
   #clock = { now: Date.now(), real: performance.now(), scale: 1 };
   #solid = new Map<number, number>();
+  /** Where the carts that are pulled are shown. */
+  #pulled = new Map<number, Pos>();
   /** `performance.now()` at tick 0. */
   #began: number | undefined;
   /** What could still be taken from it, in ms. */
@@ -267,6 +271,19 @@ export class ClientWorld {
         const from = Math.max(a.at, b.at - TICK_MS);
         e.shown = between(a.pos, b.pos, Math.min(Math.max((late - from) / (b.at - from || 1), 0), 1));
       }
+    }
+    // One is shown ahead of the server, the others behind: what carries one goes with one.
+    const mount = ride && this.entities.get(ride.carrier);
+    if (mount) for (const id of [mount.id, ...(mount.comps.carrier?.riders ?? [])]) if (this.entities.has(id)) this.entities.get(id)!.shown = this.centre;
+    // For the server, a cart is where its carrier is. On the screen, it is pulled.
+    for (const id of this.#pulled.keys()) if (this.entities.get(id)?.comps.carrier?.towedBy === undefined) this.#pulled.delete(id);
+    for (const e of this.entities.values()) {
+      const cart = this.entities.get(e.comps.carrier?.tows ?? 0);
+      if (!cart) continue;
+      const last = this.#pulled.get(cart.id) ?? { ...e.shown, x: e.shown.x - ROPE_TILES };
+      const away = distance(e.shown, last);
+      cart.shown = between(e.shown, { ...last, level: e.shown.level }, away > JUMP_TILES ? 0 : Math.min(ROPE_TILES / (away || 1), 1));
+      this.#pulled.set(cart.id, cart.shown);
     }
   }
   get centre(): Pos {

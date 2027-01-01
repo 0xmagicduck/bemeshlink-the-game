@@ -458,6 +458,7 @@ export class Scene {
   #simple(kind: EntityKind): Renderer {
     // What a kind may be: the ids of these collections never meet.
     const collections = { structure: ['structures'], item: ['items'], mob: ['mobs', 'bosses'], npc: ['merchants', 'characters'], vehicle: ['vehicles'], animal: ['animals'] }[kind as string] ?? [];
+    const before = new WeakMap<Container, number>();
     return {
       create: (e) => {
         const collection = collections.find((c) => content[c as 'items'].byId(e.def)) ?? collections[0];
@@ -471,7 +472,15 @@ export class Scene {
           s.anchor.set(0.5, 1);
           s.pivot.set((-(w - 1) * ART) / 2, -(h - 0.5) * ART);
         }
+        before.set(s, e.shown.x);
         return s;
+      },
+      // Drawn looking right.
+      update: (view, e) => {
+        if (kind !== 'animal' && kind !== 'vehicle' && kind !== 'mob') return;
+        const way = deltaX(before.get(view)!, e.shown.x);
+        before.set(view, e.shown.x);
+        if (Math.abs(way) > 0.001) view.scale.x = Math.sign(way);
       },
     };
   }

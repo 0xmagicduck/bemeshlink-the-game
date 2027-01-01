@@ -42,6 +42,8 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
+      // In the saddle, one looks where the mount looks.
+      if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const texture = sprites.get(`player.${w.way}.${w.frame}`);
       if (body.texture !== texture) body.texture = texture;
       body.scale.x = w.way === 'side' && w.flip ? -1 : 1;

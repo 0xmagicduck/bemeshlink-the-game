@@ -80,3 +80,22 @@ test('a player pushed while he stands still glides to his new place, never backw
   expect(seen).toEqual(seen.toSorted((a, b) => a - b));
   expect(seen.at(-1)).toBeCloseTo(to.x, 2);
 });
+
+test('the mount stays under its rider, and the cart is pulled behind', () => {
+  const { world, tell } = setUp();
+  const at = { x: 40, y: 40, level: 0 };
+  tell('welcome', { player: 1, pos: at, now: 0, scale: 1 });
+  tell('chunk', { chunk: chunkIdAt(40, 40, 0), biome: 1, ground: new Uint8Array(1024).fill(1), objects: new Uint16Array(1024) });
+  const enter = [
+    { id: 1, kind: 'player', def: 0, comps: { pos: at, ride: { carrier: 2, seat: 0 } } },
+    { id: 2, kind: 'animal', def: 0, comps: { pos: at, carrier: { riders: [1], energy: 100, tows: 3 } } },
+    { id: 3, kind: 'vehicle', def: 0, comps: { pos: at, carrier: { riders: [], energy: 0, towedBy: 2 } } },
+  ];
+  tell('snapshot', { tick: 1, reset: false, enter, change: [], leave: [], self: { seq: 0, pos: at, speed: 11 } });
+  for (let ms = 0; ms < 1000; ms += 16) {
+    world.frame(16, { dx: 127, dy: 0, run: false });
+    expect(world.entities.get(2)!.shown).toEqual(world.centre);
+  }
+  expect(world.centre.x).toBeGreaterThan(45);
+  expect(world.centre.x - world.entities.get(3)!.shown.x).toBeCloseTo(1.3, 2);
+});
