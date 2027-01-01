@@ -16,7 +16,7 @@ const GARRISONS: Partial<Record<Poi['kind'], readonly (readonly [mob: string, co
   cave: [[['cave-bat', 5]], [['blind-salamander', 1], ['cave-bat', 3]]],
   mast: [[['mast-cutter', 2]], [], []],
 };
-/** Real minutes of game before an emptied camp fills again. */
+/** Before an emptied camp fills again. */
 const GARRISON_MS = 3 * 3_600_000;
 type Posts = { camps?: Record<string, number> };
 

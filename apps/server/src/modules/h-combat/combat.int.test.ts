@@ -114,7 +114,8 @@ test('a forged client gains nothing: cooldown, range, direction, walls, empty we
   const at = fresh();
   const c = await join(at);
   await wield(c, 'club');
-  const [bear] = await spawn(c, 'brown-bear', 1, 1.4);
+  // Too heavy to be pushed out of reach by the first blow.
+  const [bear] = await spawn(c, 'old-tusker', 1, 2);
   const hits = (): number => all(c, 'combat.hit').filter((h) => h.target === bear!.id).length;
   // Twenty blows in a tenth of a second.
   for (let n = 0; n < 20; n++) c.send('attack.melee', { dir: face(c, bear!) });
@@ -203,6 +204,8 @@ test('a beginner cannot be hurt by a player, and loses it with his first blow; n
   expect(real(a).comps.hp!.now).toBeLessThan(before);
 
   await b.command('combat.test', 'revive');
+  // Nor by a creature.
+  createContext(core(), 'h-combat').effect(b.id, 'damage', { amount: 10, kind: 'blade', source: a.id });
   await hit(a, b);
   expect(last(a, 'combat.refused')!.text.key).toBe('protection.invulnerable');
   expect(real(b).comps.hp!.now).toBe(100);
@@ -252,6 +255,9 @@ test('a base is only damaged by a clan at war, during the slot, even when its ow
     return last(c, 'combat.refused')?.text.key;
   };
   expect(await tried()).toBe('protection.noWar');
+  wall.comps.build!.owner = c.id;
+  expect(await tried()).toBe('combat.own');
+  wall.comps.build!.owner = owner;
   const minute = Math.floor(core().clock.now() / 60_000) % 1440;
   const war = { id: 1, a: 22, b: 21, startsAt: 0, endsAt: Date.now() + 9e8, goal: 'raids' };
   publish('war', 1, { ...war, slot: { startMinute: (minute + 300) % 1440, minutes: 60 } });
@@ -346,6 +352,14 @@ test('armour takes its share and wears; a weapon held across stops what comes fr
   };
   const open = await bitten(false);
   expect(await bitten(true)).toBeLessThan(open / 2);
+  // Raised just as the blow comes: nothing goes through, and the other one reels.
+  c.send('attack.block', { on: false });
+  await wait(300);
+  c.log.length = 0;
+  c.send('attack.block', { on: true });
+  const blows = setInterval(() => ctx.effect(c.id, 'damage', { amount: 1, kind: 'blunt', source: dog!.id }), 30);
+  await c.until('parried', () => all(c, 'effect').some((e) => e.key === 'parry')).finally(() => clearInterval(blows));
+  await c.until('reeling', () => (dog!.comps.flags ?? 0) & FLAG.stunned);
 });
 
 test('a deep cut bleeds until it is dressed', async () => {
@@ -364,6 +378,8 @@ test('fire burns those who stand in it, as long as they do; the hand that threw 
   await wield(c, 'fire-bottle');
   const [hotbar, bar] = [...c.containers].find(([, b]) => b.kind === 'hotbar')!;
   const slot = await c.until('in the belt', () => bar.slots.findIndex((s) => s?.item === item('fire-bottle')) + 1) - 1;
+  // The client learns from the server what it holds.
+  expect(last(c, 'hold')?.slot).toBe(slot);
   await give(c, 'fire-bottle', 1);
   const held = bar.slots[slot]!.qty;
   c.send('inv.useAt', { container: hotbar, slot, x: Math.floor(at.x) + 1, y: Math.floor(at.y) });
@@ -428,7 +444,7 @@ test('a pack surrounds: nobody stands on anybody', async () => {
     return on.length === 4 && pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
   }).finally(() => clearInterval(body));
   const sides = new Set(pack.map((w) => Math.floor(dirOf(c.pos, w.pos) / 64)));
-  expect(sides.size).toBeGreaterThan(1);
+  expect(sides.size).toBeGreaterThan(2);
 });
 
 test('a boar that misses runs into the rock, and pays for it', async () => {
