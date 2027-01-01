@@ -314,9 +314,9 @@ export class Scene {
     for (let y = 0; y < CHUNK_TILES; y++) {
       for (let x = 0; x < CHUNK_TILES; x++) {
         const object = content.objects.byId(c.objects[y * CHUNK_TILES + x]!);
-        if (object) this.#drawObject(drawn, object, { x: origin.x + x, y: origin.y + y }, { x: at.x + x * ART, y: at.y + y * ART }, !!object.encloses && !!objectAt(x, y + 1)?.encloses);
-        // Floors of the map have a roof over them, down to the front wall; doors stay in view. Roofs players build: lot Q.
-        if (origin.level >= 0 && !object?.toggles && cover(x, y) && cover(x, y + 1)) this.#drawRoof(drawn, origin, x, y, at, cover);
+        if (object) this.#drawObject(drawn, object, { x: origin.x + x, y: origin.y + y }, { x: at.x + x * ART, y: at.y + y * ART }, !!object.encloses && !object.toggles && !!objectAt(x, y + 1)?.encloses);
+        // Floors of the map have a roof over them, down to the front wall; doors on the street stay in view. Roofs players build: lot Q.
+        if (origin.level >= 0 && cover(x, y) && cover(x, y + 1) && !(object?.toggles && !(cover(x - 1, y) && cover(x + 1, y) && cover(x, y - 1)))) this.#drawRoof(drawn, origin, x, y, at, cover);
       }
     }
     return drawn;

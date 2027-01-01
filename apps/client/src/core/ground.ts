@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { CHUNK_TILES, type GroundDef, type Pos, heightAt } from '@bml/shared';
 import { BufferImageSource, GlProgram, Mesh, MeshGeometry, RenderTexture, type Renderer, Shader } from 'pixi.js';
+import { smoothRoads } from './road.ts';
 
 /** Pixels of a drawing per tile: the grid of every sprite. */
 export const ART = 32;
@@ -47,7 +48,7 @@ const FRAGMENT = /* glsl */ `#version 300 es
 in vec2 vAt;
 out vec4 color;
 /* Without the word, a phone reads the relief on 16 bits, and the contours become stairs. */
-uniform highp sampler2D uTiles, uRelief;
+uniform highp sampler2D uTiles, uRelief, uRoads;
 uniform vec2 uOrigin;
 uniform float uSurface;
 ${BAYER}
@@ -73,7 +74,7 @@ void main() {
 
   vec4 own = tile(ivec2(floor(p)));
   int k = look(own);
-  float water = 0., road = 0., rock = 0., land = 0.;
+  float water = 0., road = -1., rock = 0., land = 0.;
   vec3 waterColor = vec3(0.), roadColor = vec3(0.), landColor = vec3(0.), rockColor = vec3(0.);
   int near = int(own.a * 255. + .5);
   bool plain = (near & ${PLAIN}) != 0;
@@ -94,14 +95,26 @@ void main() {
       else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
     }
     if ((near & ${BY_ROAD}) != 0) {
-      /* Nature wanders, a road was drawn with a ruler: its own share, from the point itself. */
+      road = 0.;
+      /* Nature wanders, a road was drawn with a ruler: its own outline, from the point itself: see road.ts. */
       vec2 at = p - .5;
       ivec2 c = ivec2(floor(at));
-      wx = spline(fract(at.x)), wy = spline(fract(at.y));
+      float paved = 0.;
+      vec4 wx = spline(fract(at.x)), wy = spline(fract(at.y));
       for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-        vec4 t = tile(c + ivec2(i - 1, j - 1));
-        if (look(t) == ${LOOK.road}) { road += wx[i] * wy[j]; roadColor += t.rgb * wx[i] * wy[j]; }
+        ivec2 to = c + ivec2(i - 1, j - 1);
+        float w = wx[i] * wy[j];
+        /* How far inside of the road: 0 on its edge. */
+        vec2 share = texelFetch(uRoads, to + ${MARGIN}, 0).xy;
+        road += (share.x - share.y) * w;
+        vec4 t = tile(to);
+        if (look(t) == ${LOOK.road}) { paved += w; roadColor += t.rgb * w; }
       }
+      /* A path dissolves in the street, as the other grounds do. */
+      vec4 pick = tile(c + ivec2(step(vec2(dither, bayer(px.yx + 2)) * .7 + .15, fract(at))));
+      if (look(pick) == ${LOOK.road}) roadColor = pick.rgb;
+      else if (paved > 0.) roadColor /= paved;
+      else road = -1.;
     }
   }
   vec3 c;
@@ -150,11 +163,11 @@ void main() {
       float grain = hash(floor(art / vec2(3., 2.)) + uOrigin);
       c *= grain > .97 ? 1.25 : grain < .03 ? .8 : 1.;
     }
-    if (road > .4) {
-      c = roadColor / road;
+    if (road > 0.) {
+      c = roadColor;
       float worn = hash(floor(art / vec2(5., 3.)) + uOrigin);
-      c *= worn > .95 ? .84 : worn < .05 ? 1.1 : 1.;
-      if (road < .47) c *= .74;
+      c *= worn > .98 ? .88 : worn < .02 ? 1.07 : 1.;
+      if (road < .024) c *= .74;
     }
   }
   if (water > .42 && k != ${LOOK.floor} && k != ${LOOK.tiles}) {
@@ -189,28 +202,42 @@ export class GroundPainter {
   #tiles = new Uint8Array(SIDE * SIDE * 4);
   #relief = new Float32Array(KNOTS * KNOTS * 2);
   #tileSource = new BufferImageSource({ resource: this.#tiles, width: SIDE, height: SIDE, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
+  #roads = new Float32Array(SIDE * SIDE * 2);
+  #roadSource = new BufferImageSource({ resource: this.#roads, width: SIDE, height: SIDE, format: 'rg32float', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
   #reliefSource = new BufferImageSource({ resource: this.#relief, width: KNOTS, height: KNOTS, format: 'rg32float', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
   #shader = new Shader({
     glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'ground', preferredFragmentPrecision: 'highp' }),
-    resources: { uTiles: this.#tileSource, uRelief: this.#reliefSource, place: { uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' }, uSurface: { value: 1, type: 'f32' } } },
+    resources: { uTiles: this.#tileSource, uRelief: this.#reliefSource, uRoads: this.#roadSource, place: { uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' }, uSurface: { value: 1, type: 'f32' } } },
   });
   #mesh = new Mesh({ geometry: quad(CHUNK_TILES, CHUNK_TILES), shader: this.#shader as never });
   #looks = new Map<number, [r: number, g: number, b: number, look: number]>();
 
+  #lookAt(id: number): [r: number, g: number, b: number, look: number] {
+    let look = this.#looks.get(id);
+    if (!look) {
+      const def = content.grounds.byId(id);
+      const color = def?.color ?? 0x08212a;
+      this.#looks.set(id, (look = [color >> 16, (color >> 8) & 255, color & 255, lookOf(def)]));
+    }
+    return look;
+  }
+  #hasRoad(): boolean {
+    for (let i = 3; i < this.#tiles.length; i += 4) if (this.#tiles[i] === LOOK.road) return true;
+    return false;
+  }
   paint(renderer: Renderer, origin: Pos, groundAt: (x: number, y: number) => number | undefined, into?: RenderTexture): RenderTexture {
     for (let y = 0; y < SIDE; y++) {
       for (let x = 0; x < SIDE; x++) {
         const clamp = (v: number): number => Math.min(Math.max(v - MARGIN, 0), CHUNK_TILES - 1);
         // Beyond what is known, the edge goes on.
         const id = groundAt(x - MARGIN, y - MARGIN) ?? groundAt(clamp(x), clamp(y)) ?? 0;
-        let look = this.#looks.get(id);
-        if (!look) {
-          const def = content.grounds.byId(id);
-          const color = def?.color ?? 0x08212a;
-          this.#looks.set(id, (look = [color >> 16, (color >> 8) & 255, color & 255, lookOf(def)]));
-        }
-        this.#tiles.set(look, (y * SIDE + x) * 4);
+        this.#tiles.set(this.#lookAt(id), (y * SIDE + x) * 4);
       }
+    }
+    if (this.#hasRoad()) {
+      const clamp = (v: number): number => Math.min(Math.max(v, 0), CHUNK_TILES - 1);
+      this.#roads.set(smoothRoads(-MARGIN, SIDE, (x, y) => this.#lookAt(groundAt(x, y) ?? groundAt(clamp(x), clamp(y)) ?? 0)[3] === LOOK.road));
+      this.#roadSource.update();
     }
     const at = (x: number, y: number): number => (y * SIDE + x) * 4;
     const looks = Uint8Array.from({ length: SIDE * SIDE }, (_, i) => this.#tiles[i * 4 + 3]!);
