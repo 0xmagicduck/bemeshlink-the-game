@@ -46,6 +46,7 @@ export const module: ServerModule = {
       if (box && box.comps.power?.on !== !relay.dry) ctx.entities.set(box, { power: { on: !relay.dry, supplied: !relay.dry } });
     };
     ctx.zones.onLoad(plant);
+    ctx.zones.onLoad((zone) => story.cast('near', { zone: zone.id }));
     ctx.replica('storyRelay').onChange((_key, relay) => {
       if (relay) for (const z of ctx.zones.list()) if (z.id === relay.zone) plant(z);
     });

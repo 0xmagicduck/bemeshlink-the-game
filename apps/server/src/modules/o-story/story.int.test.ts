@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, dayFraction, distance } from '@bml/shared';
+import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, dayFraction, distance, lonLatToTile } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
@@ -55,11 +55,11 @@ test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', a
   await wait(500);
   await ada.command('story', 'forget', 'first-night');
   expect((await noted(ada, 'story.first-night.dusk')).params).toEqual([]);
-  // A day in two minutes: night falls, then goes.
-  await ada.command('clock', 60);
-  await noted(ada, 'story.first-night.night', 90_000);
-  await noted(ada, 'story.first-night.wire', 90_000);
-  await ada.command('clock', 1);
+  // Half a day later, night; another half, morning.
+  await ada.command('clock', 1, 60);
+  await noted(ada, 'story.first-night.night');
+  await ada.command('clock', 1, 60);
+  await noted(ada, 'story.first-night.wire');
   await ada.command('give', item('crystal-receiver'), 1);
   await noted(ada, 'story.first-night.carrier');
   const set = async (band: string, speaks = false): Promise<number> => (await ada.until('the set', () => last(ada, 'radio.nodes')?.nodes.find((n) => n.band === band && n.txPower > 0 === speaks))).id;
@@ -194,7 +194,7 @@ test('two people do one step together, and a page of the Register needs them bot
   const [north, south] = ['the-fall-north', 'the-fall-south'].map((k) => content.fragments.need(k).id) as [number, number];
   await dan.command('story', 'fragment', 'the-fall-north');
   await emi.command('story', 'fragment', 'the-fall-south');
-  await dan.until('half a page', () => last(dan, 'fragment.list')?.list.some((f) => f.fragment === north && !f.readable));
+  for (const [c, half] of [[dan, north], [emi, south]] as const) await c.until('half a page', () => last(c, 'fragment.list')?.list.some((f) => f.fragment === half && !f.readable));
   // One does not lay down a page one does not hold.
   dan.send('fragment.combine', { player: emi.id, mine: south, theirs: north });
   dan.send('fragment.combine', { player: emi.id, mine: north, theirs: south });
@@ -283,6 +283,15 @@ test('somebody in the flesh: he opens up, remembers, is paid once, and shuts the
   expect(at.ask('standing', { player: hal.id, faction: 'tuners' })).toBeLessThan(-90);
   await hal.close();
 }, 60_000);
+
+test('a character lives in his town from the day somebody comes near it', async () => {
+  const pia = await TestClient.guest(game.ports[0]!, lonLatToTile({ lon: 4.87, lat: 50.46 }), 'Pia');
+  const home = await pia.until('the home of Marthe', () => ctx[0].replica('storyHome').get('marthe'), 30_000);
+  expect(ctx[1].replica('storyHome').get('yuna')).toBeUndefined();
+  await goTo(pia, home.at);
+  await pia.until('Marthe', () => [...pia.entities.values()].some((e) => e.kind === 'npc' && e.comps.name === 'Marthe'), 30_000);
+  await pia.close();
+}, 90_000);
 
 test('requests say what is true, and stop when it is not', async () => {
   const ivy = await TestClient.guest(game.ports[0]!, middle(8520), 'Ivy');

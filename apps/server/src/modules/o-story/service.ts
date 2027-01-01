@@ -13,6 +13,8 @@ const SPEAK_MS = 30_000;
 /** Zones from which a relay is listened to, and after which a new one is found. */
 export const EARSHOT = 12;
 const LISTENED_MS = 90_000;
+/** Zones around his town where a character starts to exist. */
+const NEAR_HOME = 4;
 /** Lowest that a first set can be tuned to without a beacon of lot D on it, and the line of the relays. */
 export const FIRST_KHZ = 1010;
 export const LINE_KHZ = 145_220;
@@ -68,6 +70,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   let dirty = new Set<string>();
   /** `shortcut: a change of process starts the night again`, keep it in the table if nights are lost. */
   let holds: { since: number; storm: boolean } | undefined;
+  let homed = new Set<string>();
   let looked = 0;
   let countedAt = 0;
 
@@ -161,13 +164,17 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   }
 
   // ---- Where they live ----------------------------------------------------------------------------------------------------------
-  async function findHomes(homes: Map<string, Pos>): Promise<void> {
+  /** Chosen when somebody comes near his town: to draw sixteen towns at once would slow down the start of the game. */
+  async function findHomes(zone: number): Promise<void> {
+    const cities = new Map((await ctx.db.query<{ name: string; zone_id: string }>('SELECT name, zone_id FROM cities')).rows.map((r) => [r.name, r]));
     for (const c of content.characters.list) {
-      if (homes.has(c.key) || !handle) continue;
-      const city = (await ctx.db.query<{ zone_id: string }>('SELECT zone_id FROM cities WHERE name = $1', [c.home.city])).rows[0];
+      if (homed.has(c.key) || !handle) continue;
+      const city = cities.get(c.home.city);
       const middle: Vec | undefined = city ? zoneOrigin(Number(city.zone_id)) : TOWNS[c.home.city] && lonLatToTile({ lon: TOWNS[c.home.city]![0], lat: TOWNS[c.home.city]![1] });
-      if (!middle) continue;
-      const at = await choosePlace({ x: middle.x, y: middle.y, level: 0 }, { distance: [20, 500], prefer: [{ poi: c.home.poi ?? 'village' }, { ground: 'grass' }] }, ctx.rng, (zone) => ctx.terrain.read(zone, 0));
+      if (!middle || distance(middle, zoneOrigin(zone)) > NEAR_HOME * ZONE_TILES) continue;
+      homed.add(c.key);
+      const at = await choosePlace({ x: middle.x, y: middle.y, level: 0 }, { distance: [20, 500], prefer: [{ poi: c.home.poi ?? 'village' }, { ground: 'grass' }] }, ctx.rng, (z) => ctx.terrain.read(z, 0));
+      if (!handle) return;
       await ctx.db.query('INSERT INTO story_homes (character, x, y, level) VALUES ($1, $2, $3, $4) ON CONFLICT (character) DO NOTHING', [c.key, at.x, at.y, at.level]);
       handle?.publish('storyHome', c.key, { character: c.key, at });
     }
@@ -188,7 +195,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
       for (const r of boxes.rows) relays.set(Number(r.zone_id), { zone: Number(r.zone_id), at: { x: r.x, y: r.y }, tendedAt: Number(r.tended_at), vhf: Number(r.vhf_node), crystal: Number(r.crystal_node), lora: Number(r.lora_node) });
       h.reset('storyRelay', [...relays.values()].map((r) => [r.zone, { zone: r.zone, at: r.at, dry: dry(r) }] as const));
       for (const r of relays.values()) declare(r);
-      void findHomes(new Map(homes.rows.map((r) => [r.character, r]))).catch((e: Error) => ctx.log('warn', 'a character has no home', { error: e.message }));
+      homed = new Set(homes.rows.map((r) => r.character));
     },
     stop() {
       handle = undefined;
@@ -226,6 +233,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
         await count();
         return true;
       },
+      near: ({ zone }) => findHomes(zone),
       async forget({ player }) {
         ears.delete(player);
         for (const table of ['story_notes', 'story_fragments', 'story_votes']) await ctx.db.query(`DELETE FROM ${table} WHERE player_id = $1`, [player]);

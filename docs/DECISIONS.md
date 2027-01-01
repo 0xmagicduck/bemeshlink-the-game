@@ -242,6 +242,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **La progression d'un joueur est dans ses données, avec son inventaire**, pas dans la table `story_fragments` du socle : ce qu'une étape donne et le fait qu'elle est passée sont écrits dans la même transaction. Un processus tué ne rend ni deux récompenses ni aucune.
 - **Un lieu d'histoire n'est jamais nommé par des coordonnées** : la note dit un côté du ciel et une longueur de marche, comme quelqu'un le dirait à la radio. Le client ne reçoit rien qui se pose sur une carte ; un test vérifie que les notes enregistrées ne contiennent que des clés, des noms et des choses.
 - **Un lieu se choisit par une liste de préférences** : le candidat qui satisfait les premières gagne, puis celui qui n'en satisfait qu'une. La distance seule suffit toujours : en mer, au désert ou sans carte, l'histoire se place quand même.
+- **À préférence égale, un lieu dégagé** : un coffret au fond d'une cour fermée par des haies ne sert à personne.
 - **L'entrée et le souterrain comptent pour un seul lieu** : on ne demande pas de deviner l'étage.
 - **Les choses ne changent de mains que sur place.** Répondre de loin est permis tant que la réponse ne prend, ne donne et ne pose rien.
 - **Un coffret des Veilleurs par voisinage de quelques cellules**, posé quand quelqu'un en a besoin : première nuit, ou quelqu'un qui écoute là où personne n'avait jamais parlé. Il parle à 1010 kHz et à 145,22 MHz ; les voix des personnages passent par lui, jamais par le monde entier.
@@ -253,6 +254,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une voix par station, et une seule par cellule : la plus ancienne.** Cinquante stations dans un champ sont un seul endroit de la carte. Il faut douze cellules et un côté devant l'autre ; sinon la question reste ouverte. Une station compte si elle est reliée à une ville, dès que des villes existent.
 - **Le dernier chapitre attend dix villes tenues un jour entier**, par gros temps si le lot J en fait. Limite connue : un changement de processus du service remet ce jour à zéro.
 - **La fin change le monde pour de bon** : rallumer fait parler tous les coffrets à la nuit ; garder ce qu'on a bâti met un répéteur LoRa dans chaque coffret, pour les messages de tous.
+- **Un personnage ne prend sa maison que lorsque quelqu'un approche de sa ville**, à quatre zones : personne ne peut le remarquer, et dessiner seize villes à chaque démarrage retardait tout le serveur.
 - **Les personnages ne se battent pas et ne meurent pas.** Le coup est refusé avec une phrase.
 - **Une réputation bouge peu et se dit en mots** (« Vous gardent une chaise »), avec une règle graduée : aucun chiffre. Une bête d'un camp tuée coûte 3 points, une station bâtie en donne 2 jusqu'à 20.
 - **Une demande régionale n'existe que si elle est vraie** : coffret muet, région épuisée, danger élevé. Quand elle cesse de l'être, elle se ferme seule, sans reproche.

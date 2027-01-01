@@ -6,6 +6,8 @@ declare module '@bml/shared/registry' {
     relay: [{ zone: number; at: Vec }, Vec];
     /** Somebody with a receiver is around: what he still has to hear, the most pressing first. */
     listen: [{ zone: number; player: number; wanted: Wanted[] }, void];
+    /** This zone is lived in: whoever has his town around needs a home. */
+    near: [{ zone: number }, void];
     /** Somebody has changed the batteries of the relay near this zone, or taken them. */
     tend: [{ zone: number; dry: boolean }, void];
   }

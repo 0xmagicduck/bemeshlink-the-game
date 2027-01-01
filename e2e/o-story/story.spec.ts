@@ -73,11 +73,11 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await expect(page.getByText(start('story.first-night.dusk'))).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Fréquence' })).toHaveCount(0);
   await shot(ada, '390-1-nothing');
-  await ada.command('clock', 60);
-  await expect(page.getByText(start('story.first-night.night'))).toBeVisible({ timeout: 100_000 });
+  await ada.command('clock', 1, 60);
+  await expect(page.getByText(start('story.first-night.night'))).toBeVisible();
   await shot(ada, '390-2-night');
-  await expect(page.getByText(start('story.first-night.wire'))).toBeVisible({ timeout: 100_000 });
-  await ada.command('clock', 1);
+  await ada.command('clock', 1, 60);
+  await expect(page.getByText(start('story.first-night.wire'))).toBeVisible();
   await ada.command('give', item('crystal-receiver'), 1);
   await expect(page.getByText(start('story.first-night.carrier'))).toBeVisible();
   await tune(ada, 150);
