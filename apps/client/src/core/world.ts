@@ -7,7 +7,11 @@ import type { Net } from './net.ts';
 /** Others are shown this late, so that there is almost always a position on each side to interpolate. */
 const DELAY_MS = 150;
 const TICK_MS = 100;
-/** The server has stalled, or another one speaks: its time starts again. */
+/** A snapshot later than this leaves nothing to walk towards: what is left of `DELAY_MS` after one tick. */
+const SPARE_MS = DELAY_MS - TICK_MS;
+/** Once the line is quick again, others walk this much faster until they are on time, which nobody sees. */
+const CATCH_UP = 0.05;
+/** The server has stalled for long, or another one speaks: its time starts again. */
 const LATE_MS = 400;
 /** Farther than this, it is a teleport. */
 const JUMP_TILES = 4;
@@ -40,6 +44,8 @@ export class ClientWorld {
   #solid = new Map<number, number>();
   /** `performance.now()` at tick 0. */
   #began: number | undefined;
+  /** What could still be taken from it, in ms. */
+  #behind = 0;
   #stamps = 0;
 
   // Prediction.
@@ -155,12 +161,20 @@ export class ClientWorld {
     this.me.value = me && { id: me.id, kind: me.kind, def: me.def, comps: me.comps, shown: me.shown };
     this.revision.value++;
   }
-  /** The quickest snapshots give the time of the server: one that was held up on the way does not move anybody late. */
+  /**
+   * Sets the time of the server by the arrival of its snapshots. Late within the margin: nothing changes. Later: everybody
+   * already stands still for want of news, so time goes on from there instead of jumping at each snapshot.
+   */
   #follow(began: number): void {
     const before = this.#began;
-    if (before !== undefined && Math.abs(began - before) < LATE_MS) this.#began = Math.min(began, before + 0.5);
+    const late = began - (before ?? began);
+    if (before !== undefined && Math.abs(late) < LATE_MS) {
+      this.#began = late > SPARE_MS ? began - SPARE_MS : before;
+      this.#behind = Math.max(-late, 0);
+    }
     else {
       this.#began = began;
+      this.#behind = 0;
       for (const e of this.entities.values()) for (const sample of e.trail) sample.at += (before ?? began) - began;
     }
   }
@@ -225,16 +239,17 @@ export class ClientWorld {
         this.#net.send('move', m);
         this.#pending.push(m);
         // Offline, the avatar waits rather than walking into what it cannot know.
+        this.#before = this.#predicted;
         if (this.#pending.length > 40) this.#pending.length = 40;
-        else {
-          this.#before = this.#predicted;
-          this.#predicted = stepMovement(this.#predicted, m, this.#speed, this.blocked);
-        }
+        else this.#predicted = stepMovement(this.#predicted, m, this.#speed, this.blocked);
       } else this.#before = this.#predicted;
       this.#moving = active;
     }
     const fade = Math.exp(-ms / 90);
     this.#error = { x: this.#error.x * fade, y: this.#error.y * fade };
+    const gained = Math.min(this.#behind, ms * CATCH_UP);
+    this.#behind -= gained;
+    if (this.#began !== undefined) this.#began -= gained;
     const late = performance.now() - (this.#began ?? 0) - DELAY_MS;
     for (const e of this.entities.values()) {
       if (e.id === this.#id) {
