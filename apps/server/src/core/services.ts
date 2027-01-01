@@ -15,6 +15,8 @@ export class Services {
   #defined = new Map<string, Definition>();
   #running = new Map<string, number>();
   #starting = new Set<string>();
+  /** Times the state was dropped. */
+  #drops = 0;
   #topics = new Map<ReplicaTopic, Map<string, unknown>>();
   watchers = new Map<ReplicaTopic, ((key: string, value: unknown) => void)[]>();
 
@@ -35,6 +37,7 @@ export class Services {
     if (definition.persist) this.#core.persistence.hooks.push({ hook: definition.persist, active: () => this.#running.has(name) });
   }
   running = (): { name: string; epoch: number }[] => [...this.#running].map(([name, epoch]) => ({ name, epoch }));
+  /** Leases to keep, loading services included: those do not take calls or mail yet. */
   held = (): string[] => [...this.#running.keys(), ...this.#starting];
 
   /** What the other processes have already published, before the first tick. */
@@ -53,14 +56,19 @@ export class Services {
       if (this.#running.has(name) || this.#starting.has(name) || this.#core.stopping) continue;
       if (!(await bus.acquire(`service:${name}`))) continue;
       this.#starting.add(name);
+      const drops = this.#drops;
       try {
         const { rows } = await db.query<{ epoch: number }>('INSERT INTO services (name, epoch, owner) VALUES ($1, 1, $2) ON CONFLICT (name) DO UPDATE SET epoch = services.epoch + 1, owner = $2 RETURNING epoch', [name, config.id]);
         await definition.start(this.#handle());
+        if (drops !== this.#drops) {
+          definition.stop();
+          throw new Error('state dropped while loading');
+        }
         this.#running.set(name, rows[0]!.epoch);
         log('info', 'service started', { service: name });
       } catch (e) {
         log('error', 'service failed to start', { service: name, error: String((e as Error).stack) });
-        await bus.release(`service:${name}`);
+        await bus.release(`service:${name}`).catch(() => undefined);
       } finally {
         this.#starting.delete(name);
       }
@@ -71,13 +79,13 @@ export class Services {
     for (const name of this.#running.keys()) this.#core.guarded(`service ${name}`, () => this.#defined.get(name)!.tick?.(now));
   }
 
-  async stop(release: boolean): Promise<void> {
+  async stop(): Promise<void> {
     const names = [...this.#running.keys()];
     this.#running.clear();
-    for (const name of names) {
-      this.#core.guarded(`stop ${name}`, () => this.#defined.get(name)!.stop());
-      if (release) await this.#core.bus.release(`service:${name}`).catch(() => undefined);
-    }
+    this.#drops++;
+    // All of them before the first await: one that came back in between would be stopped with its new state.
+    for (const name of names) this.#core.guarded(`stop ${name}`, () => this.#defined.get(name)!.stop());
+    await Promise.all(names.map((name) => this.#core.bus.release(`service:${name}`).catch(() => undefined)));
   }
 
   async call(service: string, method: string, payload: unknown): Promise<unknown> {
@@ -86,7 +94,8 @@ export class Services {
     for (;;) {
       const [holder] = this.#running.has(service) ? [bus.id] : await bus.holders([`service:${service}`]);
       try {
-        if (holder) return await bus.call(holder, 'service', { service, method, payload }, CALL_TIMEOUT_MS);
+        // A dead one keeps its lease for a while: wait for the next.
+        if (holder && bus.peers.includes(holder)) return await bus.call(holder, 'service', { service, method, payload }, CALL_TIMEOUT_MS);
       } catch (e) {
         // Only when the service certainly did not run the method: a call must not count twice.
         if ((e as Error).message !== NOT_HERE) throw e;
