@@ -197,9 +197,9 @@ export function startle(s: AnimalState, strength: number): 'calm' | 'balks' | 't
 /** Tiles per second. Slower than any message in the air, faster than any messenger on the ground. */
 const FLIGHT_SPEED = 30;
 export const flightMs = (tiles: number, s: AnimalState, wind: number): number => Math.max(60_000, (tiles / (FLIGHT_SPEED * (0.8 + s.traits.yield / 250) * (1 - Math.min(0.4, wind * 0.02)))) * 1000);
-/** Chance that it never arrives, 0..0.6: distance, storm, night, and a bird that left hungry. */
+/** Chance that it never arrives, 0..0.6: next to nothing within sight of home, then distance, storm, night, and a bird that left hungry. */
 export const lossRisk = (tiles: number, s: AnimalState, storm: number, night: boolean): number =>
-  clamp((0.01 + tiles / 2_000_000 + storm * 0.25 + (night ? 0.08 : 0) + (s.food < 30 ? 0.1 : 0)) * (1.5 - s.traits.hardiness / 100), 0, 0.6);
+  clamp((Math.min(0.01, tiles / 100_000) + tiles / 2_000_000 + storm * 0.25 + (night ? 0.08 : 0) + (s.food < 30 ? 0.1 : 0)) * (1.5 - s.traits.hardiness / 100), 0, 0.6);
 
 /** Eight winds, clockwise from the north, for what a dog points at. */
 export const WINDS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const;

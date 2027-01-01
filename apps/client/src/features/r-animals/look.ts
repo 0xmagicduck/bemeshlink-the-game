@@ -19,9 +19,9 @@ export const timeLeft = (t: ClientContext['t'], ms: number): string => {
   const [h, m] = [Math.floor(minutes / 60), minutes % 60];
   return h === 0 ? t('animals.minutes', { n: m }) : m === 0 ? t('animals.hoursOnly', { h }) : t('animals.hours', { h, m: String(m).padStart(2, '0') });
 };
-/** Key of the sentence that says what is most pressing. */
-export function says(info: Info | undefined, { near, young, night }: { near: boolean; young: boolean; night: boolean }): string {
-  if (!info) return near ? 'animals.says.looking' : 'animals.says.far';
+/** Key of the sentence that says what is most pressing; nothing when all is well. */
+export function says(info: Info | undefined, { near, young, night, theirs }: { near: boolean; young: boolean; night: boolean; theirs?: boolean }): string | undefined {
+  if (!info) return !near ? 'animals.says.far' : theirs ? 'animals.says.theirs' : 'animals.says.looking';
   const { needs } = info;
   if (needs.health < 50) return 'animals.says.ill';
   if (needs.water < 40) return 'animals.says.water';
@@ -29,5 +29,5 @@ export function says(info: Info | undefined, { near, young, night }: { near: boo
   if (needs.warmth < 40) return 'animals.says.warmth';
   if (info.dueAt !== undefined) return 'animals.says.due';
   if (info.trust < KEEPS) return 'animals.says.shy';
-  return young ? 'animals.says.young' : night ? 'animals.says.night' : 'animals.says.well';
+  return young ? 'animals.says.young' : night ? 'animals.says.night' : undefined;
 }

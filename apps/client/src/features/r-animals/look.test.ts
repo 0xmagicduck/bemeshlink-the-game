@@ -12,8 +12,9 @@ test('the sheet says what is most pressing', () => {
   expect(says(info({ water: 10, food: 5 }), here)).toBe('animals.says.water');
   expect(says(info({ health: 49, water: 10 }), here)).toBe('animals.says.ill');
   expect(says(info({}, { trust: 20 }), here)).toBe('animals.says.shy');
-  expect(says(info({}), here)).toBe('animals.says.well');
+  expect(says(info({}), here)).toBe(undefined);
   expect(says(undefined, { ...here, near: false })).toBe('animals.says.far');
+  expect(says(undefined, { ...here, theirs: true })).toBe('animals.says.theirs');
 });
 
 test('every picture the renderer asks for is in the atlas, whatever the species, the coat, the side and the step', () => {

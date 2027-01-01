@@ -38,6 +38,8 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
   const me = ctx.state.me.value?.id;
   const young = age === 'young';
   const near = s.near(e);
+  // The server tells nothing of an animal that answers to somebody else, his clan apart.
+  const theirs = !info && keeper !== undefined && keeper !== me;
   const ready = info && !young && info.trust >= KEEPS ? info.harvest.filter((h) => h.readyAt <= now) : [];
   const cure = s.carried((i) => !!content.items.byId(i)?.tags?.includes('medicine'));
   const hurt = !!info && (info.needs.health < 60 || (!!hp && hp.now < hp.max));
@@ -47,6 +49,7 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
   // One lamp on the sheet: care first, then what there is to take.
   const first = hurt && cure ? 'cure' : info && (info.needs.food < 70 || info.trust < KEEPS) ? 'feed' : ready.length ? 'harvest' : pigeon ? 'write' : '';
   const tone = (one: string): 'primary' | 'plain' => (one === first ? 'primary' : 'plain');
+  const need = says(info, { near, young, night: isNight(now, e.shown.x), theirs });
   const item = (id: number): string => ctx.name(content.items.byId(id));
   return (
     <>
@@ -57,7 +60,7 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
           <p>{animal!.name ? t('animals.line', { species: ctx.name(def), age: t(`animals.age.${age}`) }) : t(`animals.age.${age}`)}</p>
         </div>
       </header>
-      <p class="beast-says">{t(says(info, { near, young, night: isNight(now, e.shown.x) }), { time: timeLeft(t, (info?.dueAt ?? now) - now) })}</p>
+      <p class="beast-says">{need ? t(need, { time: timeLeft(t, (info?.dueAt ?? now) - now) }) : def.desc?.[ctx.lang.value]}</p>
       {info && (
         <div class="beast-needs">
           {(['food', 'water', 'warmth', 'health'] as const).map((n) => <Progress key={n} label={t(`animals.need.${n}`)} value={info.needs[n]} max={100} low={info.needs[n] < 40} reading={t(word(n, info.needs[n]))} />)}
@@ -69,8 +72,8 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
         {hurt && cure && <Button tone={tone('cure')} onClick={() => send('inv.useOn', { container: cure.container, slot: cure.slot, entity: e.id })}>{t('animals.cure', { item: item(cure.stack.item) })}</Button>}
         {ready.length > 0 && <Button tone={tone('harvest')} onClick={() => send('animal.harvest', { entity: e.id })}>{t('animals.harvest')}</Button>}
         {pigeon && <Button tone={tone('write')} onClick={() => ctx.ui.open('r-animals.write')}>{t('animals.write')}</Button>}
-        <Button tone={tone('feed')} onClick={() => send('animal.feed', { entity: e.id })}>{t('animals.feed')}</Button>
-        <Button aria-pressed={led !== undefined && led === me} onClick={() => send('animal.lead', { entity: e.id, on: led !== me })}>{t(led === me ? 'animals.letGo' : 'animals.lead')}</Button>
+        {!theirs && <Button tone={tone('feed')} onClick={() => send('animal.feed', { entity: e.id })}>{t('animals.feed')}</Button>}
+        <Button aria-pressed={led !== undefined && led === me} onClick={() => send('animal.lead', { entity: e.id, on: led !== me })}>{t(led === me ? 'animals.letGo' : theirs ? 'animals.askRope' : 'animals.lead')}</Button>
         {scent && <Button onClick={() => send('inv.useOn', { container: scent.container, slot: scent.slot, entity: e.id })}>{t('animals.smell', { item: item(scent.stack.item) })}</Button>}
         {gear.includes('bags') && <Button onClick={() => (send('container.open', { entity: e.id }), ctx.ui.open('bag'))}>{t('animals.openBags')}</Button>}
       </div>
@@ -129,7 +132,7 @@ function Lineage({ s, e, def, info }: { s: Stock; e: ClientEntity; def: AnimalDe
               const known = infos.value.get(o.id)?.traits;
               return {
                 id: o.id, title: s.nameOf(o), detail: known ? t('animals.mate.traits', { h: known.hardiness, y: known.yield, t: known.temper }) : t('animals.mate.unknown'),
-                picture: <canvas aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, `animals.${coatKey(def, o.comps.animal?.coat ?? 0)}`))} />, end: t('animals.breedWith'), onSelect: () => ctx.send('animal.breed', { a: e.id, b: o.id }),
+                picture: <canvas aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, `animals.${coatKey(def, o.comps.animal?.coat ?? 0)}`))} />, end: <u>{t('animals.breedWith')}</u>, onSelect: () => ctx.send('animal.breed', { a: e.id, b: o.id }),
               };
             })}
           />

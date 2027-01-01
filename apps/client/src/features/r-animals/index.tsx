@@ -51,8 +51,9 @@ export const feature: ClientFeature = {
     });
 
     const whistle = (): void => {
-      if (!ctx.state.playing.peek()) return;
-      ctx.sound.cue('animal.whistle', { ...(ctx.state.me.peek() && { at: ctx.state.me.peek()!.shown }) });
+      const here = ctx.state.entities.get(ctx.state.me.peek()?.id ?? 0);
+      if (!here || !ctx.state.playing.peek()) return;
+      ctx.sound.cue('animal.whistle', { at: here.shown });
       ctx.send('animal.whistle', {});
     };
     ctx.keys.bind('KeyH', 'animals.whistle', whistle);

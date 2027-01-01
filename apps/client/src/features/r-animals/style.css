@@ -1,10 +1,11 @@
 .beast { display: flex; align-items: end; gap: 1rem; }
 /* It stands on the sheet as on the ground: one contour under its feet. */
-.beast canvas { flex: none; width: auto; height: auto; zoom: 2; max-width: 5.5rem; image-rendering: pixelated; border-bottom: 1px solid var(--contour); }
+.beast canvas { flex: none; width: auto; height: auto; zoom: 2; max-width: 9rem; image-rendering: pixelated; border-bottom: 1px solid var(--contour); }
 .beast h2 { overflow-wrap: anywhere; }
 .beast p, .beast-note { color: var(--muted); }
 .beast-says { font: italic 1.125rem/1.35 var(--names); max-width: 40ch; }
 .beast-needs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: 0.75rem 1.25rem; }
+.beast-needs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .beast-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .beast-part { display: grid; gap: 0.75rem; }
 .beast-traits { margin: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 0.75rem; }
@@ -36,3 +37,4 @@
 .letter-blank textarea { width: 100%; resize: none; padding: 0; border: 0; background: none; color: var(--ink); font: 1.1875rem/1.4 var(--names); }
 .letter-blank:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
 .letter-blank textarea:focus-visible { outline: none; }
+.beast-whistle { background: var(--ink); font-weight: 400; }

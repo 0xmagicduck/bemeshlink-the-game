@@ -41,7 +41,11 @@ export function createStock(ctx: ClientContext): Stock {
   return {
     ctx, infos, letters, chosen, def,
     mine: (e) => e.kind === 'animal' && e.comps.animal?.keeper !== undefined && (e.comps.animal.keeper === ctx.state.me.value?.id || infos.value.has(e.id)),
-    near: (e, tiles = 3) => !!ctx.state.me.value && distance(ctx.state.me.value.shown, e.shown) <= tiles,
+    near(e, tiles = 3) {
+      // The signal of the player keeps the place of its last change: where he stands is in the list.
+      const here = ctx.state.entities.get(ctx.state.me.value?.id ?? 0);
+      return !!here && distance(here.shown, e.shown) <= tiles;
+    },
     nameOf: (e) => e.comps.animal?.name ?? ctx.name(def(e)),
     carried(fits) {
       const all = own.value.flatMap((c) => c.slots.flatMap((stack, slot) => (stack && fits(stack.item) ? [{ container: c.id, slot, stack, held: c.kind === 'hotbar' && slot === ctx.state.hold.value }] : [])));

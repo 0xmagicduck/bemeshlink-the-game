@@ -10,7 +10,9 @@ import { type Way, coatKey, poseKey, wayOf } from './look.ts';
 const STRIDE = 0.42;
 const VOICE_MS = 380;
 const MEAL_MS = 1600;
-const TACK = ['bags', 'harness', 'saddle'] as const;
+/** From the back to the front; facing us, the body comes between the saddle and the harness: a neck hides what is on a back. */
+const TACK = ['bags', 'saddle', 'harness'] as const;
+const BEHIND = 2;
 type Motion = { at: Vec; way: Way; gone: number; step: number; idle: number; age: number; seq: number | undefined; act: string; since: number };
 
 const riddenBy = ({ comps: { carrier } }: ClientEntity): boolean => !!carrier?.riders.some(Boolean);
@@ -18,9 +20,11 @@ const riddenBy = ({ comps: { carrier } }: ClientEntity): boolean => !!carrier?.r
 /** Animals from four sides, what they wear, and the cues of their voices and hooves for whoever makes them heard. */
 export function drawAnimals({ scene, sprites, sound, state }: ClientContext): void {
   const motions = new WeakMap<Container, Motion>();
+  const parts = new WeakMap<Container, Sprite[]>();
   scene.draw('animal', {
     create: (e) => {
       const view = new Container({ children: [new Sprite(), ...TACK.map(() => new Sprite())] });
+      parts.set(view, view.children.slice() as Sprite[]);
       motions.set(view, { at: { ...e.shown }, way: wayOf(e.comps.dir ?? 0), gone: 0, step: 0, idle: 0, age: (e.id % 16) * 130, seq: e.comps.act?.seq, act: '', since: Infinity });
       return view;
     },
@@ -55,7 +59,7 @@ export function drawAnimals({ scene, sprites, sound, state }: ClientContext): vo
       const eats = m.act === 'eat' && m.since < MEAL_MS;
       const low = !still() && (eats ? m.since % 400 < 220 : mood === 'sleeping' ? m.age % 3600 > 1500 : m.age % 2200 > 1400);
       const pose = m.step === 1 || m.step === 3 ? `.walk.${m.step}` : m.step === 2 ? '' : low ? '.rest' : '';
-      const [body, ...tack] = view.children as Sprite[];
+      const [body, ...tack] = parts.get(view)!;
       const put = (s: Sprite, key: string): void => {
         const texture = sprites.get(key);
         if (s.texture !== texture) s.texture = texture;
@@ -71,6 +75,8 @@ export function drawAnimals({ scene, sprites, sound, state }: ClientContext): vo
         put(s, poseKey(`${def.key}.${gear}`, m.way, ''));
         s.y = body!.y - (m.step % 2);
       });
+      const at = m.way === 'down' ? BEHIND : 0;
+      if (view.getChildIndex(body!) !== at) view.setChildIndex(body!, at);
       view.scale.set(animal.age === 'young' ? 0.7 : 1);
       // Coming towards us, its head hides the knees of its rider. The scene gives whole numbers, and only when they change.
       const front = m.way === 'down' && riddenBy(e);
