@@ -93,7 +93,7 @@ export const module: ServerModule = {
 
     ctx.onEffect('radio.fact', ({ id: player }, fact) => {
       if ('received' in fact) ctx.events.emit('radio.received', { player, ...fact.received });
-      else ctx.events.emit('radio.delivered', { player, hops: fact.delivered.hops });
+      else ctx.events.emit('radio.delivered', { player, ...fact.delivered });
     });
     const receivers = new Map<number, Receiver & { at: number }>();
     ctx.defineService('radio', {
@@ -104,6 +104,9 @@ export const module: ServerModule = {
         'node.remove': notBuilt,
         'node.power': notBuilt,
         linked: notBuilt,
+        person: notBuilt,
+        'beacon.say': notBuilt,
+        'payload.send': notBuilt,
         'channel.set': notBuilt,
         'channel.remove': notBuilt,
         'notice.send': notBuilt,

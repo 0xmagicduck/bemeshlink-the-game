@@ -42,3 +42,9 @@ Criteria:
 - a house of 500 pieces and a street of 20 houses keep tick and display within budget, with figures;
 - e2e: enter a ruin, climb a floor, search it; build and furnish a two-floor house, invite someone, refuse somebody else;
 - captures at both sizes of a ruin, a modest home and a rich one, passing the quality gate of `docs/DESIGN.md`.
+
+## Contracts
+
+- `ctx.terrain.refine` shapes an interior before the changes of the players are applied, identically in the neighbouring process. `zones.preload` reads `home_rights` before the zone exists.
+- You answer `homeRights`: lot G grants what the bits allow. `ctx.roomOf` gives the room for the question `room`.
+- Your grounds are the bytes 176 to 239. Draw your furniture with a filter on `def`: `structure` is shared.

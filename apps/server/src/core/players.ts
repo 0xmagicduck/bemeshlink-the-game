@@ -1,5 +1,5 @@
 import {
-  type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
+  COMPONENT_BIT, type ClientMessage, type Components, DRIVER, type Effects, type EntityKind, FLAG, GEAR_SLOTS, type ItemStack, MOVE_STEP_MS, type PartialComponents, type Pos, type Vec, WALK_SPEED, type Weather, clampY, indexInChunk,
   indexInZone, CHUNK_AREA, CHUNK_TILES, ZONE_CHUNKS, chunkOf, chunkOrigin, distance, stepMovement, wrapX, zoneIdAt,
 } from '@bml/shared';
 import type { Core } from './core.ts';
@@ -236,6 +236,7 @@ export class Players {
   }
   async #handoff(group: Ent[], target: string): Promise<void> {
     const { world, persistence, bus, log } = this.#core;
+    for (const e of group) if (e instanceof PlayerEnt) this.#core.emit('player.departed', { player: e.id });
     for (const e of group) {
       e.frozen = true;
       this.#waiting.set(e.id, []);
@@ -286,6 +287,7 @@ export class Players {
     const { world } = this.#core;
     const pos = group[0]!.comps.pos!;
     if (!world.zones.has(zoneIdAt(pos.x, pos.y))) throw new Error('zone not simulated here');
+    const fresh: Ent[] = [];
     for (const s of group) {
       const existing = world.entities.get(s.id);
       // Received twice, or read from PostgreSQL with its zone: what is here may have changed since.
@@ -295,7 +297,9 @@ export class Players {
       Object.assign(e, { data: s.data, containers: s.containers, speeds: new Map(s.speeds), persistent: !s.player }, s.player);
       world.add(e);
       if (e instanceof PlayerEnt) this.#announce(e);
+      fresh.push(e);
     }
+    for (const e of fresh) if (e instanceof PlayerEnt) this.#core.emit('player.arrived', { player: e.id });
     for (const { id, waiting } of group) {
       for (const w of waiting) {
         if (w.t === 'intent') this.intent(id, w.m, 0);
@@ -375,7 +379,8 @@ export class Players {
       this.#terrain(p);
       if (tick % 10 === p.id % 10) this.#weather(p, now);
       const carrier = riding.carrierOf(p);
-      const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty;
+      // Pushed or carried without a step of his own: his client only knows it from here.
+      const moved = p.seq !== p.ackedSeq || p.reset || carrier?.dirty || (p.dirty & COMPONENT_BIT.pos) !== 0;
       const bytes = writeSnapshot(world, tick, {
         known: p.known,
         chunks: chunksAround(p.pos, SIGHT_CHUNKS),

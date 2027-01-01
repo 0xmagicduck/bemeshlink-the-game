@@ -4,14 +4,19 @@ import { type Infer, type Message, array, bool, i8, messageTable, oneOf, optiona
 const none = struct({});
 const slotRef = { container: c.id, slot: c.slot };
 const password = str(128);
+/** What a treaty or a war asks for. */
+const tribute = optional(array(c.goods, 4));
 const tile = { x: varint, y: varint };
 
 /**
  * Intents. The server checks everything: range, cooldown, ownership, quantity. Unless noted "gateway", an intent is
  * handled in the process that owns the player (`ctx.intent`). Append only within a release.
+ *
+ * "Lot X" is the only lot that registers the handlers of a section. Those marked "shared" take one handler per lot
+ * (`ctx.use`): each answers true when the use is its own.
  */
 export const CLIENT_MESSAGES = {
-  // Session, handled at the gateway (`ctx.session`): there may be no player yet.
+  // Session, lot L, handled at the gateway (`ctx.session`): there may be no player yet.
   hello: struct({ version: u16, lang: oneOf(['fr', 'en']) }),
   ping: struct({ t: varint }),
   'session.guest': struct({ name: optional(c.name) }),
@@ -27,12 +32,14 @@ export const CLIENT_MESSAGES = {
   'account.delete': struct({ confirm: c.name, password: optional(password) }),
   /** A position already blurred in the browser (`blurPosition`). */
   'spawn.choose': struct({ pos: position }),
-  'block.set': struct({ player: c.id, on: bool }),
-  'report.send': struct({ player: c.id, reason: oneOf(['insult', 'harassment', 'cheating', 'privacy', 'other']), text: str(500), message: optional(c.id) }),
+  /** `who` comes back as it was given, in `block.list`. */
+  'block.set': struct({ who: c.person, on: bool }),
+  /** With `message`, a radio message he received, its author is the one reported, whatever `who` says. */
+  'report.send': struct({ who: c.person, reason: oneOf(['insult', 'harassment', 'cheating', 'privacy', 'other']), text: str(500), message: optional(c.id) }),
   /** Admin tools, and test commands when the server runs in test mode. */
   'admin.command': struct({ name: str(32), args: array(str(200), 8) }),
 
-  // Movement: one intent per fixed step of MOVE_STEP_MS while a direction is held, then one with a null direction.
+  // Movement, core: one intent per fixed step of MOVE_STEP_MS while a direction is held, then one with a null direction.
   move: struct({ seq: varint, dx: i8, dy: i8, run: bool }),
   /** Facing without moving, to aim. */
   face: struct({ dir: u8 }),
@@ -40,32 +47,37 @@ export const CLIENT_MESSAGES = {
   climb: struct(tile),
   /** Opens or closes a door that belongs to the map. Those players built: `build.toggle`. */
   'door.toggle': struct(tile),
+  /** Lot H. */
   sneak: struct({ on: bool }),
+  /** Lot F: indexes into its tables. */
   'look.set': struct({ look: c.look }),
 
   /** Voice range only: there is no other chat without a radio. */
   talk: struct({ text: str(200) }),
 
-  // Inventory. A split is a move of part of a stack to an empty slot; equipping is a move to the `gear` container.
+  // Inventory, core. A split is a move of part of a stack to an empty slot; equipping is a move to the `gear` container.
   'inv.move': struct({ from: struct(slotRef), to: struct(slotRef), qty: u16 }),
   'inv.drop': struct({ ...slotRef, qty: u16 }),
   'inv.pickup': struct({ entity: c.id }),
-  /** Eat, drink, bandage, read. */
+  /** Shared. Eat, drink, bandage (G), read (O). The three `inv.use*` only reach a handler with a slot the player can handle. */
   'inv.use': struct(slotRef),
-  /** Plant, fill a bottle, prospect. */
+  /** Shared. Plant, fill a bottle (G), sample the rock (P). */
   'inv.useAt': struct({ ...slotRef, ...tile }),
-  /** Refuel, repair, heal someone, load a machine, pair a radio. */
+  /**
+   * Shared. Refuel, repair, heal someone (G), load a machine (P), pair a radio (D), feed a trough (R). A radio cable (D)
+   * is laid by using it on one node, then on the other.
+   */
   'inv.useOn': struct({ ...slotRef, entity: c.id }),
   'container.open': struct({ entity: c.id }),
   'container.close': struct({ container: c.id }),
   /** Hotbar slot held in hand. */
   hold: struct({ slot: c.slot }),
 
-  // Gathering repeats until it is stopped, the object is exhausted or the player moves.
+  // Gathering, lot G, repeats until it is stopped, the object is exhausted or the player moves.
   'gather.start': struct(tile),
   'gather.stop': none,
 
-  // Homes. Furniture is made of structures: `build.place` and `build.remove`, which gives the piece back.
+  // Homes, lot Q. Furniture is made of structures: `build.place` and `build.remove`, which gives the piece back.
   /** In editing mode, each change can be undone until it is left. */
   'home.edit': struct({ on: bool }),
   /** Moves a piece with what it holds, in one step. */
@@ -86,7 +98,7 @@ export const CLIENT_MESSAGES = {
   'home.note': struct({ entity: c.id, text: str(140) }),
   'home.notes': struct({ entity: c.id }),
 
-  // Mines. Props, ladders, rails, lifts, pumps and drills are structures: `build.place`, then `build.toggle`.
+  // Mines, lot P. Props, ladders, rails, lifts, pumps and drills are structures: `build.place`, then `build.toggle`.
   /** Repeated like gathering. `down` and `up` open a shaft. */
   'dig.start': struct({ ...tile, way: oneOf(['side', 'down', 'up']) }),
   'dig.stop': none,
@@ -96,23 +108,24 @@ export const CLIENT_MESSAGES = {
   'rail.switch': struct({ entity: c.id, dir: u8 }),
   'lift.go': struct({ entity: c.id, level: i8 }),
 
-  // Crafting. Without a station: by hand.
+  // Crafting, lot G. Without a station: by hand.
   'craft.queue': struct({ recipe: c.def, times: u8, station: optional(c.id) }),
   'craft.cancel': struct({ index: u8, station: optional(c.id) }),
   'craft.collect': struct({ station: c.id }),
 
-  // Building, claims, power.
+  // Building, claims, power: lot G.
   'build.place': struct({ structure: c.def, ...tile, rot: c.rotation }),
   'build.remove': struct({ entity: c.id }),
   'build.repair': struct({ entity: c.id }),
   'build.upgrade': struct({ entity: c.id }),
-  /** Door, switch, trap, lamp, machine. */
+  /** Shared. Door, switch, trap, lamp (G), lift, pump, drill (P). */
   'build.toggle': struct({ entity: c.id, on: bool }),
   'build.access': struct({ entity: c.id, access: c.structureAccess }),
   'build.label': struct({ entity: c.id, label: c.name }),
   /** A claim is laid down with `build.place`, refused until the warning about real addresses is acknowledged. */
   'claim.acknowledge': none,
   'claim.info': struct({ entity: c.id }),
+  /** Somebody in voice range, or already in the list. */
   'claim.share': struct({ entity: c.id, player: c.id, on: bool }),
   'power.link': struct({ from: c.id, to: c.id, on: bool }),
   'power.info': struct({ entity: c.id }),
@@ -122,13 +135,13 @@ export const CLIENT_MESSAGES = {
   'home.set': struct({ entity: c.id }),
   rest: struct({ on: bool, entity: optional(c.id) }),
 
-  /** One mechanism for vehicles and mounts. The first seat free is taken; `move` then drives, from seat 0. */
+  /** Core. One mechanism for vehicles and mounts. The first seat free is taken; `move` then drives, from seat 0. */
   'ride.mount': struct({ entity: c.id }),
   'ride.dismount': none,
   /** Hitches a cart behind a carrier, or lets it go. */
   'ride.hitch': struct({ carrier: c.id, cart: optional(c.id) }),
 
-  // Animals.
+  // Animals, lot R.
   'animal.info': struct({ entity: c.id }),
   /** With the item held. Feeding a wild one is how it is tamed. */
   'animal.feed': struct({ entity: c.id }),
@@ -144,20 +157,26 @@ export const CLIENT_MESSAGES = {
   /** Lets a pigeon go, with a letter for the loft where it was raised. Not a radio message: no node, no signal, no trace. */
   'letter.send': struct({ pigeon: c.id, text: str(280) }),
   'letter.list': struct({ before: optional(c.id) }),
+  // Fast travel, lot G.
   'travel.list': none,
   'travel.go': struct({ base: c.id }),
 
-  // Combat. The server computes the hits; the client only gives a direction.
+  // Combat, lot H. The server computes the hits; the client only gives a direction.
   'attack.melee': struct({ dir: u8 }),
   'attack.ranged': struct({ dir: u8 }),
   'attack.block': struct({ on: bool }),
   reload: none,
+  /** Lot G, like everything after `player.died`. */
   respawn: struct({ at: oneOf(['base', 'here']), base: optional(c.id) }),
 
+  // Merchants, lot H. Lot N moves the prices by answering `price`.
   'shop.open': struct({ npc: c.id }),
-  'shop.buy': struct({ npc: c.id, offer: u16, times: u8 }),
-  'shop.sell': struct({ npc: c.id, ...slotRef, qty: u16 }),
+  /** `revision` is the one the player saw: a price changed at the last moment makes it fail. */
+  'shop.buy': struct({ npc: c.id, offer: u16, times: u8, revision: u16 }),
+  'shop.sell': struct({ npc: c.id, ...slotRef, qty: u16, revision: u16 }),
 
+  // Economy, lot N. Goods never travel by themselves: what is sold, owed or locked waits in a stall, within reach of who
+  // comes for it.
   // Trade between two players side by side, in the same process. Any change of an offer raises the revision and unlocks both sides.
   'trade.ask': struct({ player: c.id }),
   'trade.answer': struct({ player: c.id, accept: bool }),
@@ -180,18 +199,21 @@ export const CLIENT_MESSAGES = {
   'notice.withdraw': struct({ notice: c.id }),
   'notice.list': none,
 
-  /** The pay goes to escrow at once. `to`: offered to one player in voice range or a radio contact. */
-  'contract.offer': struct({ terms: c.contractTerms, pay: array(c.goods, 4), deposit: array(c.goods, 4), hours: u16, to: optional(c.id) }),
-  /** Locks the deposit. */
+  /** Within reach of the stall `entity`: the pay goes to escrow at once, and is reached nowhere else. `to`: offered to one player only. */
+  'contract.offer': struct({ entity: c.id, terms: c.contractTerms, pay: array(c.goods, 4), deposit: array(c.goods, 4), hours: u16, to: optional(c.person) }),
+  /** At the stall of the contract: the deposit is locked there. */
   'contract.sign': struct({ contract: c.id }),
   /** Asks the server to check what was done, at the place where it can be seen. */
   'contract.prove': struct({ contract: c.id, entity: optional(c.id) }),
+  /** At the stall of the contract, once it is over: takes what it owes to the player. */
+  'contract.collect': struct({ contract: c.id }),
   'contract.cancel': struct({ contract: c.id }),
   'contract.list': none,
 
-  // Radio. `node` is a radio node the player owns, wears or stands next to.
+  // Radio, lot D. `node` is a radio node the player owns, wears or stands next to.
   'radio.power': struct({ node: c.id, on: bool }),
   'radio.tune': struct({ node: c.id, band: oneOf(c.RADIO_BANDS), /** kHz */ freq: u32 }),
+  /** A callsign belongs to one player: refused when a node of somebody else carries it. */
   'radio.configure': struct({ node: c.id, callsign: c.name, txPower: u8, /** Aim of a directional antenna */ azimuth: u8, relay: bool }),
   /** `ref` is chosen by the client and comes back in `radio.progress`. */
   'radio.send': struct({ node: c.id, ref: varint, to: c.radioTarget, text: str(160) }),
@@ -213,11 +235,12 @@ export const CLIENT_MESSAGES = {
   'radio.map': none,
   'radio.cards': struct({ before: optional(c.id) }),
 
+  // Clans, lot I.
   'clan.create': struct({ name: c.name, tag: str(5), color: u32 }),
   'clan.settings': struct({ color: u32, motto: str(140) }),
   'clan.disband': none,
-  /** The invited player must be in voice range or a radio contact. */
-  'clan.invite': struct({ player: c.id }),
+  /** In voice range, or by radio: the invitation is then a message that may be lost (`payload.send`). */
+  'clan.invite': struct({ who: c.person }),
   'clan.answer': struct({ clan: c.id, accept: bool }),
   'clan.leave': none,
   'clan.kick': struct({ player: c.id }),
@@ -225,14 +248,23 @@ export const CLIENT_MESSAGES = {
   'clan.role.delete': struct({ role: c.id }),
   'clan.role.assign': struct({ player: c.id, role: c.id }),
   'clan.leader': struct({ player: c.id }),
+  /**
+   * A clan has one treasury structure (`StructureDef.category` `treasury`). Deposit, withdrawal, payout and collection are
+   * refused out of its reach: goods are where they are, and two members far apart exchange nothing through it.
+   */
   'clan.deposit': struct({ ...slotRef, qty: u16 }),
   'clan.withdraw': struct({ item: c.def, qty: u16 }),
-  /** Share of each sale made at a stall inside the territory, rounded down, paid in the goods of the sale. */
+  /**
+   * Share of each sale made at a stall inside the territory, rounded down, paid in the goods of the sale. It waits in the
+   * `tax` container of the stall until a member with the right carries it to the treasury.
+   */
   'clan.tax': struct({ percent: u8 }),
   /** Weight of a member when the treasury is shared out; 0 = nothing. */
   'clan.share': struct({ player: c.id, weight: u8 }),
-  /** Shares goods of the treasury out between the members, by weight. What does not divide stays. */
+  /** Shares goods of the treasury out between the members, by weight. What does not divide stays; each comes for his. */
   'clan.payout': struct({ goods: array(c.goods, 8) }),
+  /** Takes one's shares, kept in the treasury until then. */
+  'clan.collect': none,
   'clan.log': struct({ before: optional(c.id) }),
   'clan.territory': struct({ claim: c.id, on: bool }),
   'clan.key.rotate': none,
@@ -241,13 +273,14 @@ export const CLIENT_MESSAGES = {
   'diplomacy.answer': struct({ proposal: c.id, accept: bool }),
   'diplomacy.break': struct({ clan: c.id }),
   'diplomacy.log': struct({ before: optional(c.id) }),
-  'war.declare': struct({ clan: c.id, slot: c.raidSlot, goal: oneOf(['raids', 'territory', 'tribute']) }),
+  'war.declare': struct({ clan: c.id, slot: c.raidSlot, goal: oneOf(c.WAR_GOALS), /** With the goal `tribute` */ tribute }),
   'war.surrender': struct({ war: c.id }),
 
+  // Director, lot J.
   'chronicle.read': struct({ before: optional(c.id) }),
   'city.list': none,
   'city.contribute': struct({ city: c.id, ...slotRef, qty: u16 }),
-  // Stories. Progress is never sent by the client: only what the player says, shares or decides.
+  // Stories, lot O. Progress is never sent by the client: only what the player says, shares or decides.
   'dialogue.open': struct({ npc: c.id }),
   /** `line` is the one on screen: answering one that has just changed fails. */
   'dialogue.choose': struct({ npc: c.id, line: str(48), choice: str(48) }),
@@ -255,13 +288,13 @@ export const CLIENT_MESSAGES = {
   'story.choose': struct({ story: c.def, step: str(48), choice: str(48) }),
   'notebook.read': struct({ before: optional(c.id) }),
   /** Shows a fragment to someone in voice range, or sends it with a radio node. Both keep a copy. */
-  'fragment.share': struct({ fragment: c.def, to: union({ hand: { player: c.id }, radio: { node: c.id, contact: c.id } }) }),
+  'fragment.share': struct({ fragment: c.def, to: union({ hand: { player: c.id }, radio: { node: c.id, callsign: c.name } }) }),
   /** Puts one's own fragment beside the one of a player side by side. He has to agree. */
   'fragment.combine': struct({ player: c.id, mine: c.def, theirs: c.def }),
   'fragment.answer': struct({ player: c.id, accept: bool }),
   /** The voice of a station the player holds, in a collective choice. */
   'chapter.vote': struct({ chapter: c.def, option: str(48), node: c.id }),
-  /** A step of the onboarding was done; the server only stores it. */
+  /** Lot K. A step of the onboarding was done; the server only stores it. */
   'guide.done': struct({ step: str(32) }),
 };
 

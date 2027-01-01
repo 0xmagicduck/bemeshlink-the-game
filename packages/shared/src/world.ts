@@ -1,4 +1,4 @@
-import { type Pos, CHUNK_TILES, MIN_LEVEL, WORLD_TILES, ZONE_CHUNKS, ZONE_TILES } from './coords.ts';
+import { type Pos, CHUNK_TILES, MIN_LEVEL, WORLD_TILES, WORLD_ZONES, ZONE_CHUNKS, ZONE_TILES, zoneOf } from './coords.ts';
 
 /** Place of interest found by the generator, for the lots that populate the world. */
 export type Poi = { kind: 'village' | 'city' | 'ruin' | 'cave' | 'dungeon' | 'camp' | 'mast' | 'boss'; x: number; y: number; level: number; radius: number; name?: string };
@@ -11,6 +11,16 @@ export type ZoneTerrain = {
   biomes: Uint8Array;
   pois: Poi[];
 };
+/**
+ * Region of a zone: a cell of 16 x 16 zones, about 25 km in Belgium. Key of the `region` replica, and the grain at which the
+ * director thinks.
+ */
+export const REGION_ZONES = 16;
+export const regionOf = (zone: number): number => {
+  const { x, y } = zoneOf(zone);
+  return Math.floor(y / REGION_ZONES) * (WORLD_ZONES / REGION_ZONES) + Math.floor(x / REGION_ZONES);
+};
+
 export const ZONE_AREA = ZONE_TILES * ZONE_TILES;
 export const emptyTerrain = (): ZoneTerrain => ({ ground: new Uint8Array(ZONE_AREA), objects: new Uint16Array(ZONE_AREA), biomes: new Uint8Array(ZONE_CHUNKS * ZONE_CHUNKS), pois: [] });
 

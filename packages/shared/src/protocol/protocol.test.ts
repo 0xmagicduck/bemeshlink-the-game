@@ -54,6 +54,13 @@ test('components: a mask limits a delta, and a removed one is distinct from an u
   expect(Object.keys(p.COMPONENTS).length).toBeLessThanOrEqual(31);
 });
 
+test('a character is heard as a key to translate, and a person on the air is named by his callsign only', () => {
+  const line: p.Spoken = [{ t: 'line', text: { key: 'story.keeper.hello', params: [{ key: 'who', value: { t: 'character', v: 7 } }] } }];
+  expect(roundTrip(p.spoken, line)).toEqual(line);
+  const report = { who: { t: 'radio', callsign: 'K7-Ada' }, reason: 'insult', text: '', message: 12 } as const;
+  expect(p.clientProtocol.decode(p.clientProtocol.encode('report.send', report)).data).toEqual(report);
+});
+
 test('a frame is a list of messages', () => {
   const { encode, decodeAll } = p.serverProtocol;
   const a = encode('pong', { t: 5 });

@@ -10,7 +10,7 @@ The world is the Web Mercator square cut into game tiles.
 | chunk | 18 | 32×32 tiles | 2^18 |
 | zone | 14 | 512×512 tiles, 16×16 chunks | 2^14 |
 
-**Levels.** The world has floors: 0 is the ground, down to −15 and up to +7, on the same grid. A position is `x, y, level`; chunk ids and tile keys carry the level. Zones and leases do not: one process owns a zone with all its levels. A level is generated only when somebody needs it (`ctx.zones.onLevel`) and the area of interest covers one level. Ladders and ramps change level through the core; animals and vehicles only take ramps. Rock stops radio: the loss per level is part of the link budget.
+**Levels.** The world has floors: 0 is the ground, down to −15 and up to +7, on the same grid. A position is `x, y, level`; chunk ids and tile keys carry the level. Zones and leases do not: one process owns a zone with all its levels. A level is generated only when somebody needs it, then told by `ctx.zones.onLevel`, and the area of interest covers one level. Ladders and ramps change level through the core; animals and vehicles only take ramps. Rock stops radio: the loss per level is part of the link budget.
 
 Positions are float64 tiles in memory and fixed point (1/256 tile, fits a u32) on the wire. X wraps, Y clamps. A zone is exactly one zoom 14 vector tile, and also the privacy cell: the client draws a random point in it before sending anything, and repeaters are shown at that precision.
 
@@ -32,13 +32,13 @@ Processes talk over a bus on Valkey pub/sub: one channel per process, binary, ba
 
 **Riding.** Mounts and vehicles share one mechanism: a carrier, its riders and at most one towed cart form a group with one position and one speed, computed by the same function in the client and the server (`rules/riding.ts`). The group crosses a border as a whole.
 
-**Handoff.** When a player crosses into a zone owned by another process: the source freezes the player, flushes everything dirty in one transaction with the player's new owner and epoch, then sends the state to the target, which adopts it and tells the gateway to route there. Riders, carrier and cart are in the same transaction and the same message; adopting twice has no effect, so the message is retried. The source forwards late intents. If the target never answers, the player reloads from PostgreSQL. A player never exists in two processes and the socket does not move.
+**Handoff.** When a player crosses into a zone owned by another process: the source freezes the player, flushes everything dirty in one transaction with the player's new owner and epoch, then sends the state to the target, which adopts it and tells the gateway to route there. Riders, carrier and cart are in the same transaction and the same message; adopting twice has no effect, so the message is retried. The source forwards late intents. Modules hear `player.departed` before the copy is taken, and `player.arrived` in the target. If the target never answers, the player reloads from PostgreSQL. A player never exists in two processes and the socket does not move.
 
 ## Persistence
 
 PostgreSQL holds the truth, zones are a cache of it. Each process copies synchronously everything dirty (players, containers, structures, tile changes) and writes the copy in **one transaction** every few seconds, on handoff, on unload and on shutdown. Since a transfer between two containers happens inside one tick, both sides are always in the same copy: a crash loses at most the last seconds, on both sides, and never duplicates.
 
-An unloaded zone stores `last_simulated_at`. On load, each module gets the elapsed time and catches up by direct computation (regrowth, decay, crops, workshops), never by replaying ticks.
+An unloaded zone stores `last_simulated_at`. On load, each module gets the elapsed time and catches up by direct computation (regrowth, decay, crops, workshops), never by replaying ticks. What a module keeps in its own tables is read before the zone exists (`ctx.zones.preload`).
 
 Two tables are generic: `entities` (everything that stands in a zone, with the private JSON state of each lot, `ctx.data`) and `containers`. A module that needs a table of its own adds it to the common transaction with `ctx.persist`. Ids come from a single sequence, taken in blocks, unique across all kinds.
 
@@ -46,7 +46,11 @@ Two tables are generic: `entities` (everything that stands in a zone, with the p
 
 The radio graph (stations, repeaters, room servers, NPC beacons, their energy) lives in the `radio` service: in memory in the process that holds the lease, persisted in PostgreSQL, rebuilt on takeover. Energy is integrated from timestamps when needed. Modules in zones declare or remove nodes through the bus. Clans, wars and diplomacy live in the `clans` service, the world director in `director`. Each publishes what other processes must read at once (clans, wars, world events) as *replicas*: a local copy, a few milliseconds late. The link budget is a pure function, `packages/shared/src/rules/d-radio/index.ts`, used by the service to decide and by the client to preview.
 
-Notices, contracts and their escrow live in the `economy` service, because they outlive the presence of both parties; the goods of a stall stay in its zone, and what is paid between processes goes by mail. The state of the story shared by the world is in the `story` service; the progress of a player is in the data of that player, saved with the inventory, so a reward cannot be given twice.
+Notices, contracts and their escrow live in the `economy` service, because they outlive the presence of both parties; the goods of a stall stay in its zone. Goods do not travel by themselves: the treasury of a clan is reached at its one treasury structure, an escrow at the stall of its contract, a tax waits in the stall where it was taken. The service checks nothing of that: the module in the zone does, before it sends the mail. The state of the story shared by the world is in the `story` service; the progress of a player is in the data of that player, saved with the inventory, so a reward cannot be given twice.
+
+People met on the air are named by their callsign, which the `radio` service resolves among what the player has received: no client gets the id or the position behind it. The words of a player travel as words, with their gaps; those of a character travel as an i18n key with parameters, and each client translates it.
+
+An installation that feeds radio nodes has its charge in two copies. The zone sends its own with `node.power`, and the answer is what transmissions drew meanwhile. While the zone sleeps, the service goes on alone from the load, which says when the fuel runs out.
 
 ## Protocol
 
@@ -65,7 +69,9 @@ Relief is a pure function in `packages/shared`, used by rendering (contours), ge
 
 Map files, in order: `data/belgium.pmtiles` or `BML_MAP_FILE` if present, then the small extract versioned in the repository, then the procedural generator.
 
-A module replaces the generator with `ctx.terrain.provide`. Weather is a pure function of time and place, so every process gives the same answer without talking.
+Modules shape the result with `ctx.terrain.refine` between steps 3 and 4: interiors, old mines. It runs on a copy, in every process that needs the place, neighbours included, so it must be a pure function of zone, level and seed.
+
+A module replaces the generator with `ctx.terrain.provide`. `ctx.terrain.read` gives steps 1 to 3 for any place, loaded or not: to look for a cave three zones away, or the rock under a shaft. Weather is a pure function of time and place, so every process gives the same answer without talking.
 
 ## Client
 
@@ -75,7 +81,7 @@ Sounds go through `core/sound.ts`: features emit cues and describe the situation
 
 ## Modules
 
-A server module exports a `ServerModule` from `modules/<lot>/index.ts`. It registers intent handlers, tick systems, zone load and unload hooks, bus handlers and services through the context it receives. A module talks to another only through the context's typed events and the interfaces of `packages/shared`, never through a direct import.
+A server module exports a `ServerModule` from `modules/<lot>/index.ts`. It registers intent handlers, tick systems, zone load and unload hooks, bus handlers and services through the context it receives. Each event, effect, question and intent has one owner, named beside it; an intent that several lots answer (`ctx.use`) goes to each in order until one takes it. Damage is the model: whoever hurts sends the effect `damage`, lot H alone applies it to every kind of entity and announces the death, the owner of the entity clears up. A module talks to another only through the context's typed events and the interfaces of `packages/shared`, never through a direct import.
 
 ## Test mode
 

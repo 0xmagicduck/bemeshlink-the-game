@@ -16,3 +16,7 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 - Resources, wildlife, factions that spread or retreat, decay of abandoned buildings, regional and world events (solar storm, blackout, invasion), collective goal of reconnecting cities.
 - Global state in the `director` service, applied to zones lazily at load.
 - Public chronicle of notable facts, without the position of a player.
+
+## Contracts
+
+- The key of the `region` replica is `regionOf(zone)`. A city is linked when `linked` finds a path between its NPC node and another city: ask it from time to time.

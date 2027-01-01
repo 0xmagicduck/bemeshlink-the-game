@@ -1,6 +1,6 @@
 import type { RadioDef } from './content.ts';
 import type { Pos, Vec } from './coords.ts';
-import type { DamageKind, Goods, I18nText, ItemStack, Weather } from './protocol/common.ts';
+import type { CONTAINER_KINDS, DamageKind, Goods, I18nText, ItemStack, Weather } from './protocol/common.ts';
 import type { PowerLoad } from './rules/power.ts';
 import type { RaidSlot } from './rules/protection.ts';
 import type { RoomComfort } from './rules/q-homes/index.ts';
@@ -13,20 +13,46 @@ import type { Poi } from './world.ts';
  *
  *   declare module '@bml/shared/registry' { interface ServerEvents { 'lot.thing': { id: number } } }
  *
- * What is listed here crosses lots: its shape is a promise.
+ * What is listed here crosses lots: its shape is a promise. A lot named beside an entry is the only one that emits it,
+ * handles it or answers it; the others may listen.
  */
 
 /** Events inside one process, in the same tick, where the fact happens (`ctx.events`). */
 export interface ServerEvents {
+  /**
+   * Loaded from PostgreSQL: once per visit, in the process where he appears. He may then change process without a
+   * disconnection: `player.departed` in the one he leaves, `player.arrived` in the next. What a module keeps in memory for a
+   * player is loaded on `entered` and on `arrived`, and dropped on `left` and on `departed`; `ctx.data` follows him alone.
+   */
   'player.entered': { player: number; firstTime: boolean };
+  'player.arrived': { player: number };
+  /** Before the copy that follows him: what is undone here (an open trade) is undone in the copy. Do not move him. */
+  'player.departed': { player: number };
   /** A client has just (re)connected to this avatar and knows nothing: send it the private state of your lot. */
   'player.connected': { player: number };
   'player.left': { player: number };
+  /** Lot H, when `damage` brings a player to 0. Lot G does the rest: flag, bag on the ground, respawn. */
   'player.died': { player: number; killer?: number; cause: I18nText };
+  /** Lot G. */
   'player.respawned': { player: number };
+  /** Lot H, who also removes the mob and drops its loot. */
   'mob.killed': { mob: string; boss: boolean; killer?: number; at: Pos };
+  /**
+   * Lot H, when `damage` brings them to 0. The entity is still there, with its containers: lot G for a structure or a vehicle,
+   * lot R for an animal, drops what it held, removes it and emits `structure.removed` or `animal.lost`.
+   */
+  'structure.destroyed': { entity: number; structure: string; by?: number };
+  'vehicle.destroyed': { entity: number; vehicle: string; by?: number };
+  'animal.killed': { entity: number; animal: string; killer?: number };
   'attack.made': { attacker: number; target: number };
   'item.gained': { player: number; item: string; qty: number; how: 'pickup' | 'gather' | 'craft' | 'loot' | 'shop' | 'trade' };
+  /**
+   * Core, after a player has moved a stack by hand between two containers, or to the ground (no `to`). Silent inside his own
+   * bag, heard for his gear. It is not a gain: lot H (corpses) and lot G (crates of the map) tell with `item.gained` what was
+   * taken from there for the first time.
+   */
+  'item.moved': { player: number; from: Holder; to?: Holder; item: string; qty: number };
+  /** By the lot whose `ctx.use` handler took the use. */
   'item.used': { player: number; item: string };
   'object.gathered': { player: number; object: string; at: Pos };
   'tile.dug': { player?: number; ground: string; at: Pos };
@@ -34,6 +60,7 @@ export interface ServerEvents {
   /** By a stair, a ladder, a shaft or a lift. */
   'level.changed': { player: number; level: number };
   'recipe.crafted': { player: number; recipe: string; times: number };
+  /** Lot G, like the next two. */
   'structure.built': { entity: number; structure: string; by?: number };
   'structure.removed': { entity: number; structure: string; by?: number; destroyed: boolean };
   /** Access, power, mast, position in a claim: whoever mirrors a structure reads it again. */
@@ -49,7 +76,9 @@ export interface ServerEvents {
   /** Something was understood on the air. `beacon`: key of an NPC beacon or character. Emitted where the player is. */
   'radio.received': { player: number; kind: 'voice' | 'packet' | 'advert' | 'beacon'; freq: number; beacon?: string };
   /** A message of this player arrived. */
-  'radio.delivered': { player: number; hops: number };
+  'radio.delivered': { player: number; hops: number; /** NPC beacon or character who received it */ beacon?: string };
+  /** An administration command was run, test ones aside: for the journal of lot L. Emitted at the gateway. */
+  'command.run': { account: number; command: string; args: string[] };
   /** A player came into a place or a biome. */
   'place.entered': { player: number; kind: Poi['kind'] | 'biome'; /** Name of the place, key of the biome */ key: string };
   /** A city joined the network: emitted in every process, by lot J. */
@@ -61,6 +90,9 @@ export interface ServerEvents {
   'standing.changed': { player: number; faction: string; standing: number };
 }
 
+/** A container, by what it is rather than by its id. */
+export type Holder = { entity: number; kind: (typeof CONTAINER_KINDS)[number] };
+
 /** Who holds goods: a player, a stall or a chest, a clan treasury, the escrow of a contract. */
 export type Party = { player: number } | { entity: number } | { clan: number } | { contract: number };
 
@@ -69,20 +101,36 @@ export type Party = { player: number } | { entity: number } | { clan: number } |
  * receiver applies its own rules (protection, armour) and may answer with `attack.result`.
  */
 export interface Effects {
+  /**
+   * Lot H alone, for every kind of entity: players, mobs, structures, vehicles, animals. It asks the `attack` guard, applies
+   * armour and resistances, lowers `hp`, then emits `player.died`, `mob.killed`, `structure.destroyed`... Nobody else
+   * lowers `hp`: hunger, cold, falls (G), a collapse (P), a neglected animal (R) send `damage` as well.
+   */
   damage: { amount: number; kind: DamageKind; /** Entity responsible */ source?: number; /** Player behind it, for the rules between players */ player?: number; critical?: boolean; direct?: boolean };
+  /** Lot H. */
   knockback: Vec;
+  /** Lot G, like the next three: it alone raises `hp`. */
   heal: { amount: number; cures?: string[] };
   buff: { key: string; seconds: number; level: number };
   vitals: { hunger?: number; thirst?: number; fatigue?: number; warmth?: number };
   xp: { skill: string; amount: number };
   /** What the radio service tells the process of a player, who then emits `radio.received` or `radio.delivered`. */
-  'radio.fact': { received: Omit<ServerEvents['radio.received'], 'player'> } | { delivered: { hops: number } };
-  /** Fire, gunshot, predator: what scares an animal, and from where. */
+  'radio.fact': { received: Omit<ServerEvents['radio.received'], 'player'> } | { delivered: { hops: number; beacon?: string } };
+  /** Something other than a text reached this player by radio (`payload.send`). Each lot keeps to its own kind. */
+  'radio.payload': { /** Callsign of the sender */ from: string; payload: RadioPayload };
+  /** Lot H for the mobs, lot R for the animals. Fire, gunshot, predator: what scares an animal, and from where. */
   fright: { from: Vec; strength: number };
+  /** Lot H. */
   'attack.result': { target: number; amount: number; kind: DamageKind; critical: boolean; lethal: boolean; refused?: I18nText };
 }
 
-/** Radio node as zones declare it. The service keeps everything else: contacts, routes, queue, duty cycle. */
+/** What travels like a message of text and is not one. */
+export type RadioPayload = { fragment: number } | { clanInvite: number } | { contract: number };
+
+/**
+ * Radio node as lot D declares it, and nobody else: on `structure.built` and `structure.changed`, and for the sets players
+ * carry. The service keeps everything else: contacts, routes, queue, duty cycle.
+ */
 export type RadioNodeSpec = {
   id: number;
   /** Structure or player that carries it. Absent: NPC beacon. */
@@ -98,7 +146,12 @@ export type RadioNodeSpec = {
   freq: number;
   on: boolean;
   relay: boolean;
-  power: { chargeWh: number; capacityWh: number; load: PowerLoad; at: number };
+  /** dBm, below what the radio allows. */
+  txPower?: number;
+  /** Aim of a directional antenna (`beam`), 256 per turn. */
+  azimuth?: number;
+  /** Nodes of one installation drain one battery: the service keeps one charge for each `installation`. For a carried set, its own. */
+  power: { /** Id of any lasting member: its battery, its claim */ installation: number; chargeWh: number; capacityWh: number; load: PowerLoad; at: number };
 };
 
 /** Requests to the global services (`ctx.service(name).call`). One method = one line: [payload, result]. */
@@ -108,9 +161,23 @@ export interface RadioMethods {
   /** A cable between two nodes: a link of the graph that ignores distance, relief and rock. */
   'cable.set': [{ id: number; a: number; b: number }, void];
   'cable.remove': [{ id: number }, void];
-  /** New load or battery of the installation that feeds the node. */
-  'node.power': [{ id: number; power: RadioNodeSpec['power'] }, void];
-  /** For fast travel: is there a radio path now between any node of these two lists of structures? */
+  /**
+   * Lot G: new load or battery of an installation. Two copies of one charge, so each side tells the other what it took:
+   * the answer is what transmissions drew since the last call. The service takes it off the charge it receives, and the
+   * zone off its own. Called at each change, when the zone loads, and every minute at most while it is there. Between two
+   * calls the service advances its copy alone, as long as the zone sleeps: hence `supplyUntil` for what burns fuel.
+   */
+  'node.power': [RadioNodeSpec['power'], { spentWh: number }];
+  /** A player or a structure by radio: who carries this callsign, among those `by` has received, or who sent this message. Never tell it to a client. */
+  person: [{ by: number; callsign: string; message?: number }, number | undefined];
+  /** An NPC beacon or a character speaks on the air. Each listener reads it in his language, with the gaps of his reception. */
+  'beacon.say': [{ node: number; text: I18nText }, void];
+  /** Sends something else than a text to a contact, like a message of `bytes` bytes. If it gets there, effect `radio.payload`. */
+  'payload.send': [{ /** Absent: the set he carries */ node?: number; player: number; to: string; payload: RadioPayload; bytes: number }, void];
+  /**
+   * Is there a radio path now between any two of these lists? Ids of nodes, or of the structures that carry them: a base for
+   * fast travel (G), a city and its NPC beacon for the director (J), which asks from time to time.
+   */
   linked: [{ from: number[]; to: number[] }, boolean];
   /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
   'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
@@ -160,16 +227,16 @@ export type ServiceName = keyof ServiceMethods;
  * It is a copy: a few milliseconds late, never to be written by a reader.
  */
 export interface Replicas {
-  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Zone ids */ cells: number[]; /** Percent taken on the sales there */ tax: number };
+  clan: { id: number; name: string; tag: string; color: number; leader: number; /** Its treasury structure */ treasury?: number; /** Zone ids */ cells: number[]; /** Percent taken on the sales there */ tax: number };
   /** Key: player id. */
   member: { clan: number; role: number; permissions: number; rank: number };
-  war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string };
+  war: { id: number; a: number; b: number; startsAt: number; endsAt: number; slot: RaidSlot; goal: string; tribute?: Goods[] };
   /** Key: player id. Wars he was in when they were declared: leaving the clan does not leave the war. */
   warSide: { war: number; clan: number }[];
   /** Key: `<lower clan id>:<higher clan id>` */
   pact: { a: number; b: number; kind: 'alliance' | 'pact'; until?: number };
   worldEvent: { id: number; event: string; startsAt: number; endsAt: number; power: number; zone?: number; radius: number };
-  /** Key: zone id divided in regions by lot J. Levels are multipliers around 1. */
+  /** Lot J. Key: `regionOf(zone)`. Levels are multipliers around 1. */
   region: { resources: number; wildlife: number; faction?: string; danger: number };
   city: { id: number; connected: boolean };
   /** Key: key of the chapter. */
@@ -183,13 +250,16 @@ export type ReplicaTopic = keyof Replicas;
  * move items between two processes, or to someone absent.
  */
 export interface Mail {
-  /** Items for a player, delivered when he is in the world; what does not fit falls at his feet. */
+  /**
+   * Items for a player, delivered when he is in the world; what does not fit falls at his feet. Only for what he came to fetch
+   * or already had in hand: goods never travel by mail from one place to another.
+   */
   items: { stacks: ItemStack[]; reason: I18nText };
-  /** To the `clans` service: into the treasury of a clan. */
-  treasury: { clan: number; stacks: ItemStack[]; how: 'deposit' | 'tax'; player?: number };
-  /** To the zone of a loft: a pigeon that got there. Written by lot R with the departure, read only at `dueAt`. */
+  /** To the `clans` service: into the treasury of a clan, from a player who stands at it. */
+  treasury: { clan: number; stacks: ItemStack[]; player: number };
+  /** To the zone of a loft, by lot R at the departure of the pigeon. It may be delivered before `dueAt`: the zone then keeps it in its data. */
   letter: { letter: number; loft: number; dueAt: number };
-  /** To the `economy` service: into the escrow of a contract. */
+  /** To the `economy` service: into the escrow of a contract, from a player who stands at its stall. */
   escrow: { contract: number; player: number; part: 'pay' | 'deposit'; stacks: ItemStack[] };
 }
 export type MailTarget = { player: number } | { zone: number } | { service: ServiceName };
@@ -203,6 +273,12 @@ export interface Questions {
   skill: [{ player: number; skill: string }, number];
   /** Lot O. Standing with a faction, -100..100: prices, access, aggression. */
   standing: [{ player: number; faction: string }, number];
+  /** Lot Q. Bits of `HOME_RIGHT` given to this player where that is. What they allow, `structureAccess` and `claim.share` cannot refuse. */
+  homeRights: [{ player: number; at: Pos }, number];
+  /** Lot G. What feeds this structure, for `node.set`. */
+  power: [{ entity: number }, RadioNodeSpec['power'] | undefined];
+  /** Lot N. Factor around 1 on a price of lot H, who asks it to show the price and again to sell. */
+  price: [{ npc: number; player: number; item: string; qty: number; side: 'buy' | 'sell' }, number];
   /** Lot G. Who the ground belongs to. */
   claim: [Vec, { entity: number; owner: number; clan?: number } | undefined];
   /** Lot B. Each level has its own. */

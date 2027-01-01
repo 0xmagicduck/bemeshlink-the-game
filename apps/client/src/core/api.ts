@@ -89,8 +89,16 @@ export type ClientContext = {
     onFrame(run: (ms: number, view: View) => void): void;
     /** Pixels from the centre of the screen: what to give to a sprite. Never give world coordinates to Pixi. */
     toScreen(at: Vec): Vec;
-    /** Replaces the drawing of a kind of entity. Return what to put in the entities layer; the scene places it. */
-    draw(kind: EntityKind, renderer: { create(entity: ClientEntity): Layer; update?(view: Layer, entity: ClientEntity, ms: number): void }): void;
+    /** Place under a point of the page (`clientX`, `clientY`), on the level of the player. */
+    toWorld(client: Vec): Pos;
+    /** Place under the mouse, or where a finger last touched: aiming, preview of a building. Undefined until then. */
+    pointer(): Pos | undefined;
+    /**
+     * Draws the entities of a kind that `when` accepts, all by default. Return what to put in the entities layer; the scene places it.
+     * The last one registered that accepts an entity wins, so several lots share `structure` and `npc`: always give `when`, on
+     * what does not change (`def`): it is asked once, when the entity comes into view.
+     */
+    draw(kind: EntityKind, renderer: { create(entity: ClientEntity): Layer; update?(view: Layer, entity: ClientEntity, ms: number): void }, when?: (entity: ClientEntity) => boolean): void;
   };
   readonly sprites: {
     /** Never fails: an unknown key gives a placeholder. Keys: `<collection>.<key>` of the content, `player.<part>`, `fx.<name>`. */

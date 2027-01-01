@@ -5,12 +5,17 @@ import type { ChapterDef, CharacterDef, DialogueDef, FactionDef, FragmentDef, St
  * Shapes of the game data. The data itself is in `packages/content/src/<lot>`.
  *
  * `id` travels on the wire and is stored in the database: never change or reuse one that was released. `key` is what
- * code and other definitions refer to. Each lot numbers inside its own range (`lotIds`), so two lots adding content
- * at the same time cannot collide; a test checks it. Grounds and biomes are the exception: they are bytes, 0 to 255, and
- * only lot A defines them.
+ * code and other definitions refer to. Each lot numbers inside its own range (`lotIds`), and an id is used once whatever
+ * the collection: the wire often says "item or structure", "mob or boss". Grounds and biomes are the exception: they are
+ * bytes, and each lot that adds some has its range (`BYTE_RANGES` in packages/content). Tests check all of it.
  */
 export type Localized = { fr: string; en: string };
 export type Def = { id: number; key: string; name: Localized; desc?: Localized; /** Key given to `sprites.get`; `<collection>.<key>` by default */ sprite?: string };
+/** Fixed before the lots start, so that they can name each other's work. Lot A defines the biomes, lot E the skills. Append only. */
+export const BIOME_KEYS = ['plain', 'forest', 'upland', 'farmland', 'heath', 'wetland', 'coast', 'town', 'industrial', 'desert', 'snowfield', 'underground'] as const;
+export type BiomeKey = (typeof BIOME_KEYS)[number];
+export const SKILL_KEYS = ['foraging', 'woodcutting', 'mining', 'farming', 'cooking', 'crafting', 'building', 'electronics', 'radio', 'melee', 'ranged', 'husbandry'] as const;
+export type SkillKey = (typeof SKILL_KEYS)[number];
 export type Count = { item: string; qty: number };
 /** 1 = primitive ... 5 = end game. */
 export type Tier = 1 | 2 | 3 | 4 | 5;
@@ -54,8 +59,9 @@ export type ObjectDef = Def & {
     seconds: number;
     /** How many times before it is exhausted. */
     hits: number;
+    /** Loot table. Same key as the object: lot E writes the tables of the objects of every lot. */
     loot: string;
-    skill: string;
+    skill: SkillKey;
     /** Object left behind; absent = bare ground. */
     leaves?: string;
     /** Game minutes before it grows back where it stood; absent = never, the director moves it instead. */
@@ -74,19 +80,23 @@ export type ObjectDef = Def & {
 };
 
 export type BiomeDef = Def & {
+  key: BiomeKey;
   /** Average temperature offset, in degrees. */
   celsius: number;
   /** Ground and object keys with their weight, used by generation. */
   ground: Record<string, number>;
   objects: Record<string, number>;
-  /** Mob keys and their weight, by day and by night. */
-  day: Record<string, number>;
-  night: Record<string, number>;
+  /** Mob keys and their weight, by day and by night. Filled from `BiomeMobs`. */
+  day?: Record<string, number>;
+  night?: Record<string, number>;
   /** Extra path loss of the vegetation or buildings, dB per km at 145 MHz. */
   radioLoss?: number;
   color: number;
   ambience?: string;
 };
+
+/** What lives in a biome, added to its definition by key: lot E for the mobs, any other lot for its own. */
+export type BiomeMobs = { biome: BiomeKey; day?: Record<string, number>; night?: Record<string, number> };
 
 export const TOOL_KINDS = ['axe', 'pickaxe', 'shovel', 'sickle', 'knife', 'hammer', 'wrench', 'rod', 'bucket', 'torch'] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
@@ -157,6 +167,8 @@ export type RadioDef = {
   batteryWh?: number;
   /** Largest share of an hour on the air, in percent. */
   dutyCycle?: number;
+  /** Half angle of a directional antenna, 256 per turn: it is aimed with `azimuth`. */
+  beam?: number;
 };
 
 export type RecipeDef = Def & {
@@ -167,7 +179,7 @@ export type RecipeDef = Def & {
   /** Structure key; absent = by hand. */
   station?: string;
   seconds: number;
-  skill?: { key: string; level: number; xp: number };
+  skill?: { key: SkillKey; level: number; xp: number };
   /** Known from the start; otherwise it has to be learned (item, skill level, tier). */
   known?: boolean;
   tier?: Tier;
@@ -176,7 +188,7 @@ export type RecipeDef = Def & {
 export type TierDef = Def & { tier: Tier; color: number };
 
 export type StructureDef = Def & {
-  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument' | 'stall' | 'mine' | 'roof' | 'window' | 'stair' | 'furniture' | 'animal';
+  category: 'claim' | 'wall' | 'door' | 'floor' | 'storage' | 'workshop' | 'power' | 'radio' | 'trap' | 'bed' | 'light' | 'farm' | 'decor' | 'gate' | 'monument' | 'stall' | 'mine' | 'roof' | 'window' | 'stair' | 'furniture' | 'animal' | /** One per clan: see `clan.deposit` */ 'treasury';
   tier?: Tier;
   /** Tiles covered when `rot` is even; swapped when it is odd. `pos` is the centre of the top left tile. */
   size: { w: number; h: number };
@@ -197,16 +209,16 @@ export type StructureDef = Def & {
   power?: { supplyW?: number; source?: 'solar' | 'wind' | 'crank' | 'fuel' | 'water'; drawW?: number; capacityWh?: number };
   radio?: RadioDef;
   /** Antenna height above the ground, in metres. */
-  mast?: { height: number; gain: number };
+  mast?: { height: number; gain: number; /** See `RadioDef.beam` */ beam?: number };
   light?: number;
   warmth?: number;
   /** See `ObjectDef.encloses`. */
   encloses?: boolean;
   /** Covers its tiles without standing on them. */
   roof?: boolean;
-  /** Piece of furniture: what it is for, and what it brings to its room. */
   /** Filled by hand, emptied by the animals around it; shelter and loft count heads. */
   animals?: { trough?: 'food' | 'water'; radius?: number; shelter?: number; loft?: number };
+  /** Piece of furniture: what it is for, and what it brings to its room. */
   furniture?: { style: string; use?: 'sit' | 'sleep' | 'light' | 'store' | 'heat' | 'grow' | 'play' | 'display' | 'write' | 'radio'; comfort: number; celsius?: number };
   /** Ladder or shaft, see `ObjectDef.leads`. */
   leads?: Way;
@@ -244,7 +256,7 @@ export type CarrierDef = {
   /** Can pull a cart. */
   tows?: boolean;
 };
-export type VehicleDef = Def & CarrierDef & { /** Absent: a cart, which only moves when towed or pushed */ engine?: { whPerTile: number; tankWh: number }; hp: number; water?: boolean; /** Moves on rails only, pushed or pulled by a hoist */ rail?: boolean; cost: Count[]; color: number };
+export type VehicleDef = Def & CarrierDef & { /** Absent: a cart, which only moves when towed or pushed */ engine?: { whPerTile: number; tankWh: number }; hp: number; /** Has no seat: lot P moves it along its rails with `entities.move` */ rail?: boolean; cost: Count[]; color: number };
 
 export type AnimalDef = Def & {
   hp: number;
@@ -309,7 +321,7 @@ export type LootDef = { id: number; key: string; rolls: Range; entries: { item?:
 /** Prices are goods, usually charged cells. */
 export type MerchantDef = Def & { offers: { give: Count; price: Count; stock: number; restockHours: number }[]; buys: { tags: string[]; /** Share of the value */ rate: number }; frequency?: number };
 
-export type SkillDef = Def & { maxLevel: number; /** XP for level n is base * n * n */ base: number; /** What each level gives, read by lot G */ perLevel: Record<string, number>; unlocks?: Record<number, string[]> };
+export type SkillDef = Def & { key: SkillKey; maxLevel: number; /** XP for level n is base * n * n */ base: number; /** What each level gives, read by lot G */ perLevel: Record<string, number>; unlocks?: Record<number, string[]> };
 
 export type WorldEventDef = Def & { scope: 'world' | 'region'; hours: Range; /** Names read by the lots concerned */ effects: { radioNoise?: number; hfBlackout?: number; powerLoss?: number; mobs?: string; celsius?: number } };
 
@@ -318,6 +330,7 @@ export type LotContent = Partial<{
   grounds: GroundDef[];
   objects: ObjectDef[];
   biomes: BiomeDef[];
+  biomeMobs: BiomeMobs[];
   items: ItemDef[];
   recipes: RecipeDef[];
   tiers: TierDef[];

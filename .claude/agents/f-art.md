@@ -18,3 +18,7 @@ Own: `tools/f-art`, the generated atlas and icons.
 - 32×32, one limited palette, deterministic script. Every item, tile, mob, boss, building, armour set and character option has its own readable sprite. Look at the output and correct it.
 - Armour is visible on the character, tintable. Walk animations in 4 directions.
 - Red `#e11d48` only for radio.
+
+## Contracts
+
+- You own the palette of `tint` and `paint` and the tables of `look`, in `packages/shared/src/rules/f-art`, and the intent `look.set`, which checks its indexes against them.

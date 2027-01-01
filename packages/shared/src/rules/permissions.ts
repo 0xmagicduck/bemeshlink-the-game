@@ -24,7 +24,11 @@ export const ALL_CLAN_PERMISSIONS = Object.values(CLAN_PERMISSION).reduce((a, b)
 
 export const can = (permissions: number, what: ClanPermission): boolean => (permissions & CLAN_PERMISSION[what]) !== 0;
 
-/** What a person or a group may do in a home. Stored in the database: append only. */
+/**
+ * What a person or a group may do in a home. Stored in the database: append only. It only adds: whoever guards a door, a
+ * chest or a place to build (lot G) lets in first the owner, then who has the bit (`ctx.ask('homeRights')`), then who passes
+ * `structureAccess` or `claim.share`.
+ */
 export const HOME_RIGHT = { enter: 1, use: 2, store: 4, decorate: 8 } as const;
 
 export type Member = { permissions: number; rank: number };

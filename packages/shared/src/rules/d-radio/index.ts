@@ -1,6 +1,6 @@
 import type { Pos } from '../../coords.ts';
 import { deltaX, metresPerTile } from '../../coords.ts';
-import type { Spoken } from '../../protocol/common.ts';
+import type { Heard } from '../../protocol/common.ts';
 import { heightAt } from '../relief.ts';
 
 /**
@@ -61,10 +61,10 @@ export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: Li
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */
 const CLEAR_SNR = 15;
 const LOST_SNR = -5;
-/** What is left of a spoken text. `draw` gives numbers in 0..1. Runs on the server: the client gets the gaps, not the words. */
-export function hearVoice(text: string, snr: number, draw: () => number): Spoken {
+/** What is left of a spoken text. `draw` gives numbers in 0..1. Runs on the server for a player: his listeners get the gaps, not the words. Runs in the client for a character, whose text it translates (`line`). */
+export function hearVoice(text: string, snr: number, draw: () => number): Heard {
   const loss = Math.min(Math.max((CLEAR_SNR - snr) / (CLEAR_SNR - LOST_SNR), 0), 1);
-  const out: Spoken = [];
+  const out: Heard = [];
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const last = out.at(-1);
     if (draw() < loss) {

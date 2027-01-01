@@ -2,7 +2,7 @@ import { content } from '@bml/content';
 import { type Effects, FLAG, LOTS, type Lot, clampY, reaches, serverProtocol, wrapX } from '@bml/shared';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Entity, ServerContext, ServerModule, Zone } from './api.ts';
+import { type Entity, SHARED_INTENTS, type ServerContext, type ServerModule, type Zone } from './api.ts';
 import type { Core } from './core.ts';
 import { REACH } from './inventory.ts';
 import { Ent, type OwnedZone, PlayerEnt } from './world.ts';
@@ -40,8 +40,12 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     newId: () => core.ids.next(),
 
     intent: (name, handler, options) => once(hooks.intents, name, { handler: handler as never, dead: options?.dead ?? false }, 'intent'),
+    use: (name, order, handler) => {
+      const list = hooks.uses.get(name) ?? [];
+      hooks.uses.set(name, [...list, { order, handler: handler as never }].toSorted((a, b) => a.order - b.order));
+    },
     session: (name, handler) => once(hooks.sessions, name, handler as never, 'session message'),
-    command: (name, { test }, handler) => once(hooks.commands, name, { test, handler }, 'command'),
+    command: (name, options, handler) => once(hooks.commands, name, { ...options, handler }, 'command'),
     route: (method, path, handler) => {
       if (!path.startsWith(`/api/${lot}/`)) throw new Error(`routes of this lot start with /api/${lot}/`);
       once(core.http.routes, `${method} ${path}`, handler, 'route');
@@ -86,6 +90,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       structureAt: (x, y, level) => world.structureAt(x, y, level),
     },
     canPerceive: (observer, target) => world.canPerceive(observer as Ent, target as Ent),
+    roomOf: (at) => world.roomOf(at),
     riding: {
       mount: (player, carrier) => core.riding.mount(owned(player) as PlayerEnt, carrier as Ent),
       dismount: (player) => core.riding.dismount(owned(player)),
@@ -103,8 +108,9 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       blocked: world.blocked,
       sight: (from, to) => world.sight(from, to),
     },
-    terrain: { provide: (source) => void (core.terrainSource = source) },
+    terrain: { provide: (source) => void (core.terrainSource = source), refine: (shape) => void hooks.terrain.push(shape), read: (zone, level) => core.readTerrain(zone, level) },
     zones: {
+      preload: (read) => void hooks.zonePreload.push(read),
       onLoad: (hook) => void hooks.zoneLoad.push(hook),
       onLevel: (hook) => void hooks.level.push(hook),
       onUnload: (hook) => void hooks.zoneUnload.push(hook),
@@ -181,6 +187,15 @@ function hostOf(core: Core, id: number): string | undefined {
 function registerCore(core: Core): void {
   const { hooks, inventory, bus, world } = core;
   const intent: ServerContext['intent'] = (name, handler, options) => once(hooks.intents, name, { handler: handler as never, dead: options?.dead ?? false }, 'intent');
+  for (const name of SHARED_INTENTS) {
+    hooks.intents.set(name, {
+      dead: false,
+      handler: (p, data: { container?: number; slot?: number }) => {
+        const mine = data.container === undefined || inventory.reachable(p as PlayerEnt, data.container)?.slots[data.slot!];
+        if (!mine || !hooks.uses.get(name)?.some(({ handler }) => handler(p, data as never))) core.toast(p.id, 'warning', 'error.noUse');
+      },
+    });
+  }
   intent('inv.move', (p, d) => inventory.move(p as PlayerEnt, d));
   intent('inv.drop', (p, d) => inventory.dropSlot(p as PlayerEnt, d));
   intent('inv.pickup', (p, d) => inventory.pickup(p as PlayerEnt, d.entity));
@@ -241,7 +256,8 @@ function registerCore(core: Core): void {
 
   hooks.sessions.set('admin.command', async (session, { name, args }: { name: string; args: string[] }) => {
     const command = hooks.commands.get(name);
-    if (!command || (command.test ? !core.config.testMode : !session.admin)) return session.send('admin.result', { ok: false, lines: ['unknown command'] });
+    if (!command || (command.test ? !core.config.testMode : session.role !== 'admin' && session.role !== command.role)) return session.send('admin.result', { ok: false, lines: ['unknown command'] });
+    if (!command.test) core.emit('command.run', { account: session.account!, command: name, args });
     try {
       session.send('admin.result', { ok: true, lines: (await command.handler(session, args)) ?? [] });
     } catch (e) {

@@ -33,3 +33,9 @@ Criteria:
 - e2e: first hour from nothing to the first answer; a two-player fragment; a chapter that opens after cities are linked; a choice whose effect is seen by another player;
 - all text written in French and English, read aloud once for tone; no text longer than three sentences outside a found document;
 - a story text never contains the position of a player.
+
+## Contracts
+
+- A character speaks on the air with `beacon.say`: a key and its parameters, read by each in his language. `radio.delivered` says with `beacon` that he was answered. A fragment travels by `payload.send` and arrives as the effect `radio.payload`.
+- `ctx.terrain.read` answers for any place, loaded or not: resolve a `StoryPlace` with it. A character has a `home`, the same for everybody.
+- `inv.use` is shared (`ctx.use`): reading is yours.

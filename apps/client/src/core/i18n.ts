@@ -33,7 +33,7 @@ export function text({ key, params }: I18nText): string {
       : v.t === 'time' ? new Date(v.v).toLocaleString(lang.value, { dateStyle: 'short', timeStyle: 'short' })
       : v.t === 'key' ? t(v.v)
       : v.t === 'mob' ? nameOf(content.mobs.byId(v.v) ?? content.bosses.byId(v.v))
-      : nameOf({ item: content.items, recipe: content.recipes, structure: content.structures, skill: content.skills, event: content.events }[v.t].byId(v.v));
+      : nameOf({ item: content.items, recipe: content.recipes, structure: content.structures, skill: content.skills, event: content.events, animal: content.animals, vehicle: content.vehicles, character: content.characters, faction: content.factions, fragment: content.fragments }[v.t].byId(v.v));
   }
   return t(key, values);
 }

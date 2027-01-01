@@ -18,3 +18,7 @@ May edit any `apps/client/src/features/*` once their lots are merged.
 - One coherent HUD and navigation; no overlap at 390×844 and 1440×900; reachable by thumb; keyboard on desktop.
 - Onboarding that leads to a first radio contact in the first hour, by doing.
 - French and English complete, checked by a test. Focus, contrast, reduced motion, text zoom.
+
+## Contracts
+
+- You also own the arrangement of the HUD in the core: `apps/client/src/core/ui.tsx`, `kit.tsx` and `style.css`, once lot C is merged.

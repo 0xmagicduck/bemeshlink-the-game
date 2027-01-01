@@ -17,3 +17,9 @@ Finish with: files changed, test output, screenshots looked at, deviations and g
 - Account export and deletion, block, report, message filter, rate limits, admin tools with an audit log.
 - Privacy tests: no raw position in requests, database or logs; no position outside the area of interest in any frame a client receives.
 - Location explanation screen before the browser prompt; refusal leads to picking a point, blurred the same way.
+
+## Contracts
+
+- `block.set` and `report.send` name a person: in view by entity, otherwise by the callsign heard, which the `radio` service resolves (`person`). `block.list` gives back the name the player used, never an id. A report may point at a radio message.
+- What you load on `player.entered` (mute, blocks) is loaded again on `player.arrived`: a handoff does not emit `entered`.
+- `session.role` is `player`, `moderator` or `admin`; a command opens to moderators with `role: 'moderator'`. Write `command.run` in the audit log.

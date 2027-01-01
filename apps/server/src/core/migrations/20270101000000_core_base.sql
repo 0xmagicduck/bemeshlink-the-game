@@ -109,11 +109,13 @@ CREATE TABLE radio_nodes (
   owner_id bigint,
   clan_id bigint,
   zone_id bigint NOT NULL,
+  callsign text NOT NULL,                  -- one owner per callsign: checked by the service
   spec jsonb NOT NULL,                     -- RadioNodeSpec
   state jsonb NOT NULL DEFAULT '{}',       -- queue, duty cycle, known routes
   updated_at bigint NOT NULL
 );
 CREATE INDEX ON radio_nodes (owner_id);
+CREATE INDEX ON radio_nodes (callsign);
 CREATE INDEX ON radio_nodes (zone_id);
 CREATE TABLE radio_cables (id bigint PRIMARY KEY, a bigint NOT NULL REFERENCES radio_nodes ON DELETE CASCADE, b bigint NOT NULL REFERENCES radio_nodes ON DELETE CASCADE);
 CREATE TABLE radio_channels (
@@ -148,6 +150,7 @@ CREATE TABLE radio_contacts (
   route bigint[],                          -- learned path; null = flood the next message
   last_heard_at bigint NOT NULL,
   snr smallint NOT NULL,
+  rssi smallint NOT NULL,
   unread integer NOT NULL DEFAULT 0,
   PRIMARY KEY (player_id, node_id)
 );
@@ -172,7 +175,7 @@ CREATE TABLE clans (
   name text NOT NULL,
   name_key text NOT NULL UNIQUE,
   tag text NOT NULL UNIQUE,
-  color integer NOT NULL,
+  color bigint NOT NULL,
   motto text NOT NULL DEFAULT '',
   leader_id bigint NOT NULL,
   channel_id bigint,
@@ -229,6 +232,7 @@ CREATE TABLE wars (
   attacker bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
   defender bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
   goal text NOT NULL,
+  tribute jsonb NOT NULL DEFAULT '[]',
   declared_at bigint NOT NULL,
   starts_at bigint NOT NULL,
   ends_at bigint NOT NULL,
@@ -294,6 +298,7 @@ CREATE INDEX ON notice_receptions (player_id);
 -- The escrow is a container: owner_kind 'service', owner_id 'economy:<contract id>:pay' or ':deposit'.
 CREATE TABLE contracts (
   id bigint PRIMARY KEY,
+  stall_id bigint NOT NULL,                -- entity that holds its escrow
   author_id bigint NOT NULL,
   offered_to bigint,
   signer_id bigint,
@@ -421,7 +426,8 @@ CREATE TABLE letters (
 CREATE INDEX ON letters (to_player, id);
 CREATE INDEX ON letters (from_player, id);
 
-CREATE TABLE blocks (player_id bigint NOT NULL, blocked_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (player_id, blocked_id));
+-- `callsign`: how he was named when he was blocked by radio; the blocker is never told who he is.
+CREATE TABLE blocks (player_id bigint NOT NULL, blocked_id bigint NOT NULL, callsign text, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (player_id, blocked_id));
 CREATE TABLE reports (
   id bigint PRIMARY KEY,
   reporter_id bigint,

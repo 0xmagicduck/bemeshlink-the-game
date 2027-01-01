@@ -6,6 +6,7 @@ Mis à jour dans chaque PR juste avant son merge. Pour reprendre : lire `AGENTS.
 |---|---|---|---|
 | 0 | Fondations | fait | commit initial |
 | 1 | Tranche verticale et contrats | fait | `lot/slice` |
+| 1 | Contrats partagés pour les lots en parallèle | fait | `fix/contracts` |
 | 2 | A. carte et génération du monde | à faire | |
 | 2 | B. serveur, zones, persistance | à faire | |
 | 2 | C. client, rendu, PWA | à faire | |

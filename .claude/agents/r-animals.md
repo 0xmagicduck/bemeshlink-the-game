@@ -37,3 +37,9 @@ Criteria:
 - e2e: tame, feed, breed, then ride across a process border; send a pigeon and receive the letter;
 - a farm of 100 animals and a herd of 50 in the wild keep the tick within budget, with the figure;
 - every species has its sprite in 4 directions and its voice (lot M).
+
+## Contracts
+
+- You handle `animal.killed`, emitted by lot H: drop what it carried, remove it, emit `animal.lost`. Neglect sends `damage`.
+- `inv.useOn` is shared: `ctx.use`. Troughs and lofts are drawn with a filter on `def`.
+- A `letter` may be delivered before `dueAt`: keep it in the data of the zone until then.

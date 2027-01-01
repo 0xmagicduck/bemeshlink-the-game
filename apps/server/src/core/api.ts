@@ -1,6 +1,6 @@
 import type {
   BusMessages, ClientMessageName, ClientMessages, Effects, EntityKind, I18nText, ItemStack, Mail, MailTarget, PartialComponents, Poi, Pos, Questions, Replicas, ReplicaTopic,
-  Rng, ServerEvents, ServerMessageName, ServerMessages, ServiceMethods, ServiceName, TileChange, Vec, Weather, ZoneTerrain,
+  Rng, Role, ServerEvents, ServerMessageName, ServerMessages, ServiceMethods, ServiceName, TileChange, Vec, Weather, ZoneTerrain,
 } from '@bml/shared';
 import type { Lot } from '@bml/shared/lots';
 import type { CONTAINER_KINDS, FLAG } from '@bml/shared';
@@ -47,12 +47,12 @@ export type Session = {
   readonly id: number;
   readonly account?: number;
   readonly player?: number;
-  readonly admin: boolean;
+  readonly role: Role;
   /** Address of the client, for rate limits only: never log it with an account. */
   readonly ip: string;
   send<K extends ServerMessageName>(name: K, data: ServerMessages[K]): void;
   /** Binds the socket to an account and replaces any other socket of the same account. */
-  login(who: { account: number; admin: boolean }): void;
+  login(who: { account: number; role: Role }): void;
   /** Loads the player in the world, or takes his avatar back. Sends `welcome`. */
   enter(player: number): Promise<void>;
   /** Sends an `error` message with a key under `error.`. */
@@ -65,19 +65,29 @@ export type Veto = string | undefined;
 /** Questions a module may answer no to (`ctx.guard`, `ctx.allowed`). Lots add theirs by merging. */
 export interface Guards {
   'container.open': [player: Player, entity: Entity];
+  /**
+   * By hand, from a container to another or to the ground (no `to`); a swap asks for both. Asked at each move, so that a right
+   * withdrawn counts at once. Not for what a player shifts inside his own bag, asked for his gear. Lot G answers for chests,
+   * stations and corpses (`chestTake`), lot N for stalls, takings and tax.
+   */
+  'item.move': [player: Player, from: Container, to: Container | undefined, stack: ItemStack];
   'item.pickup': [player: Player, entity: Entity];
   /** A tile is about to be changed by a player: gathering, building. */
   'tile.change': [player: Player, at: Pos];
   /** Ride, drive, or hitch this vehicle or animal. */
   'ride.mount': [player: Player, carrier: Entity];
   'structure.use': [player: Player, entity: Entity];
-  /** Someone wants to hurt an entity, at the process that owns the target. */
+  /** Someone wants to hurt an entity, at the process that owns the target. Asked by lot H alone, while it handles `damage`. */
   attack: [attacker: { id: number; player?: number }, target: Entity];
   talk: [player: Player, text: string];
   /** Ids only: the speaker may be anywhere. Used for blocks. */
   hear: [listener: number, speaker: number];
   travel: [player: Player];
 }
+
+/** Intents several lots answer, each for its own objects: see `ctx.use`. */
+export const SHARED_INTENTS = ['inv.use', 'inv.useAt', 'inv.useOn', 'build.toggle'] as const;
+export type SharedIntent = (typeof SHARED_INTENTS)[number];
 
 /** Order of the systems in a tick; any number between is fine. Movement runs at 0, snapshots after everything. */
 export const PHASE = { ai: 100, combat: 200, survival: 300, world: 400, late: 900 } as const;
@@ -135,13 +145,20 @@ export type ServerContext = {
   // ---- Inputs -------------------------------------------------------------------------------------------------
   /**
    * Handles an intent, in the process that owns the player. Never called for a frozen or offline player; a dead one
-   * only reaches handlers registered with `dead: true`. One handler per intent.
+   * only reaches handlers registered with `dead: true`. One handler per intent: the lot named in `protocol/client.ts`.
    */
-  intent<K extends ClientMessageName>(name: K, handler: (player: Player, data: ClientMessages[K]) => void | Promise<void>, options?: { dead?: boolean }): void;
+  intent<K extends Exclude<ClientMessageName, SharedIntent>>(name: K, handler: (player: Player, data: ClientMessages[K]) => void | Promise<void>, options?: { dead?: boolean }): void;
+  /**
+   * Handles one of the shared intents. The handlers are asked by `order`, then in the order of the lots, until one answers true:
+   * the use was its own, even if it refused it with a toast of its own. Answer false at once for the objects of others. When nobody
+   * takes it, the core tells the player that nothing happens. For `inv.use*`, the slot is one he can handle and is not empty:
+   * read it with `inventory.container`. Everything else (range, `canPerceive`, rights, a ghost) is for the handler to check.
+   */
+  use<K extends SharedIntent>(name: K, order: number, handler: (player: Player, data: ClientMessages[K]) => boolean): void;
   /** Handles a message at the gateway, with or without a player. For accounts and sessions. */
   session<K extends ClientMessageName>(name: K, handler: (session: Session, data: ClientMessages[K]) => void | Promise<void>): void;
-  /** Admin command, or test command that exists only in test mode. Returns lines to display. */
-  command(name: string, options: { test: boolean }, handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void>): void;
+  /** Administration command, or test command that exists only in test mode. For administrators, unless `role` opens it to moderators. Returns lines to display. Event `command.run`. */
+  command(name: string, options: { test: boolean; role?: 'moderator' }, handler: (session: Session, args: string[]) => string[] | void | Promise<string[] | void>): void;
   /** HTTP endpoint under /api/<lot>/, public. */
   route(method: 'GET' | 'POST', path: string, handler: (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>): void;
 
@@ -178,6 +195,8 @@ export type ServerContext = {
    * voice, hands, weapons and anything that would tell somebody what is behind a wall. It says nothing about range.
    */
   canPerceive(observer: Entity | Pos, target: Entity | Pos): boolean;
+  /** Number of the closed room around a place, 0 outside. Valid until something is built or dug. */
+  roomOf(at: Pos): number;
   readonly riding: {
     /** Seats a player in the first free place, the driver's first. Also the intent `ride.mount`. */
     mount(player: Player, carrier: Entity): Veto;
@@ -193,7 +212,7 @@ export type ServerContext = {
   readonly tiles: {
     /** Undefined where nothing is loaded. */
     get(x: number, y: number, level: number): { ground: number; object: number } | undefined;
-    /** Permanent change, visible to everyone around. False outside the zones of this process. */
+    /** Permanent change, visible to everyone around. False outside the zones of this process. What was there first: `terrain.read`. */
     set(change: TileChange): boolean;
     /** Ground, object or structure: nobody walks there. */
     blocked(x: number, y: number, level: number): boolean;
@@ -203,11 +222,27 @@ export type ServerContext = {
   readonly terrain: {
     /** Replaces the generator. Called for the ground of each zone, and for its other levels when somebody comes near: cache what is slow. */
     provide(source: (zone: number, level: number) => Promise<ZoneTerrain> | ZoneTerrain): void;
+    /**
+     * Shapes what the generator gave, in the order of the lots: old mines, interiors. `terrain` is a copy to write in, its `pois`
+     * too. It runs before the changes of the players are applied, and in every process that needs the place, so it must give the same
+     * bytes everywhere: the zone, the level, the seed and the content, never the clock, `ctx.rng` or what is in memory.
+     */
+    refine(shape: (zone: number, level: number, terrain: ZoneTerrain) => void | Promise<void>): void;
+    /** Terrain of any place, loaded or not, as generated and refined: without the changes of the players. Never write in it. A zone costs tens of ms. */
+    read(zone: number, level: number): Promise<ZoneTerrain>;
   };
   readonly zones: {
+    /**
+     * Before the zone exists, with its other queries: read here the tables of the lot for this zone. The zone waits for it, and is
+     * not loaded if it fails. It may run again without an unload between: replace, do not add.
+     */
+    preload(read: (zone: number) => Promise<void>): void;
     /** `elapsed`: game ms since the zone was last simulated, 0 the first time. Catch up here, by direct computation. */
     onLoad(hook: (zone: Zone, elapsed: number) => void): void;
-    /** A level has just been generated, the ground included; its `pois` are now in `zone.pois`. It leaves with the zone. */
+    /**
+     * A level has just been generated, the ground included; its `pois` are now in `zone.pois`. It leaves with the zone. To put
+     * entities there, once (`zones.data`): to change its tiles, see `terrain.refine`.
+     */
     onLevel(hook: (zone: Zone, level: number, terrain: ZoneTerrain) => void): void;
     /** Just before the last save. Its entities are still there. */
     onUnload(hook: (zone: Zone) => void): void;
@@ -224,7 +259,7 @@ export type ServerContext = {
   };
   /** Acts on an entity wherever it is simulated, in this process or in the neighbour's. */
   effect<K extends keyof Effects>(target: number, name: K, payload: Effects[K]): void;
-  /** Applies an effect to an entity this process owns. Several lots may listen; each keeps to its own state. */
+  /** Applies an effect to an entity this process owns. `Effects` says which lot; several may listen, each keeps to its own state. */
   onEffect<K extends keyof Effects>(name: K, handler: (target: Entity, payload: Effects[K]) => void): void;
   guard<K extends keyof Guards>(name: K, check: (...args: Guards[K]) => Veto): void;
   /** First veto of the guards, or undefined. */
@@ -273,6 +308,7 @@ export type ServerContext = {
     /** Changes the state of an item in place (wear, load, tint, ref). To break an item, take its slot. */
     patch(container: Container, slot: number, change: Partial<Pick<ItemStack, 'wear' | 'load' | 'tint' | 'ref'>>): void;
     add(container: Container, stack: ItemStack): number;
+    /** The guard `item.move` and the event `item.moved` are for the hands of players, not for this. */
     move(from: Container, fromSlot: number, to: Container, toSlot: number, qty: number): boolean;
     /** Item held: the hotbar slot chosen by the player. */
     held(player: Player): { container: Container; slot: number; stack: ItemStack } | undefined;

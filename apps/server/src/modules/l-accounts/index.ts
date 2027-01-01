@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import type { Role } from '@bml/shared';
 import type { ServerModule, Session } from '../../core/api.ts';
 import { transaction } from '../../core/db.ts';
 
@@ -9,11 +10,10 @@ const nameKey = (name: string): string => name.normalize('NFKC').toLocaleLowerCa
 /** Provisional: guests and resume tokens. Lot L adds passwords, recovery, limits, export and deletion. */
 export const module: ServerModule = {
   setup(ctx) {
-    async function open(session: Session, account: { id: number; name: string; guest: boolean; role: string }, token?: string): Promise<void> {
-      const admin = account.role === 'admin';
-      session.login({ account: account.id, admin });
+    async function open(session: Session, account: { id: number; name: string; guest: boolean; role: Role }, token?: string): Promise<void> {
+      session.login({ account: account.id, role: account.role });
       const { rows } = await ctx.db.query<{ id: number }>('SELECT id FROM players WHERE account_id = $1', [account.id]);
-      session.send('session.ok', { account: account.id, name: account.name, guest: account.guest, admin, spawned: !!rows[0], ...(token && { token }) });
+      session.send('session.ok', { account: account.id, name: account.name, guest: account.guest, role: account.role, spawned: !!rows[0], ...(token && { token }) });
       if (rows[0]) await session.enter(rows[0].id);
     }
 
@@ -37,7 +37,7 @@ export const module: ServerModule = {
 
     ctx.session('session.resume', async (session, { token }) => {
       if (session.account !== undefined) return session.refuse('error.alreadyLoggedIn');
-      const { rows } = await ctx.db.query<{ id: number; name: string; guest: boolean; role: string }>(
+      const { rows } = await ctx.db.query<{ id: number; name: string; guest: boolean; role: Role }>(
         `UPDATE accounts a SET last_seen_at = now() FROM sessions s
          WHERE s.token_hash = $1 AND s.expires_at > now() AND a.id = s.account_id AND (a.banned_until IS NULL OR a.banned_until < now())
          RETURNING a.id, a.name, a.password_hash IS NULL AS guest, a.role`,

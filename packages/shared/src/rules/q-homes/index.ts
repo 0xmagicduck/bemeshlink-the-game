@@ -10,8 +10,11 @@ export type PlanTile = { x: number; y: number; /** From -1, a cellar, to the top
 export type BuildingPlan = {
   use: string;
   tiles: PlanTile[];
-  /** Structure or object keys, with a quarter turn. */
-  furniture: { key: string; x: number; y: number; level: number; rot: number }[];
+  /**
+   * Structure or object keys, with a quarter turn. Whoever calls `planBuilding` places them: objects in the terrain it
+   * returns, structures from `ctx.zones.onLevel`, once per level (`ctx.zones.data` remembers it).
+   */
+  furniture: { key: string; x: number; y: number; level: number; rot: number; /** Loot table that fills it */ loot?: string }[];
 };
 
 // shortcut: one room, one door, no floor above; lot Q replaces it.

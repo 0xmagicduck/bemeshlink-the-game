@@ -1,4 +1,4 @@
-import type { LotContent } from '@bml/shared';
+import type { BiomeDef, BiomeMobs, LotContent } from '@bml/shared';
 import type { Lot } from '@bml/shared/lots';
 import { content as a } from './a-world/index.ts';
 import { content as b } from './b-zones/index.ts';
@@ -26,7 +26,7 @@ export const LOT_CONTENT: Record<Lot, LotContent> = {
   'h-combat': h, 'i-clans': i, 'j-director': j, 'k-interface': k, 'l-accounts': l, 'm-audio': m, 'n-economy': n, 'o-story': o, 'p-mines': p, 'q-homes': q, 'r-animals': r,
 };
 
-type Collections = Required<LotContent>;
+type Collections = Omit<Required<LotContent>, 'biomeMobs'>;
 type Entry<K extends keyof Collections> = Collections[K][number];
 export type Collection<T> = {
   list: readonly T[];
@@ -76,6 +76,17 @@ export const content = {
   fragments: collect('fragments'),
   chapters: collect('chapters'),
 };
+
+/** Puts in each biome what the lots say lives there. An unknown biome fails at once. */
+export function populate(biomes: readonly BiomeDef[], tables: readonly BiomeMobs[]): void {
+  for (const { biome, day, night } of tables) {
+    const def = biomes.find((b) => b.key === biome);
+    if (!def) throw new Error(`no biome named ${biome}`);
+    def.day = { ...def.day, ...day };
+    def.night = { ...def.night, ...night };
+  }
+}
+populate(content.biomes.list, Object.values(LOT_CONTENT).flatMap((lot) => lot.biomeMobs ?? []));
 
 /** Largest pile of an item, for the inventory functions. Unknown items do not stack. */
 export const stackSize = (item: number): number => content.items.byId(item)?.stack ?? 1;

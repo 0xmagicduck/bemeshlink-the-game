@@ -2,7 +2,7 @@ import { weatherAt, daylight } from './time.ts';
 
 /** An installation: everything linked by cables around one battery bank. Energy is integrated from timestamps, never tick by tick. */
 export type PowerState = { chargeWh: number; capacityWh: number; at: number };
-export type PowerLoad = { drawW: number; /** Constant supply: generator, water wheel, a crank being turned */ supplyW: number; solarW: number; windW: number };
+export type PowerLoad = { drawW: number; /** Constant supply: generator, water wheel, a crank being turned */ supplyW: number; /** Game time at which it stops: the tank is empty. Absent: it never does */ supplyUntil?: number; solarW: number; windW: number };
 
 const HOUR = 3_600_000;
 /** Precision of the solar and wind integration. */
@@ -12,10 +12,11 @@ const MAX_STEPS = 24 * 12;
 
 /** Average supply in watts at a time and place. */
 export function supplyAt(load: PowerLoad, now: number, x: number, y: number): number {
-  if (load.solarW === 0 && load.windW === 0) return load.supplyW;
+  const constant = load.supplyUntil !== undefined && now >= load.supplyUntil ? 0 : load.supplyW;
+  if (load.solarW === 0 && load.windW === 0) return constant;
   const sky = weatherAt(now, x, y);
   const sun = daylight(now, x) * (sky.kind === 'clear' ? 1 : sky.kind === 'cloudy' || sky.kind === 'fog' ? 0.5 : 0.2);
-  return load.supplyW + load.solarW * sun + load.windW * Math.min(sky.wind / 12, 1);
+  return constant + load.solarW * sun + load.windW * Math.min(sky.wind / 12, 1);
 }
 
 /**
@@ -24,6 +25,12 @@ export function supplyAt(load: PowerLoad, now: number, x: number, y: number): nu
  */
 export function advancePower(state: PowerState, load: PowerLoad, now: number, x: number, y: number): PowerState & { on: number; supplied: boolean } {
   const elapsed = Math.max(now - state.at, 0);
+  const end = load.supplyUntil;
+  if (end !== undefined && end > state.at && end < now) {
+    const before = advancePower(state, load, end, x, y);
+    const after = advancePower(before, load, now, x, y);
+    return { ...after, on: (before.on * (end - state.at) + after.on * (now - end)) / elapsed };
+  }
   const steps = Math.min(Math.max(Math.ceil(elapsed / STEP_MS), 1), MAX_STEPS);
   const ms = elapsed / steps;
   let charge = Math.min(state.chargeWh, state.capacityWh);

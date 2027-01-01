@@ -112,6 +112,7 @@ export class Zones {
         db.query<{ id: number; kind: EntityKind; def: number; x: number; y: number; level: number; comps: PartialComponents; data: Record<string, object> }>('SELECT id, kind, def, x, y, level, comps, data FROM entities WHERE zone_id = $1', [id]),
         db.query<{ id: number; owner_id: string; kind: 'chest'; slots: (ItemStack | null)[] }>("SELECT c.id, c.owner_id, c.kind, c.slots FROM containers c JOIN entities e ON c.owner_id = e.id::text WHERE c.owner_kind = 'entity' AND e.zone_id = $1", [id]),
         db.query<{ tile: number; ground: number | null; object: number | null }>('SELECT tile, ground, object FROM tile_changes WHERE zone_id = $1', [id]),
+        ...this.#core.hooks.zonePreload.map((read) => read(id)),
       ]);
       const { epoch, last, data } = rows[0]!;
       const zone: OwnedZone = { id, epoch, levels: new Map(), pois: [...terrain.pois], data, dataDirty: false, changes: new Map(), wantedAt: performance.now() };
