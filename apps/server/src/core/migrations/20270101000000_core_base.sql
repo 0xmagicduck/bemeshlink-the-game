@@ -1,0 +1,279 @@
+-- Tables of every lot. A later lot adds its own migration in its module; this file never changes once merged.
+-- Columns named *_at of type bigint are milliseconds of the game clock; timestamptz is real time.
+-- x and y are positions inside the game. There is no column for a real position, and there must never be one.
+
+-- Every process takes blocks of ids from here: one id space for players, entities, containers, nodes, clans...
+CREATE SEQUENCE global_id AS bigint START 1048576 INCREMENT 1048576 MINVALUE 1048576 MAXVALUE 9007199253692416;
+
+CREATE TABLE accounts (
+  id bigint PRIMARY KEY,
+  name text NOT NULL,
+  name_key text NOT NULL UNIQUE,           -- normalised, to refuse look-alikes
+  password_hash text,                      -- null for a guest
+  recovery_hash text,
+  role text NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'moderator', 'admin')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  banned_until timestamptz,
+  muted_until timestamptz
+);
+CREATE TABLE sessions (
+  token_hash bytea PRIMARY KEY,
+  account_id bigint NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX ON sessions (account_id);
+
+CREATE TABLE players (
+  id bigint PRIMARY KEY,
+  account_id bigint NOT NULL UNIQUE REFERENCES accounts ON DELETE CASCADE,
+  name text NOT NULL,
+  x double precision NOT NULL,
+  y double precision NOT NULL,
+  epoch bigint NOT NULL DEFAULT 0,         -- incremented each time a process adopts the player
+  owner text,                              -- process, for diagnosis only: the epoch is what protects
+  comps jsonb NOT NULL DEFAULT '{}',
+  data jsonb NOT NULL DEFAULT '{}',        -- private state, one key per lot
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE zones (
+  id bigint PRIMARY KEY,
+  epoch bigint NOT NULL,
+  owner text,
+  last_simulated_at bigint,
+  data jsonb NOT NULL DEFAULT '{}'
+);
+CREATE TABLE services (name text PRIMARY KEY, epoch bigint NOT NULL, owner text);
+
+-- Persistent entities of a zone: structures, items on the ground, corpses, parked vehicles.
+CREATE TABLE entities (
+  id bigint PRIMARY KEY,
+  zone_id bigint NOT NULL REFERENCES zones,
+  kind text NOT NULL,
+  def integer NOT NULL,
+  x double precision NOT NULL,
+  y double precision NOT NULL,
+  comps jsonb NOT NULL DEFAULT '{}',
+  data jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ON entities (zone_id);
+CREATE TABLE containers (
+  id bigint PRIMARY KEY,
+  owner_kind text NOT NULL CHECK (owner_kind IN ('player', 'entity', 'service')),
+  owner_id text NOT NULL,                  -- player id, entity id, or '<service>:<whatever>'
+  kind text NOT NULL,
+  slots jsonb NOT NULL
+);
+CREATE INDEX ON containers (owner_kind, owner_id);
+CREATE TABLE tile_changes (
+  tile bigint PRIMARY KEY,                 -- y * 2^23 + x
+  zone_id bigint NOT NULL,
+  ground smallint,
+  object integer,
+  changed_at bigint NOT NULL
+);
+CREATE INDEX ON tile_changes (zone_id);
+-- Mirror of the claim structures, to find the bases of a player or a clan without loading their zones.
+CREATE TABLE claims (
+  id bigint PRIMARY KEY,                   -- entity id
+  owner_id bigint NOT NULL,
+  clan_id bigint,
+  zone_id bigint NOT NULL,
+  x double precision NOT NULL,
+  y double precision NOT NULL,
+  radius smallint NOT NULL,
+  label text NOT NULL DEFAULT '',
+  upkeep_until bigint NOT NULL,
+  last_defender_at bigint NOT NULL,
+  shared_with bigint[] NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ON claims (owner_id);
+CREATE INDEX ON claims (clan_id);
+CREATE INDEX ON claims (zone_id);
+-- Durable messages between owners: written with their cause, erased with their effect.
+CREATE TABLE mail (
+  id bigint PRIMARY KEY,
+  target text NOT NULL,                    -- 'player:<id>', 'zone:<id>', 'service:<name>'
+  type text NOT NULL,
+  payload jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ON mail (target);
+
+CREATE TABLE radio_nodes (
+  id bigint PRIMARY KEY,
+  entity_id bigint,
+  owner_id bigint,
+  clan_id bigint,
+  zone_id bigint NOT NULL,
+  spec jsonb NOT NULL,                     -- RadioNodeSpec
+  state jsonb NOT NULL DEFAULT '{}',       -- queue, duty cycle, known routes
+  updated_at bigint NOT NULL
+);
+CREATE INDEX ON radio_nodes (owner_id);
+CREATE INDEX ON radio_nodes (zone_id);
+CREATE TABLE radio_channels (
+  id bigint PRIMARY KEY,
+  name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('public', 'private', 'clan', 'alliance')),
+  key_hex text NOT NULL,
+  UNIQUE (name, key_hex)
+);
+CREATE TABLE radio_channel_members (
+  channel_id bigint NOT NULL REFERENCES radio_channels ON DELETE CASCADE,
+  player_id bigint NOT NULL,
+  PRIMARY KEY (channel_id, player_id)
+);
+CREATE INDEX ON radio_channel_members (player_id);
+CREATE TABLE radio_messages (
+  id bigint PRIMARY KEY,
+  sent_at bigint NOT NULL,
+  from_node bigint NOT NULL,
+  from_player bigint,
+  from_callsign text NOT NULL,
+  target_kind text NOT NULL,               -- clear, channel, contact, room
+  target_id bigint,
+  body text NOT NULL
+);
+CREATE INDEX ON radio_messages (target_kind, target_id, sent_at);
+CREATE INDEX ON radio_messages (from_player);
+CREATE TABLE radio_contacts (
+  player_id bigint NOT NULL,
+  node_id bigint NOT NULL,
+  callsign text NOT NULL,
+  route bigint[],                          -- learned path; null = flood the next message
+  last_heard_at bigint NOT NULL,
+  snr smallint NOT NULL,
+  unread integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (player_id, node_id)
+);
+
+CREATE TABLE clans (
+  id bigint PRIMARY KEY,
+  name text NOT NULL,
+  name_key text NOT NULL UNIQUE,
+  tag text NOT NULL UNIQUE,
+  color integer NOT NULL,
+  motto text NOT NULL DEFAULT '',
+  leader_id bigint NOT NULL,
+  channel_id bigint,
+  created_at bigint NOT NULL,
+  disbanded_at bigint,                     -- kept: wars and the log refer to it
+  data jsonb NOT NULL DEFAULT '{}'
+);
+CREATE TABLE clan_roles (
+  id bigint PRIMARY KEY,
+  clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  name text NOT NULL,
+  permissions bigint NOT NULL,
+  rank smallint NOT NULL
+);
+CREATE INDEX ON clan_roles (clan_id);
+CREATE TABLE clan_members (
+  player_id bigint PRIMARY KEY,            -- one clan at a time
+  clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  role_id bigint NOT NULL REFERENCES clan_roles,
+  joined_at bigint NOT NULL
+);
+CREATE INDEX ON clan_members (clan_id);
+CREATE TABLE clan_invites (
+  clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  player_id bigint NOT NULL,
+  invited_by bigint NOT NULL,
+  expires_at bigint NOT NULL,
+  PRIMARY KEY (clan_id, player_id)
+);
+CREATE INDEX ON clan_invites (player_id);
+CREATE TABLE clan_territories (zone_id bigint PRIMARY KEY, clan_id bigint NOT NULL REFERENCES clans ON DELETE CASCADE, claim_id bigint NOT NULL);
+CREATE INDEX ON clan_territories (clan_id);
+CREATE TABLE clan_relations (              -- alliances and non-aggression pacts
+  a bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  b bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('alliance', 'pact')),
+  since bigint NOT NULL,
+  until bigint,
+  PRIMARY KEY (a, b),
+  CHECK (a < b)
+);
+CREATE TABLE clan_proposals (
+  id bigint PRIMARY KEY,
+  from_clan bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  to_clan bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('alliance', 'pact', 'peace')),
+  days smallint NOT NULL,
+  created_at bigint NOT NULL
+);
+CREATE TABLE wars (
+  id bigint PRIMARY KEY,
+  attacker bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  defender bigint NOT NULL REFERENCES clans ON DELETE CASCADE,
+  goal text NOT NULL,
+  declared_at bigint NOT NULL,
+  starts_at bigint NOT NULL,
+  ends_at bigint NOT NULL,
+  slot_start_minute smallint NOT NULL,
+  slot_minutes smallint NOT NULL,
+  attacker_score integer NOT NULL DEFAULT 0,
+  defender_score integer NOT NULL DEFAULT 0,
+  target_score integer NOT NULL,
+  ended_at bigint,
+  outcome text
+);
+CREATE INDEX ON wars (ended_at, ends_at);
+-- Who was in when the war was declared: leaving the clan does not leave the war.
+CREATE TABLE war_participants (
+  war_id bigint NOT NULL REFERENCES wars ON DELETE CASCADE,
+  player_id bigint NOT NULL,
+  clan_id bigint NOT NULL,
+  PRIMARY KEY (war_id, player_id)
+);
+CREATE INDEX ON war_participants (player_id);
+CREATE TABLE diplomatic_log (id bigint PRIMARY KEY, at bigint NOT NULL, a bigint NOT NULL, b bigint, text jsonb NOT NULL);
+CREATE INDEX ON diplomatic_log (a, id);
+CREATE INDEX ON diplomatic_log (b, id);
+
+CREATE TABLE world_state (key text PRIMARY KEY, value jsonb NOT NULL);
+CREATE TABLE world_events (
+  id bigint PRIMARY KEY,
+  event text NOT NULL,
+  starts_at bigint NOT NULL,
+  ends_at bigint NOT NULL,
+  power smallint NOT NULL,
+  zone_id bigint,
+  radius integer NOT NULL DEFAULT 0,
+  data jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ON world_events (ends_at);
+CREATE TABLE chronicle (id bigint PRIMARY KEY, at bigint NOT NULL, text jsonb NOT NULL);
+CREATE TABLE cities (
+  id bigint PRIMARY KEY,
+  name text NOT NULL,
+  zone_id bigint NOT NULL,
+  connected_at bigint,
+  needs jsonb NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE blocks (player_id bigint NOT NULL, blocked_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (player_id, blocked_id));
+CREATE TABLE reports (
+  id bigint PRIMARY KEY,
+  reporter_id bigint,
+  target_id bigint NOT NULL,
+  reason text NOT NULL,
+  body text NOT NULL,
+  evidence jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  handled_by bigint,
+  handled_at timestamptz,
+  outcome text
+);
+CREATE INDEX ON reports (handled_at, created_at);
+CREATE TABLE audit_log (
+  id bigint PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  actor_id bigint,
+  action text NOT NULL,
+  target_id bigint,
+  detail jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ON audit_log (at);
