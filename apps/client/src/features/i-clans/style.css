@@ -1,5 +1,5 @@
 /* A clan is a flag, a chest and a ledger. Its cloth is the only colour it brings. */
-.pennant { width: 2.625rem; height: 1.5625rem; flex: none; }
+.pennant { width: 2.625rem; height: 1.5625rem; flex: none; text-shadow: none; }
 .pennant text { font: 700 11.5px var(--faces); fill: var(--deep); }
 .pennant-large { width: 6.5rem; height: 3.8125rem; }
 .clan-head { display: flex; align-items: center; gap: 1rem; }
@@ -13,7 +13,7 @@
 .clan-part, .clan-form, .clan-goods { display: grid; gap: 0.875rem; }
 .clan-form > .btn { justify-self: start; }
 .clan-form input[type='range'], .clan-hand input[type='range'] { min-height: 2.75rem; padding: 0; background: none; border: 0; accent-color: var(--text); }
-.clan-over { display: grid; justify-items: start; }
+.clan-over { display: grid; justify-items: start; margin-top: -0.75rem; }
 .clan-back { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .clan-offer { display: grid; gap: 0.5rem; justify-items: start; margin: 0 -1rem; padding: 0.875rem 1rem; background: var(--ink); }
 .clan-proof { display: flex; align-items: center; gap: 1rem; min-height: 5.5rem; margin: 0 -1rem; padding: 0.75rem 1rem; background: var(--ink); }

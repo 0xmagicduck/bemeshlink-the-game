@@ -232,3 +232,21 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Chacun choisit son allure quand il veut**, sans prix ni objet : l'écran montre chaque choix sur soi, et les voisins le voient aussitôt. Le serveur vérifie les index.
 - **Une plaque d'égout est une trouvaille** : une case de rue sur 300. Les marques les plus calmes d'un sol reviennent deux fois plus souvent.
 - **Les tuiles pleines débordent d'un pixel dans l'atlas** et la scène est posée sur les pixels de l'écran : pas de ligne entre deux tuiles, même agrandies de 1,25 ou 1,5.
+
+## Lot I
+
+- **On ne parle pas à un nom sur une liste.** Proposer, répondre et déclarer la guerre demandent d'atteindre l'autre clan : un de ses membres à portée de voix (20 tuiles), ses terres sous les pieds, ou un chemin radio jusqu'à une de ses stations partagées. Rompre et se rendre ne demandent rien : on peut toujours se dédire ou s'arrêter.
+- **Le registre est au coffre.** Le journal du clan et le journal diplomatique se lisent devant la trésorerie, ou par un chemin radio vers une station du clan. Ailleurs, une page vide le dit. L'état du clan (gens, rôles, accords, guerres) reste connu partout, sans présence ni position ; une proposition n'est montrée qu'à ceux qui peuvent y répondre.
+- **Sécurité d'abord.** Une guerre déclarée, commencée ou finie est annoncée à tous ses participants, où qu'ils soient : savoir qui peut vous frapper n'est jamais caché derrière une radio.
+- **Invitation par radio** : le paquet ne porte qu'un numéro. L'invitation n'existe qu'une fois entendue, et le clan n'apprend rien de plus que « elle est partie ». Une invitation vaut un jour.
+- **Clé du canal** : elle change à chaque exclusion, départ ou retrait du droit « entendre le canal », ainsi que celle des canaux d'alliance. La liste est remise à la radio jusqu'à ce qu'elle l'ait.
+- **Rôles** : le chef garde tous les droits et ne se modifie pas. Chacun n'agit que sous son rang et ne donne que les droits qu'il a. Un rôle porté ne se supprime pas.
+- **Chef** : il confie le clan avant de partir. Un chef absent n'est pas remplacé. S'il supprime son compte, le rang le plus haut puis le plus ancien hérite ; un clan vide laisse tomber son trésor sur place.
+- **Trésorerie** : 120 cases. Celle d'un membre devient celle du clan s'il n'y en a pas, à la construction ou quand il y revient. La part de qui part retourne au stock commun.
+- **Terres** : une cellule de zoom 14 par borne d'un membre, 2 plus une par membre. La terre tombe avec la borne ou avec le départ de son propriétaire.
+- **Alliance rompue** : elle devient un pacte d'un jour. Le canal commun se tait aussitôt, les armes attendent. Un pacte rompu dure encore un jour au plus.
+- **Guerre** : préavis d'un jour, sept jours de raids, premier à 30 points, trois guerres par camp au plus. Un combattant abattu vaut 2 points, une fois par demi-heure ; une trésorerie 10, une borne 8, un atelier, un coffre, une radio ou une source d'énergie 3, le reste 1. Elle finit par les points, la reddition, la paix ou le temps, qui ne donne la victoire à personne. Sept jours de trêve suivent toujours.
+- **But de guerre** : « terres » fait tomber celles du perdant, qui n'en reprend pas avant la fin de la trêve. « Tribut » met les biens de côté dans la trésorerie du perdant, sur ce qu'il a puis sur ce qui arrive ; le vainqueur vient les chercher là. Impayé à la fin de la trêve, c'est écrit dans les deux registres et rien d'autre : aucun bien ne se téléporte.
+- **Qui quitte son clan** garde la guerre en cours, et ne peut pas rejoindre le camp qu'il combat. Qui rejoint un clan en guerre y entre.
+- **Murs sans clan** : la base de quelqu'un sans clan n'est jamais attaquable, faute de guerre possible. Une ruine sans propriétaire l'est toujours.
+- **L'attaquant choisit l'heure des raids**, une à quatre heures par jour, affichée à l'heure de chacun. À revoir si des clans choisissent quatre heures du matin.

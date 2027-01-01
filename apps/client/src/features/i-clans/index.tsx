@@ -86,7 +86,7 @@ export const feature: ClientFeature = {
         </div>
       );
     };
-    ctx.ui.hud('topLeft', { order: 45, component: Notice });
+    ctx.ui.hud('topLeft', { order: 950, component: Notice });
 
     ctx.actions((e) => {
       const clan = c.clan.value;

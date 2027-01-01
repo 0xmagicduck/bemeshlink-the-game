@@ -101,7 +101,7 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   const claim = await structure(ada, 'claim-post');
   await ada.send('clan.territory', { claim, on: true });
   await tab(ada, 'Voisins');
-  await expect(sheet(ada).getByText('1 terres sur 4')).toBeVisible();
+  await expect(sheet(ada).getByText('1 sur 4')).toBeVisible();
   await picture(ada, info, '10-voisins');
 
   // ---- An alliance, by voice
@@ -128,6 +128,16 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   await expect(sheet(cara).getByText(/^Pacte jusqu’au/)).toBeVisible();
   await ada.command('clock', 1, 1445);
   await expect(sheet(cara).getByText(/^Pacte jusqu’au/)).toBeHidden();
+
+  for (const [name, file] of [['Trésor', '21-tresor'], ['Registre', '22-registre'], ['Voisins', '23-voisins']] as const) {
+    await tab(bob, name);
+    await picture(bob, info, file);
+  }
+  await tab(ada, 'Gens');
+  await button(ada, 'Drapeau et départ').click();
+  await picture(ada, info, '24-drapeau');
+  await button(ada, 'Retour').click();
+  await tab(ada, 'Voisins');
 
   // ---- A war, with its notice and its hours
   await sheet(ada).getByRole('button', { name: /CIE|La Compagnie/ }).click();
@@ -170,7 +180,7 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   await sheet(ada).getByRole('button', { name: new RegExp(bobName) }).click();
   await button(ada, 'Exclure').click();
   await ada.page.getByRole('dialog', { name: new RegExp(`Exclure ${bobName}`) }).getByRole('button', { name: 'Exclure' }).click();
-  await expect(bob.page.getByText('Veilleurs du Ru vous a mis à la porte. Son canal a changé de clé.')).toBeVisible();
+  await expect(bob.page.getByText('Le clan Veilleurs du Ru vous a mis à la porte. Son canal a changé de clé.')).toBeVisible();
   await expect(channel).toBeHidden();
   await bob.page.keyboard.press('Escape');
   await open(bob);
