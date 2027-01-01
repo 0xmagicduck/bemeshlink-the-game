@@ -103,8 +103,8 @@ export function digging(ctx: ServerContext, store: Store) {
     const found = plan(p, at, way);
     stop(p.id);
     if ('refused' in found) return ctx.toast(p.id, 'warning', found.refused);
-    const now = ctx.clock.now();
-    const job = { at, way, startedAt: now, endsAt: now + found.seconds * 1000 };
+    const now = Math.round(ctx.clock.now());
+    const job = { at, way, startedAt: now, endsAt: now + Math.round(found.seconds * 1000) };
     jobs.set(p.id, job);
     tell(p.id, job);
     swing(p, at);

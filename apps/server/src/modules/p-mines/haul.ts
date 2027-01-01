@@ -67,6 +67,11 @@ export function hauling(ctx: ServerContext, machines: Machines) {
       if (top) return lower(top), show(top);
     }
   });
+  // Built while the level under it slept: the cage is hung when somebody first goes there.
+  ctx.zones.onLevel((zone, level) => {
+    if (level >= 0) return;
+    for (const e of ctx.zones.entities(zone)) if (defOf(e)?.lift && liftOf(e).top === undefined && e.pos.level > level && e.pos.level - level <= defOf(e)!.lift!.depth) lower(e);
+  });
   ctx.events.on('structure.removed', ({ structure, at }) => {
     const depth = content.structures.get(structure)?.lift?.depth;
     if (!depth) return;
@@ -84,7 +89,7 @@ export function hauling(ctx: ServerContext, machines: Machines) {
     const top = topOf(e);
     if (!top) return ctx.toast(p.id, 'warning', 'error.gone');
     const lift = liftOf(top);
-    const now = ctx.clock.now();
+    const now = Math.round(ctx.clock.now());
     const here = lift.level ?? top.pos.level;
     if (lift.to !== undefined) return ctx.toast(p.id, 'info', 'mines.liftBusy');
     if (!landings(top).some((l) => l.pos.level === level) || (level === here && level === p.pos.level)) return ctx.toast(p.id, 'warning', 'mines.liftNowhere');

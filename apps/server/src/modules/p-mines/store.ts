@@ -9,7 +9,8 @@ import type { ServerContext, Zone } from '../../core/api.ts';
  * `water` are percents at `at`, both integrated from there. A spring that has given nothing yet keeps `water` at 0 and exists.
  */
 export type Spot = Pos & { key: number; zone: number; /** Strain of the roof, 0 when it holds */ roof: number; gas: number; water: number | undefined; at: number };
-type Drawn = { /** Levels whose veins were drawn */ levels: number[] };
+/** What this lot keeps on a zone. */
+export type ZoneData = { /** Levels whose veins were drawn */ levels?: number[]; /** Levels whose crates were filled */ crates?: number[] };
 const ORE_ID = new Map<string, number>(ORES.map((o) => [o.item, content.items.need(o.item).id]));
 const ORE_BY_ID = new Map<number, Ore>(ORES.map((o) => [ORE_ID.get(o.item)!, o]));
 export const oreOf = (item: number): Ore => ORE_BY_ID.get(item)!;
@@ -92,9 +93,9 @@ export class Store {
   of(zone: Zone, level: number): Vein[] {
     const list = this.veins.get(zone.id) ?? [];
     this.veins.set(zone.id, list);
-    const drawn = this.#ctx.zones.data<Drawn>(zone, () => ({ levels: [] }));
-    if (level < 0 && !drawn.levels.includes(level)) {
-      drawn.levels.push(level);
+    const data = this.#ctx.zones.data<ZoneData>(zone, () => ({}));
+    if (level < 0 && !data.levels?.includes(level)) {
+      data.levels = [...(data.levels ?? []), level];
       this.#ctx.touch(zone);
       for (let n = VEINS[level >= -3 ? 0 : 1]; n > 0; n--) this.open(zone, level);
     }

@@ -7,12 +7,11 @@ import { digging } from './dig.ts';
 import { hauling } from './haul.ts';
 import { working } from './machines.ts';
 import { OLD_LEVELS, shape } from './old.ts';
-import { Store } from './store.ts';
+import { Store, type ZoneData } from './store.ts';
 import { centre, isOpen, occupied, tileAt } from './tools.ts';
 
 /** One crate for so many tiles of an old gallery. */
 const CRATE_EVERY = 90;
-type Filled = { crates?: number[] };
 
 export const module: ServerModule = {
   setup(ctx) {
@@ -31,7 +30,7 @@ export const module: ServerModule = {
 /** What the last shift left behind: once in the life of the zone. */
 function furnish(ctx: ServerContext, zone: Zone, level: number, terrain: ZoneTerrain): void {
   const mine = terrain.pois.find((p) => p.kind === 'dungeon' && p.level === level);
-  const filled = ctx.zones.data<Filled>(zone, () => ({}));
+  const filled = ctx.zones.data<ZoneData>(zone, () => ({}));
   if (!mine || level >= 0 || level < -OLD_LEVELS || filled.crates?.includes(level)) return;
   filled.crates = [...(filled.crates ?? []), level];
   ctx.touch(zone);

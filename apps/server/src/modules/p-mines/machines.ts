@@ -101,7 +101,7 @@ export function working(ctx: ServerContext, store: Store) {
     const state = e.comps.power?.on === false ? 'off' : r.stop ?? (on ? 'running' : 'noPower');
     const turning = state === 'running';
     if ((e.comps.stage ?? 0) !== +turning) ctx.entities.set(e, { stage: +turning });
-    return { entity: e.id, state, ...(vein && { ore: vein.ore }), startedAt: r.at, ...(turning && { nextAt: r.at + drill.secondsPerOre * 1000 }), stored, capacity: stored + room, wear: Math.round(r.wear) };
+    return { entity: e.id, state, ...(vein && { ore: vein.ore }), startedAt: Math.round(r.at), ...(turning && { nextAt: Math.round(r.at) + drill.secondsPerOre * 1000 }), stored, capacity: stored + room, wear: Math.round(r.wear) };
   };
   let worked = 0;
   ctx.system(PHASE.world + 2, (now) => {
@@ -157,7 +157,7 @@ export function working(ctx: ServerContext, store: Store) {
       .toSorted((a, b) => distance(a, here) + Math.abs(a.level - here.level) * 12 - distance(b, here) - Math.abs(b.level - here.level) * 12)
       .slice(0, 8)
       .map((v) => prospect({ ...v, x: v.x + 0.5, y: v.y + 0.5 }, here, spread, (hash(v.id % 0x7fffffff, Math.floor(here.x / 8), Math.floor(here.y / 8)) % 2001) / 1000 - 1));
-    ctx.send(p.id, 'prospect.result', { at: now, readings });
+    ctx.send(p.id, 'prospect.result', { at: Math.round(now), readings });
   });
 
   const running = (kind: 'vent' | 'pump'): Entity[] => [...all()].filter((e) => defOf(e)?.[kind] && powered(e));
