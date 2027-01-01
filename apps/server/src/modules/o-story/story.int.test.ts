@@ -199,8 +199,8 @@ test('two people do one step together, and a page of the Register needs them bot
 }, 120_000);
 
 test('a region leaves one half of a page, and its neighbour the other', async () => {
-  const fay = await TestClient.guest(game.ports[0]!, middle(8480), 'Fay');
-  const gus = await TestClient.guest(game.ports[0]!, middle(8480 + 16), 'Gus');
+  const fay = await TestClient.guest(game.ports[0]!, middle(8488, 5496), 'Fay');
+  const gus = await TestClient.guest(game.ports[0]!, middle(8488 + 16, 5496), 'Gus');
   for (const c of [fay, gus]) {
     await c.command('story', 'done', 'first-night', 'name');
     await c.command('story', 'start', 'two-halves');

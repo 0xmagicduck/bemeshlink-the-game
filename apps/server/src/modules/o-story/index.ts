@@ -172,7 +172,7 @@ export const module: ServerModule = {
           const now = ctx.replica('chapter').get(c.key);
           const asks = vote?.chapter === c.key && c.choice ? vote : undefined;
           const share = now?.state === 'done' ? 1 : asks ? asks.stations / c.choice!.quorum : now?.state === 'open' || !c.opens.citiesLinked ? 0 : linked / c.opens.citiesLinked;
-          return { chapter: c.id, state: now?.state ?? 'closed', progress: Math.round(Math.min(share, 1) * 100), ...(asks && { vote: { until: asks.until, stations: asks.stations, shares: asks.shares, ...(mine && { mine }) } }) };
+          return { chapter: c.id, state: now?.state ?? 'closed', progress: Math.round(Math.min(share, 1) * 100), ...(now?.outcome && { vote: { until: now.openedAt ?? 0, stations: 0, shares: [{ option: now.outcome, percent: 100 }] } }), ...(asks && { vote: { until: asks.until, stations: asks.stations, shares: asks.shares, ...(mine && { mine }) } }) };
         }),
       });
     }

@@ -91,7 +91,7 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
   ctx.guard('radio.callsign', (_p, callsign) => (content.characters.list.some((c) => plain(c.callsign ?? '') === plain(callsign) || plain(c.key) === plain(callsign)) ? 'radio.callsign.taken' : undefined));
 
   // ---- What they say ---------------------------------------------------------------------------------------------------------
-  const talks = new Map<number, { npc: number; line: string }>();
+  const talks = new Map<number, { npc: number; line: string; text: string }>();
   const near = (p: Player, id: number): CharacterDef | undefined => {
     const e = ctx.entities.get(id);
     return e?.kind === 'npc' && reaches(p.pos, e.pos, REACH) && ctx.canPerceive(p, e) ? content.characters.byId(e.def) : undefined;
@@ -105,10 +105,10 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
     const item = x.effects?.flatMap((e) => ('take' in e ? e.take : []))[0];
     return { key: x.text, params: x.text === 'who.give' && item ? [{ key: 'item', value: { t: 'item', v: content.items.need(item.item).id } }, { key: 'qty', value: { t: 'number', v: item.qty } }] : [] };
   };
-  function say(p: Player, npc: number, c: CharacterDef, line: string): void {
-    talks.set(p.id, { npc, line });
-    const text = line === 'offer' ? 'story.offer' : content.dialogues.need(c.dialogue).lines.find((l) => l.key === line)?.text;
+  function say(p: Player, npc: number, c: CharacterDef, line: string, asks?: string): void {
+    const text = asks ?? content.dialogues.need(c.dialogue).lines.find((l) => l.key === line)?.text;
     if (!text) return end(p);
+    talks.set(p.id, { npc, line, text });
     ctx.send(p.id, 'dialogue.line', { npc, character: c.id, line, text: { key: text, params: [] }, choices: choicesOf(p, c, line).map((x) => ({ key: x.key, text: words(x) })) });
   }
   function end(p: Player): void {
@@ -131,15 +131,16 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
     if (talk.line !== line) return;
     const x = choicesOf(p, c, line).find((o) => o.key === choice);
     // What he could give a moment ago is no longer in his bag: the same line, with what is left.
-    if (!x) return say(p, npc, c, line);
+    if (!x) return say(p, npc, c, line, talk.text);
     if (x.key === 'leave') return end(p);
     if (x.key === 'offer') {
       const story = engine.offers(p, c.key)[0];
-      say(p, npc, c, 'offer');
-      if (story) engine.hear(p, story);
+      if (!story) return say(p, npc, c, 'again');
+      engine.hear(p, story);
+      say(p, npc, c, 'offer', `story.${story.key}.said`);
       return;
     }
-    if (!engine.pay(p, x.effects ?? [])) return say(p, npc, c, line);
+    if (!engine.pay(p, x.effects ?? [])) return say(p, npc, c, line, talk.text);
     engine.apply(p, x.effects ?? []);
     if (x.next) say(p, npc, c, x.next);
     else end(p);

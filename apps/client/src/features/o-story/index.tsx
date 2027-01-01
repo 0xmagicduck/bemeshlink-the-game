@@ -1,0 +1,368 @@
+import { content } from '@bml/content';
+import { content as own } from '@bml/content/o-story/index';
+import { type ServerMessages, DAY_MS, distance } from '@bml/shared';
+import { computed, effect, signal, untracked } from '@preact/signals';
+import type { ClientContext, ClientEntity, ClientFeature } from '../../core/api.ts';
+import { Button, Crease, Empty, Field, Progress, Tabs } from '../../core/kit.tsx';
+import './style.css';
+import { texts } from './texts.ts';
+
+type Entry = ServerMessages['notebook.entry'];
+type Chapter = ServerMessages['chapter.state']['chapters'][number];
+const NOTEBOOK = 'M6 3h12v18H6zM9 3v18M4 7h3M4 12h3M4 17h3M12 8h4M12 12h4';
+/** What he has just written stays under his eyes long enough to be read. */
+const READ_MS = 14_000;
+/** Arm's length, in tiles: the server checks it. */
+const HAND = 4;
+
+export const feature: ClientFeature = {
+  i18n: texts,
+  setup(ctx) {
+    const { t, state, ui } = ctx;
+    const entries = signal<Entry[]>([]);
+    const more = signal(false);
+    const fresh = signal(0);
+    const choices = signal<ServerMessages['story.choices']['list']>([]);
+    const tab = signal('notes');
+    const open = (at: string): void => {
+      tab.value = at;
+      ui.open('notebook');
+    };
+
+    // ---- What he has just written, in his own hand, on the map ------------------------------------------------------------
+    const line = signal<{ text: string; note: boolean } | undefined>(undefined);
+    let fade: ReturnType<typeof setTimeout>;
+    const write = (text: string, note: boolean): void => {
+      line.value = { text, note };
+      clearTimeout(fade);
+      fade = setTimeout(() => (line.value = undefined), READ_MS);
+    };
+    ui.hud('topLeft', {
+      order: 60,
+      component: () => (
+        <div class="story-line" aria-live="polite">
+          {line.value && !ui.opened.value && (line.value.note ? <button type="button" onClick={() => open('notes')}>{line.value.text}</button> : <p>{line.value.text}</p>)}
+        </div>
+      ),
+    });
+
+    // ---- Notes ----------------------------------------------------------------------------------------------------------------
+    const keep = (list: Entry[]): void => {
+      entries.value = [...new Map([...entries.value, ...list].map((n) => [n.id, n])).values()].toSorted((a, b) => b.id - a.id);
+    };
+    ctx.on('notebook', (m) => {
+      keep(m.entries);
+      more.value = m.more;
+    });
+    ctx.on('notebook.entry', (n) => {
+      keep([n]);
+      if (ui.opened.peek() !== 'notebook') fresh.value++;
+      write(ctx.text(n.text), true);
+      ctx.sound.cue('story.note');
+    });
+    ctx.on('story.choices', ({ list }) => void (choices.value = list));
+    effect(() => {
+      if (state.playing.value) ctx.send('notebook.read', {});
+    });
+    effect(() => {
+      if (ui.opened.value === 'notebook') fresh.value = 0;
+    });
+    const dayOf = (at: number): string => {
+      const n = Math.floor(state.now() / DAY_MS) - Math.floor(at / DAY_MS);
+      return n <= 0 ? t('notebook.today') : n === 1 ? t('notebook.yesterday') : t('notebook.daysAgo', { n });
+    };
+    const Notes = () => {
+      const list = entries.value;
+      const asked = choices.value;
+      if (!list.length && !asked.length) return <Empty title={t('notebook.empty')} text={t('notebook.empty.text')} />;
+      return (
+        <>
+          {asked.length > 0 && (
+            <section>
+              <h3>{t('notebook.now')}</h3>
+              {asked.map((a) => {
+                const last = list.find((n) => n.story === a.story);
+                return (
+                  <div key={a.story} class="story-asks">
+                    <h4>{ctx.name(content.stories.byId(a.story))}</h4>
+                    {last && <p class="story-hand">{ctx.text(last.text)}</p>}
+                    <div class="story-answers">
+                      {a.choices.map((c) => (
+                        <Button key={c.key} onClick={() => ctx.send('story.choose', { story: a.story, step: a.step, choice: c.key })}>{ctx.text(c.text)}</Button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          <ol class="story-notes">
+            {list.map((n, i) => {
+              const before = list[i - 1];
+              const day = dayOf(n.at);
+              const newDay = !before || dayOf(before.at) !== day;
+              // Already read above, with its answers.
+              if (asked.some((a) => a.story === n.story && list.find((x) => x.story === a.story) === n)) return null;
+              return (
+                <li key={n.id} class={newDay ? 'crease' : ''}>
+                  {newDay && <h3>{day}</h3>}
+                  {n.story !== undefined && (newDay || before?.story !== n.story) && <h4>{ctx.name(content.stories.byId(n.story))}</h4>}
+                  <p class="story-hand">{ctx.text(n.text)}</p>
+                </li>
+              );
+            })}
+          </ol>
+          {more.value && <Button tone="quiet" onClick={() => ctx.send('notebook.read', { before: list.at(-1)!.id })}>{t('notebook.more')}</Button>}
+        </>
+      );
+    };
+
+    // ---- The Register ---------------------------------------------------------------------------------------------------------
+    const pages = signal<ServerMessages['fragment.list']['list']>([]);
+    const asks = signal<ServerMessages['fragment.asked'] | undefined>(undefined);
+    const contacts = signal<string[]>([]);
+    ctx.on('fragment.list', ({ list }) => void (pages.value = list));
+    ctx.on('radio.contacts', ({ list }) => void (contacts.value = list.filter((c) => c.role === 'companion').map((c) => c.callsign)));
+    ctx.on('fragment.asked', (q) => {
+      asks.value = q;
+      if (ui.opened.peek() !== 'notebook') fresh.value++;
+      write(t('pages.asked', { name: q.name, page: ctx.name(content.fragments.byId(q.mine)) }), true);
+      tab.value = 'pages';
+    });
+    const beside = (): ClientEntity[] => {
+      void state.revision.value;
+      const me = state.me.value;
+      return me ? [...state.entities.values()].filter((e) => e.kind === 'player' && e.id !== me.id && e.shown.level === me.shown.level && distance(e.shown, me.shown) <= HAND) : [];
+    };
+    const Page = ({ id, readable }: { id: number; readable: boolean }) => {
+      const f = content.fragments.byId(id)!;
+      const near = beside();
+      const other = f.needs?.[0] === undefined ? undefined : content.fragments.get(f.needs[0]);
+      return (
+        <details class="story-page">
+          <summary>
+            <b>{ctx.name(f)}</b>
+            {!readable && <small>{t('pages.half')}</small>}
+          </summary>
+          {readable ? (
+            <p class="story-sheet">{t(f.text)}</p>
+          ) : (
+            <>
+              <div class={other && other.id < f.id ? 'story-sheet story-torn story-right' : 'story-sheet story-torn'} aria-hidden="true">
+                <p>{t(f.text)}</p>
+              </div>
+              <p>{t('pages.half.read')}</p>
+            </>
+          )}
+          {near.map((p) =>
+            readable || !other ? (
+              <Button key={p.id} onClick={() => ctx.send('fragment.share', { fragment: id, to: { t: 'hand', player: p.id } })}>{t('pages.show', { name: p.comps.name ?? '' })}</Button>
+            ) : (
+              <Button key={p.id} tone="primary" onClick={() => ctx.send('fragment.combine', { player: p.id, mine: id, theirs: other.id })}>{t('pages.join', { name: p.comps.name ?? '' })}</Button>
+            ),
+          )}
+          {contacts.value.length > 0 ? (
+            <form
+              class="story-send"
+              onSubmit={(e) => {
+                e.preventDefault();
+                ctx.send('fragment.share', { fragment: id, to: { t: 'radio', node: 0, callsign: (e.currentTarget.elements.namedItem('to') as HTMLSelectElement).value } });
+              }}
+            >
+              <Field label={t('pages.send')}>
+                <select name="to">{contacts.value.map((c) => <option key={c}>{c}</option>)}</select>
+              </Field>
+              <Button type="submit">{t('pages.send.go')}</Button>
+            </form>
+          ) : (
+            near.length === 0 && <p class="story-quiet">{t('pages.near')}</p>
+          )}
+        </details>
+      );
+    };
+    const answer = (accept: boolean): void => {
+      if (asks.value) ctx.send('fragment.answer', { player: asks.value.player, accept });
+      asks.value = undefined;
+    };
+    const Pages = () => (
+      <>
+        {asks.value && (
+          <div class="story-asks">
+            <p>{t('pages.asked', { name: asks.value.name, page: ctx.name(content.fragments.byId(asks.value.mine)) })}</p>
+            <div class="story-answers">
+              <Button tone="primary" onClick={() => answer(true)}>{t('pages.asked.yes')}</Button>
+              <Button tone="quiet" onClick={() => answer(false)}>{t('pages.asked.no')}</Button>
+            </div>
+          </div>
+        )}
+        {pages.value.length ? pages.value.toReversed().map((p) => <Page key={p.fragment} id={p.fragment} readable={p.readable} />) : <Empty title={t('pages.empty')} text={t('pages.empty.text')} />}
+      </>
+    );
+
+    // ---- People -----------------------------------------------------------------------------------------------------------------
+    const standing = signal<ServerMessages['faction.standing']['list']>([]);
+    ctx.on('faction.standing', ({ list }) => void (standing.value = list));
+    const People = () =>
+      standing.value.length ? (
+        <ul class="story-people">
+          {standing.value.map(({ faction, standing: n }) => {
+            const f = content.factions.byId(faction)!;
+            const level = n <= f.hostile ? 0 : n < -5 ? 1 : n < 10 ? 2 : n < f.friendly ? 3 : 4;
+            return (
+              <li key={faction}>
+                <h3>{ctx.name(f)}</h3>
+                <p>{f.desc?.[ctx.lang.value]}</p>
+                <b>{t(`people.level.${level}`)}</b>
+                <div class="story-scale" aria-hidden="true"><i style={{ left: `${(n + 100) / 2}%` }} /></div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <Empty title={t('people.empty')} text={t('people.empty.text')} />
+      );
+
+    // ---- The world ----------------------------------------------------------------------------------------------------------------
+    const chapters = signal<Chapter[]>([]);
+    ctx.on('chapter.state', (m) => void (chapters.value = m.chapters));
+    const World = () => {
+      const known = chapters.value.filter((c) => c.state !== 'closed');
+      const next = chapters.value.find((c) => c.state === 'closed');
+      const cities = next && (content.chapters.byId(next.chapter)?.opens.citiesLinked ?? 0);
+      return (
+        <>
+          {known.toReversed().map((c) => <ChapterView key={c.chapter} ctx={ctx} c={c} />)}
+          {next && cities ? (
+            <Crease>
+              <Progress label={t('world.cities')} value={next.progress} max={100} reading={t('world.cities.n', { n: Math.round((next.progress * cities) / 100), max: cities })} />
+              {next.progress === 100 && <p class="story-quiet">{t('world.hold')}</p>}
+            </Crease>
+          ) : null}
+        </>
+      );
+    };
+
+    const Notebook = () => (
+      <Tabs
+        label={t('notebook.title')}
+        value={tab}
+        tabs={[
+          { id: 'notes', title: t('notebook.tab.notes'), content: Notes },
+          { id: 'pages', title: t('notebook.tab.pages'), content: Pages },
+          { id: 'people', title: t('notebook.tab.people'), content: People },
+          { id: 'world', title: t('notebook.tab.world'), content: World },
+        ]}
+      />
+    );
+    ui.panel({ id: 'notebook', title: 'notebook.title', component: Notebook, icon: NOTEBOOK, order: 30, badge: computed(() => fresh.value), key: 'KeyN' });
+
+    // ---- Somebody, face to face ------------------------------------------------------------------------------------------------------
+    const talk = signal<(ServerMessages['dialogue.line'] & { asked?: string }) | undefined>(undefined);
+    let asking: string | undefined;
+    const Talk = () => {
+      const now = talk.value;
+      if (!now) return null;
+      const c = content.characters.byId(now.character)!;
+      return (
+        <div class="story-talk">
+          <p class="story-quiet">{now.asked ? t('talk.asked', { text: now.asked }) : c.desc?.[ctx.lang.value]}</p>
+          <p class="story-said" aria-live="polite">{ctx.text(now.text)}</p>
+          <div class="story-answers">
+            {now.choices.map((x) => (
+              <Button
+                key={`${now.line}.${x.key}`}
+                {...(x.key === 'leave' && { tone: 'quiet' as const })}
+                onClick={() => {
+                  asking = ctx.text(x.text);
+                  ctx.send('dialogue.choose', { npc: now.npc, line: now.line, choice: x.key });
+                }}
+              >
+                {ctx.text(x.text)}
+              </Button>
+            ))}
+          </div>
+        </div>
+      );
+    };
+    // One panel each: its title is a name. Without an icon, it has no place in the bar.
+    for (const c of content.characters.list) ui.panel({ id: `talk-${c.key}`, title: `who.${c.key}.name`, component: Talk, order: 90 });
+    ctx.on('dialogue.line', (l) => {
+      talk.value = { ...l, ...(asking && { asked: asking }) };
+      asking = undefined;
+      const id = `talk-${content.characters.byId(l.character)!.key}`;
+      if (ui.opened.peek() !== id) ui.open(id);
+    });
+    const hangUp = (): void => {
+      talk.value = undefined;
+      asking = undefined;
+      if (ui.opened.peek()?.startsWith('talk-')) ui.close();
+    };
+    ctx.on('dialogue.end', hangUp);
+    effect(() => {
+      // Closing the sheet is taking leave.
+      if (ui.opened.value?.startsWith('talk-')) return;
+      untracked(() => {
+        if (!talk.value) return;
+        talk.value = undefined;
+        ctx.send('dialogue.close', {});
+      });
+    });
+
+    // ---- What one looks at --------------------------------------------------------------------------------------------------------------
+    const left = new Map(own.structures!.map((s) => [s.id, s]));
+    ctx.actions((e) => {
+      if (e.kind === 'npc' && content.characters.byId(e.def)) return [{ label: 'talk.start', run: () => ctx.send('dialogue.open', { npc: e.id }) }];
+      const def = e.kind === 'structure' ? left.get(e.def) : undefined;
+      if (!def) return [];
+      const look = { label: 'look.start', run: () => write(def.desc?.[ctx.lang.value] ?? '', false) };
+      if (def.key !== 'watch-relay') return [look];
+      return [{ label: 'look.handset', run: () => (choices.value.length ? open('notes') : write(t('look.handset.none'), false)) }, look];
+    });
+    ctx.tileActions((_at, { object }) => {
+      const def = content.objects.byId(object);
+      return def?.key.startsWith('scene-') ? [{ label: 'look.start', run: () => write(def.desc?.[ctx.lang.value] ?? '', false) }] : [];
+    });
+  },
+};
+
+function ChapterView({ ctx, c }: { ctx: ClientContext; c: Chapter }) {
+  const { t, state } = ctx;
+  const def = content.chapters.byId(c.chapter)!;
+  void state.revision.value;
+  const me = state.me.value;
+  const station = c.vote && c.state === 'open' && me ? [...state.entities.values()].find((e) => e.kind === 'structure' && content.structures.byId(e.def)?.radio && e.comps.build?.owner === me.id && distance(e.shown, me.shown) <= HAND) : undefined;
+  const days = c.vote ? Math.ceil((c.vote.until - state.now()) / DAY_MS) : 0;
+  const won = c.state === 'done' ? c.vote?.shares[0]?.option : undefined;
+  return (
+    <section class={c.state === 'done' ? 'story-chapter story-done' : 'story-chapter'}>
+      <h3>{ctx.name(def)}</h3>
+      <p>{won ? t(`chapter.choice.${won}.done`) : def.desc?.[ctx.lang.value]}</p>
+      {c.vote && c.state === 'open' && def.choice && (
+        <>
+          <p class="story-quiet">{days > 1 ? t('world.vote.left', { n: days }) : t('world.vote.last')}</p>
+          {def.choice.options.map((o) => {
+            const share = c.vote!.shares.find((s) => s.option === o.key)?.percent ?? 0;
+            return (
+              <div key={o.key} class="story-option">
+                <h4>{t(o.text)}</h4>
+                <p>{t(`${o.text}.what`)}</p>
+                <Progress label={c.vote!.mine === o.key ? t('world.vote.mine') : ''} value={share} max={100} reading={t('world.vote.share', { n: share })} />
+                {station && c.vote!.mine !== o.key && (
+                  <Button
+                    onClick={async () => {
+                      if (await ctx.ui.confirm({ title: t('world.vote.sure'), text: t('world.vote.sure.text', { option: t(o.text) }), confirm: t('world.vote.for') })) ctx.send('chapter.vote', { chapter: c.chapter, option: o.key, node: station.id });
+                    }}
+                  >
+                    {t('world.vote.for')}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+          <p class="story-quiet">{t('world.vote.stations', { n: c.vote.stations, quorum: def.choice.quorum })}</p>
+          {!station && <p class="story-quiet">{t('world.vote.where')}</p>}
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,5 +1,5 @@
 import type { CharacterDef, Count, DialogueDef, FactionDef, Poi, StoryChoice, StoryCondition, StoryPlace } from '@bml/shared';
-import { type Both, def, done, has, id, named, recalls, say, take, told, with_ } from './write.ts';
+import { type Both, def, done, has, id, named, recalls, say, take, told, stand } from './write.ts';
 
 export const FACTIONS: FactionDef[] = [
   { ...def(1, 'tuners', ['Les Accordeurs', 'The Tuners'], ['Ils réparent et relient. Se taire est pour eux une impolitesse.', 'They mend and they link. To them, silence is bad manners.']), color: 0xd8bd72, start: 0, hostile: -60, friendly: 30 },
@@ -36,7 +36,7 @@ function who(n: number, key: string, name: string, desc: Both, w: Who): Characte
   const topics = w.topics.map((x): StoryChoice => ({ key: x.k, text: t(`${x.k}.ask`, x.ask), next: x.k, ...(x.when && { when: x.when }) }));
   const gifts = w.needs.map(({ item, qty }): StoryChoice => ({
     key: `give-${item}`, text: 'who.give', next: 'thanks', when: { all: [has(item, qty), { not: recalls(key, item) }] },
-    effects: [take(item, qty), told(key, item), told(key, 'helped'), with_(w.faction, 4)],
+    effects: [take(item, qty), told(key, item), told(key, 'helped'), stand(w.faction, 4)],
   }));
   const open = [...gifts, ...topics];
   DIALOGUES.push({

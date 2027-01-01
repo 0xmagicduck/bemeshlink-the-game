@@ -41,7 +41,7 @@ export const give = (item: string, qty = 1): StoryEffect => ({ give: [{ item, qt
 export const take = (item: string, qty = 1): StoryEffect => ({ take: [{ item, qty }] });
 export const puts = (structure: string): StoryEffect => ({ spawn: { structure }, qty: 1 });
 export const beasts = (mob: string, qty: number): StoryEffect => ({ spawn: { mob }, qty });
-export const with_ = (faction: string, by: number): StoryEffect => ({ standing: faction, by });
+export const stand = (faction: string, by: number): StoryEffect => ({ standing: faction, by });
 export const told = (of: string, what: string): StoryEffect => ({ remember: what, of });
 
 /** He is heard on the relay: `air` is what he says. Near him, he says it in person. */
@@ -52,7 +52,12 @@ export const entering = (kind: 'ruin' | 'cave' | 'camp' | 'mast' | 'dungeon' | '
 export function tale(n: number, key: string, name: Both, { air, ...starts }: Start, steps: Step[], more: Partial<Pick<StoryDef, 'kind' | 'chapter' | 'players' | 'againHours'>> = {}): StoryDef {
   const t = (what: string, text: Both): string => say(`story.${key}.${what}`, text);
   t('name', name);
-  if (air) t('air', air);
+  if (air) {
+    t('air', air);
+    // Face to face, nobody gives his callsign.
+    const call = /^(Ici )?\p{Lu}[\p{L}-]*( [\p{L}\d-]+){0,3} ?[.!] /u;
+    t('said', [air[0].replace(call, ''), air[1].replace(call, '')]);
+  }
   const keyOf = (i: number): string => steps[i]?.k ?? `s${i + 1}`;
   return {
     id: id(n), key, name: named(name), kind: 'side', starts, ...more,
