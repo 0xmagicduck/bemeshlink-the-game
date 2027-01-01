@@ -358,7 +358,9 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
   };
   ctx.intent('animal.info', (p, { entity }) => {
     const a = own(p, entity);
-    if (a) info(p, a.e);
+    if (!a) return;
+    walk.hold(a.e);
+    info(p, a.e);
   });
   return { info, protection, rope, own };
 }

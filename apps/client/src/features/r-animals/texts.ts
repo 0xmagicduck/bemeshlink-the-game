@@ -1,0 +1,122 @@
+import type { Dictionary } from '../../core/api.ts';
+
+/** `{who}` is a name or a species: it stands before a colon or in a place where no article is missed. */
+export const fr: Dictionary = {
+  'animals.book': 'Carnet d’élevage', 'animals.letters': 'Courrier du pigeonnier', 'animals.write': 'Lettre à faire voler',
+  'animals.look': 'Examiner', 'animals.feed': 'Nourrir', 'animals.offer': 'Tendre à manger', 'animals.harvest': 'Récolter', 'animals.lead': 'Mettre la corde', 'animals.letGo': 'Lâcher la corde', 'animals.askRope': 'Prendre la corde', 'animals.fill': 'Remplir au seau', 'animals.readLetters': 'Lever le courrier', 'animals.whistle': 'Siffler vos bêtes',
+  'animals.age.young': 'petit', 'animals.age.adult': 'adulte', 'animals.age.old': 'âgé', 'animals.line': '{species}, {age}',
+
+  // What it says, most pressing first.
+  'animals.says.ill': 'L’œil est terne. Un remède, ou des jours au sec et le ventre plein.',
+  'animals.says.water': 'La langue est sèche. De l’eau à portée, mare ou abreuvoir.',
+  'animals.says.food': 'Les côtes se comptent. Un repas de la main, puis une mangeoire garnie.',
+  'animals.says.warmth': 'Le poil est trempé de froid. Un abri suffirait, un feu aide.',
+  'animals.says.due': 'Le ventre est rond. Naissance dans {time}.',
+  'animals.says.shy': 'Vous avez droit à un regard, pas davantage. Nourrissez de la main, puis laissez du temps.',
+  'animals.says.young': 'Tout en pattes. La taille viendra, le travail aussi.',
+  'animals.says.night': 'Ça dort debout, ou ça fait semblant.',
+  'animals.says.well': 'Rien ne manque. Ça rumine, chacun à sa façon.',
+  'animals.says.far': 'De loin, on ne voit qu’une silhouette. Approchez pour en savoir plus.',
+  'animals.says.looking': 'Vous approchez la main.',
+
+  'animals.need.trust': 'Confiance', 'animals.need.food': 'Nourriture', 'animals.need.water': 'Eau', 'animals.need.warmth': 'Chaleur', 'animals.need.health': 'Santé', 'animals.need.breath': 'Souffle',
+  'animals.trust.0': 'garde ses distances', 'animals.trust.1': 'vous reconnaît', 'animals.trust.2': 'vous suit', 'animals.trust.3': 'dort sur ses deux oreilles',
+  'animals.food.0': 'meurt de faim', 'animals.food.1': 'a faim', 'animals.food.2': 'un petit creux', 'animals.food.3': 'ventre plein',
+  'animals.water.0': 'gorge sèche', 'animals.water.1': 'a soif', 'animals.water.2': 'boirait bien', 'animals.water.3': 'a bu',
+  'animals.warmth.0': 'grelotte', 'animals.warmth.1': 'a froid', 'animals.warmth.2': 'au frais', 'animals.warmth.3': 'au chaud',
+  'animals.health.0': 'au plus mal', 'animals.health.1': 'mal en point', 'animals.health.2': 'se remet', 'animals.health.3': 'en forme',
+  'animals.breath.0': 'ne tient plus', 'animals.breath.1': 'souffle court', 'animals.breath.2': 'tient la route', 'animals.breath.3': 'prêt à partir',
+
+  'animals.gives': 'Ce que ça donne', 'animals.ready': 'prêt', 'animals.in': 'dans {time}', 'animals.minutes': '{n} min', 'animals.hours': '{h} h {m}', 'animals.hoursOnly': '{h} h',
+  'animals.cure': 'Soigner avec : {item}', 'animals.smell': 'Faire sentir : {item}',
+  'animals.gear': 'Harnachement', 'animals.gear.saddle': 'Selle', 'animals.gear.harness': 'Harnais', 'animals.gear.bags': 'Sacoches', 'animals.gear.on': 'porté', 'animals.gear.have': 'dans votre sac', 'animals.gear.none': 'à fabriquer', 'animals.openBags': 'Ouvrir les sacoches',
+  'animals.lineage': 'Lignée', 'animals.trait.hardiness': 'Rusticité', 'animals.trait.yield': 'Rendement', 'animals.trait.temper': 'Sang-froid', 'animals.born.of': 'Né de {a} et de {b}.', 'animals.born.wild': 'Né dehors, de parents inconnus.', 'animals.unnamed': 'parent sans nom',
+  'animals.breedWith': 'Accoupler', 'animals.mates': 'À côté', 'animals.noMate': 'Pour une portée, il en faut deux de la même espèce, à moins de huit pas.', 'animals.rule': 'Un petit tient le milieu entre ses parents, souvent un peu mieux. Entre proches, toujours un peu moins bien.', 'animals.mate.unknown': 'à examiner d’abord', 'animals.mate.traits': 'rusticité {h}, rendement {y}, sang-froid {t}',
+  'animals.nest': 'Son pigeonnier : {loft}.', 'animals.nestless': 'Pas encore de pigeonnier. Une journée entière à côté de l’un d’eux, et ce sera le sien.',
+  'animals.name': 'Nom', 'animals.rename': 'Donner ce nom',
+  'animals.slaughter': 'Abattre', 'animals.slaughter.title': 'Abattre {who} ?', 'animals.slaughter.text': 'C’est rapide, et cela ne se reprend pas. La viande et la peau resteront sur place.',
+
+  'animals.letter.to': 'La bête ne connaît qu’une route : {loft}. Elle n’emporte qu’une feuille de papier.', 'animals.letter.text': 'Votre lettre', 'animals.letter.left': '{n} signes restants', 'animals.letter.send': 'Lâcher le pigeon',
+  'animals.letter.empty': 'Le casier est vide', 'animals.letter.emptyText': 'Un pigeon élevé ici y revient, où qu’on l’emporte. Confiez-en un à quelqu’un qui part, et attendez.',
+  'animals.letter.from': 'De {from}', 'animals.letter.mine': 'Pour {loft}', 'animals.letter.flying': 'Parti. Rien ne dira si la lettre est arrivée, sauf une réponse.', 'animals.letter.days': 'il y a {n} jours', 'animals.letter.today': 'aujourd’hui', 'animals.letter.more': 'Lettres plus anciennes',
+
+  // Said by the server.
+  'animals.wild': 'Encore à personne. Nourrissez de la main, plusieurs fois, et laissez du temps entre deux.',
+  'animals.notYours': 'À quelqu’un d’autre.', 'animals.tooYoung': 'Trop jeune. Il faut attendre l’âge adulte.', 'animals.notReady': 'Pas encore assez de confiance pour porter quelqu’un. Nourrissez de la main.', 'animals.noTrust': 'Pas encore assez de confiance. Nourrissez de la main.',
+  'animals.noBreeding': 'Pas de petits avec cette espèce.', 'animals.expecting': 'Une naissance est déjà en route.', 'animals.tooWeak': 'Trop faible. Il faut d’abord manger et se remettre.', 'animals.crowded': 'Trop de bêtes ici pour une de plus. Agrandissez ailleurs, ou donnez-en.', 'animals.otherSpecies': 'Deux espèces différentes.', 'animals.tooFarApart': 'Trop loin l’un de l’autre. Amenez-les côte à côte.',
+  'animals.bred': '{who} : une naissance est en route.', 'animals.born': '{who} : un petit est né.', 'animals.litter': '{who} : {count} petits sont nés.', 'animals.left': '{who} : parti. La faim a eu raison de la confiance.', 'animals.oldAge': '{who} : mort de vieillesse, dans son sommeil.', 'animals.mice': '{store} : des souris se servent. Un chat réglerait la question.',
+  'animals.needsTool': 'Il vous faut {tool}.', 'animals.tool.knife': 'un couteau', 'animals.tool.bucket': 'un seau', 'animals.tool.shovel': 'une pelle',
+  'animals.own': 'C’est une de vos bêtes.', 'animals.keeperAway': 'Son gardien n’est pas là pour répondre.', 'animals.noBags': 'Pas de sacoches sur cette bête.', 'animals.bagsFull': 'Videz d’abord les sacoches.',
+  'animals.noFood': '{who} : il faudrait {what}.', 'animals.eats.fodder': 'du foin ou de l’herbe', 'animals.eats.seed': 'des graines', 'animals.eats.meat': 'de la viande', 'animals.eats.fibre': 'des fibres, ortie ou roseau',
+  'animals.full': '{who} : plus faim pour le moment.', 'animals.tamed': '{who} : vous suit désormais.', 'animals.closer': '{who} : un peu moins de distance. Encore {left} repas, à {minutes} minutes d’écart.',
+  'animals.cannotTame': 'Celui-là ne sera jamais à personne.', 'animals.tooNervous': '{who} : trop sur ses gardes. Reculez, et attendez.', 'animals.troughFull': 'L’abreuvoir est plein.', 'animals.noWater': 'Pas d’eau à portée de seau. Il faut une mare ou une rivière plus près.',
+  'animals.healthy': '{who} : rien à soigner.', 'animals.cared': '{who} : soigné. Du repos fera le reste.', 'animals.givesNothing': '{who} : ne donne que sa compagnie.', 'animals.notYet': '{who} : rien à prendre pour l’instant.', 'animals.noHive': 'Sans ruche, pas de rayon à lever. Posez une ruche de paille à côté.', 'animals.noSlaughter': 'Pas celui-là.', 'animals.noName': 'Ce nom est vide.',
+  'animals.given': '{who} : confié à {to}.', 'animals.received': '{who} : {from} vous le confie. La confiance est à refaire, à moitié.', 'animals.ridden': 'Quelqu’un est dessus.', 'animals.held': 'Quelqu’un tient déjà la corde.', 'animals.asksRope': '{from} tend la main vers la corde. Lâchez-la pour lui donner : {who}.', 'animals.askedRope': '{to} tient la corde. Attendez qu’on vous la lâche.', 'animals.stolen': '{who} : volé.',
+  'animals.cannotWear': '{who} : cela ne lui va pas.', 'animals.noGear': 'Il manque : {what}. Cela se fabrique.', 'animals.ropeLost': '{who} : la corde a filé. Revenez sur vos pas.', 'animals.thrown': '{who} : la peur a été la plus forte. Vous voilà à terre.', 'animals.balks': '{who} : refuse d’avancer.',
+  'animals.onTrail': '{who} : une piste. Suivez.', 'animals.noTrail': '{who} : rien de tel par ici.', 'animals.come': 'Un bruit de pas vous répond.', 'animals.noneComes': 'Rien ne répond. La voix ne porte pas plus loin.', 'animals.noLadder': '{who} : une échelle, non. Cherchez une rampe.', 'animals.exhausted': '{who} : à bout de souffle. Au pas, ou à pied.',
+  'animals.nested': '{who} : a choisi son pigeonnier. Emportez-le aussi loin que vous voudrez.', 'animals.notAPigeon': 'Seul un pigeon porte une lettre.', 'animals.emptyLetter': 'La page est blanche.', 'animals.noNest': '{who} : aucun pigeonnier où revenir. Élevez-le à côté de l’un d’eux.', 'animals.noSky': 'Il faut le ciel ouvert. Sortez d’abord.', 'animals.alreadyHome': '{who} : déjà à la maison. Emportez-le plus loin.', 'animals.neverBeen': 'Vous n’avez jamais vu {loft}. On n’écrit qu’à un lieu où l’on est allé.', 'animals.noPaper': 'Il manque une feuille de papier.', 'animals.flewOff': '{who} : deux tours au-dessus de vous, puis tout droit vers {loft}.', 'animals.letterHere': 'Une lettre dans le casier.',
+};
+for (const [wind, where] of Object.entries({ n: 'au nord', ne: 'au nord-est', e: 'à l’est', se: 'au sud-est', s: 'au sud', sw: 'au sud-ouest', w: 'à l’ouest', nw: 'au nord-ouest' })) {
+  fr[`animals.growls.${wind}`] = `{who} : grogne. Quelqu’un ou quelque chose, ${where}.`;
+  fr[`animals.found.${wind}`] = `{who} : à l’arrêt. C’est tout près, ${where}.`;
+}
+export const en: Dictionary = {
+  'animals.book': 'Stock book', 'animals.letters': 'Loft mail', 'animals.write': 'A letter to fly',
+  'animals.look': 'Look over', 'animals.feed': 'Feed', 'animals.offer': 'Hold out food', 'animals.harvest': 'Collect', 'animals.lead': 'Put the rope on', 'animals.letGo': 'Drop the rope', 'animals.askRope': 'Take the rope', 'animals.fill': 'Fill from the bucket', 'animals.readLetters': 'Check the mail', 'animals.whistle': 'Whistle for your animals',
+  'animals.age.young': 'young', 'animals.age.adult': 'grown', 'animals.age.old': 'old', 'animals.line': '{species}, {age}',
+
+  'animals.says.ill': 'The eye is dull. Medicine, or days in the dry with a full belly.',
+  'animals.says.water': 'The tongue is dry. Water within reach, pond or trough.',
+  'animals.says.food': 'You can count the ribs. A meal from the hand, then a full rack.',
+  'animals.says.warmth': 'Cold to the skin. A shelter would do, a fire helps.',
+  'animals.says.due': 'The belly is round. Birth in {time}.',
+  'animals.says.shy': 'You get a look, no more. Feed by hand, then give it time.',
+  'animals.says.young': 'All legs. The size will come, and so will the work.',
+  'animals.says.night': 'Asleep on its feet, or pretending.',
+  'animals.says.well': 'Nothing missing. Chewing it over, each in its own way.',
+  'animals.says.far': 'From here it is only a shape. Come closer to know more.',
+  'animals.says.looking': 'You hold out a hand.',
+
+  'animals.need.trust': 'Trust', 'animals.need.food': 'Food', 'animals.need.water': 'Water', 'animals.need.warmth': 'Warmth', 'animals.need.health': 'Health', 'animals.need.breath': 'Wind',
+  'animals.trust.0': 'keeps its distance', 'animals.trust.1': 'knows you', 'animals.trust.2': 'follows you', 'animals.trust.3': 'sleeps soundly near you',
+  'animals.food.0': 'starving', 'animals.food.1': 'hungry', 'animals.food.2': 'peckish', 'animals.food.3': 'belly full',
+  'animals.water.0': 'parched', 'animals.water.1': 'thirsty', 'animals.water.2': 'could drink', 'animals.water.3': 'watered',
+  'animals.warmth.0': 'shivering', 'animals.warmth.1': 'cold', 'animals.warmth.2': 'cool', 'animals.warmth.3': 'warm',
+  'animals.health.0': 'very low', 'animals.health.1': 'poorly', 'animals.health.2': 'mending', 'animals.health.3': 'sound',
+  'animals.breath.0': 'spent', 'animals.breath.1': 'short of breath', 'animals.breath.2': 'good for a while', 'animals.breath.3': 'ready to go',
+
+  'animals.gives': 'What it gives', 'animals.ready': 'ready', 'animals.in': 'in {time}', 'animals.minutes': '{n} min', 'animals.hours': '{h} h {m}', 'animals.hoursOnly': '{h} h',
+  'animals.cure': 'Treat with: {item}', 'animals.smell': 'Let it smell: {item}',
+  'animals.gear': 'Tack', 'animals.gear.saddle': 'Saddle', 'animals.gear.harness': 'Harness', 'animals.gear.bags': 'Saddlebags', 'animals.gear.on': 'worn', 'animals.gear.have': 'in your bag', 'animals.gear.none': 'to be made', 'animals.openBags': 'Open the saddlebags',
+  'animals.lineage': 'Bloodline', 'animals.trait.hardiness': 'Hardiness', 'animals.trait.yield': 'Yield', 'animals.trait.temper': 'Nerve', 'animals.born.of': 'Out of {a} and {b}.', 'animals.born.wild': 'Born outside, parents unknown.', 'animals.unnamed': 'an unnamed parent',
+  'animals.breedWith': 'Pair', 'animals.mates': 'Close by', 'animals.noMate': 'Young take two of the same species, within eight paces.', 'animals.rule': 'The young fall halfway between their parents, often a little better. Between close kin, always a little worse.', 'animals.mate.unknown': 'look it over first', 'animals.mate.traits': 'hardiness {h}, yield {y}, nerve {t}',
+  'animals.nest': 'Its loft: {loft}.', 'animals.nestless': 'No loft yet. One whole day beside one, and it will be its own.',
+  'animals.name': 'Name', 'animals.rename': 'Give this name',
+  'animals.slaughter': 'Slaughter', 'animals.slaughter.title': 'Slaughter {who}?', 'animals.slaughter.text': 'It is quick, and there is no taking it back. Meat and hide will lie where it stood.',
+
+  'animals.letter.to': 'The bird knows one road only: {loft}. It carries a single sheet of paper.', 'animals.letter.text': 'Your letter', 'animals.letter.left': '{n} characters left', 'animals.letter.send': 'Let the pigeon go',
+  'animals.letter.empty': 'The pigeonhole is empty', 'animals.letter.emptyText': 'A pigeon raised here comes back here, however far it is taken. Give one to somebody who is leaving, and wait.',
+  'animals.letter.from': 'From {from}', 'animals.letter.mine': 'To {loft}', 'animals.letter.flying': 'Gone. Nothing will tell you whether it arrived, except an answer.', 'animals.letter.days': '{n} days ago', 'animals.letter.today': 'today', 'animals.letter.more': 'Older letters',
+
+  'animals.wild': 'Nobody’s yet. Feed it by hand, several times, and let time pass in between.',
+  'animals.notYours': 'It belongs to somebody else.', 'animals.tooYoung': 'Too young. Wait until it is grown.', 'animals.notReady': 'It does not trust you enough to carry anyone yet. Feed it by hand.', 'animals.noTrust': 'It does not trust you enough yet. Feed it by hand.',
+  'animals.noBreeding': 'This species has no young.', 'animals.expecting': 'A birth is already on its way.', 'animals.tooWeak': 'Too weak. It has to eat and recover first.', 'animals.crowded': 'Too many animals here for one more. Settle elsewhere, or give some away.', 'animals.otherSpecies': 'Two different species.', 'animals.tooFarApart': 'Too far from each other. Bring them side by side.',
+  'animals.bred': '{who}: a birth is on its way.', 'animals.born': '{who}: one young was born.', 'animals.litter': '{who}: {count} young were born.', 'animals.left': '{who}: gone. Hunger got the better of trust.', 'animals.oldAge': '{who}: died of old age, asleep.', 'animals.mice': '{store}: mice are helping themselves. A cat would settle it.',
+  'animals.needsTool': 'You need {tool}.', 'animals.tool.knife': 'a knife', 'animals.tool.bucket': 'a bucket', 'animals.tool.shovel': 'a shovel',
+  'animals.own': 'It is one of yours.', 'animals.keeperAway': 'Its keeper is not here to answer for it.', 'animals.noBags': 'No saddlebags on this one.', 'animals.bagsFull': 'Empty the saddlebags first.',
+  'animals.noFood': '{who}: it would take {what}.', 'animals.eats.fodder': 'hay or grass', 'animals.eats.seed': 'seeds', 'animals.eats.meat': 'meat', 'animals.eats.fibre': 'fibre, nettle or reed',
+  'animals.full': '{who}: not hungry for now.', 'animals.tamed': '{who}: follows you from now on.', 'animals.closer': '{who}: a little less distance. {left} more meals, {minutes} minutes apart.',
+  'animals.cannotTame': 'This one will never be anybody’s.', 'animals.tooNervous': '{who}: too much on edge. Step back, and wait.', 'animals.troughFull': 'The trough is full.', 'animals.noWater': 'No water within reach of a bucket. It takes a pond or a river closer by.',
+  'animals.healthy': '{who}: nothing to treat.', 'animals.cared': '{who}: treated. Rest will do the remainder.', 'animals.givesNothing': '{who}: gives nothing but company.', 'animals.notYet': '{who}: nothing to take for now.', 'animals.noHive': 'No hive, no comb to lift. Put a straw skep beside them.', 'animals.noSlaughter': 'Not this one.', 'animals.noName': 'This name is empty.',
+  'animals.given': '{who}: now with {to}.', 'animals.received': '{who}: {from} hands it over. Half of the trust has to be earned again.', 'animals.ridden': 'Somebody is riding it.', 'animals.held': 'Somebody already holds the rope.', 'animals.asksRope': '{from} reaches for the rope. Drop it to hand over: {who}.', 'animals.askedRope': '{to} holds the rope. Wait until it is dropped for you.', 'animals.stolen': '{who}: stolen.',
+  'animals.cannotWear': '{who}: this does not fit.', 'animals.noGear': 'Missing: {what}. It can be made.', 'animals.ropeLost': '{who}: the rope slipped. Go back a little.', 'animals.thrown': '{who}: fear won. You are on the ground.', 'animals.balks': '{who}: will not go on.',
+  'animals.onTrail': '{who}: has a trail. Follow.', 'animals.noTrail': '{who}: nothing like it around here.', 'animals.come': 'Footsteps answer.', 'animals.noneComes': 'Nothing answers. A voice carries no further.', 'animals.noLadder': '{who}: not a ladder. Look for a ramp.', 'animals.exhausted': '{who}: out of breath. Walk it, or walk.',
+  'animals.nested': '{who}: has chosen its loft. Take it as far as you like.', 'animals.notAPigeon': 'Only a pigeon carries a letter.', 'animals.emptyLetter': 'The page is blank.', 'animals.noNest': '{who}: no loft to go back to. Raise it beside one.', 'animals.noSky': 'It takes open sky. Go outside first.', 'animals.alreadyHome': '{who}: already home. Take it further away.', 'animals.neverBeen': 'You have never seen {loft}. One only writes to a place one has been to.', 'animals.noPaper': 'A sheet of paper is missing.', 'animals.flewOff': '{who}: two turns above you, then straight for {loft}.', 'animals.letterHere': 'A letter in the pigeonhole.',
+};
+for (const [wind, where] of Object.entries({ n: 'to the north', ne: 'to the north-east', e: 'to the east', se: 'to the south-east', s: 'to the south', sw: 'to the south-west', w: 'to the west', nw: 'to the north-west' })) {
+  en[`animals.growls.${wind}`] = `{who}: growls. Somebody or something, ${where}.`;
+  en[`animals.found.${wind}`] = `{who}: stands still. It is very close, ${where}.`;
+}
+// The server may refuse for these before the lots that own them are there; theirs are the same sentences.
+Object.assign(fr, { 'protection.clan': 'C’est un allié de votre clan.', 'protection.ally': 'C’est un allié.', 'protection.beginner': 'Un nouveau venu. Laissez-lui le temps d’arriver.', 'protection.noWar': 'Pas de guerre, pas de prise.', 'protection.outsideSlot': 'Hors des heures de guerre.', 'protection.invulnerable': 'Protégé pour le moment.' });
+Object.assign(en, { 'protection.clan': 'One of your own clan.', 'protection.ally': 'An ally.', 'protection.beginner': 'A newcomer. Give them time to arrive.', 'protection.noWar': 'No war, no taking.', 'protection.outsideSlot': 'Outside the hours of war.', 'protection.invulnerable': 'Protected for now.' });

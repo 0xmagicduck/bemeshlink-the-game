@@ -323,7 +323,13 @@ export function createLife(farm: Farm) {
         const biomes = landscapes.get(zone.id);
         if (biomes) restock(zone, biomes);
       }
-      for (const t of ctx.entities.owned('structure')) if (content.structures.byId(t.def)?.animals?.trough === 'water') showWater(t);
+      for (const t of ctx.entities.owned('structure')) {
+        const trough = content.structures.byId(t.def)?.animals?.trough;
+        if (trough === 'water') showWater(t);
+        // Full, or bare wood: seen from the other side of the field.
+        const stage = trough === 'food' && !t.containers.some((c) => c.slots.some(Boolean)) ? 1 : 0;
+        if (trough === 'food' && t.comps.stage !== stage) ctx.entities.set(t, { stage });
+      }
     }
     if (now >= nextMice) {
       if (nextMice) mice();

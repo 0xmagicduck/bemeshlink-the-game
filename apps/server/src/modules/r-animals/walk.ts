@@ -82,6 +82,13 @@ export function createWalk(farm: Farm, life: Life) {
     b.pace = Math.min(fastest(e), 2 + away * 2);
   };
 
+  /** Somebody looks it over: it stands still, and looks back. */
+  const hold = (e: Entity): void => {
+    const b = brainOf(e);
+    if (b.fleeing || ridden(e) || e.comps.animal?.led) return;
+    delete b.goal;
+    b.until = Math.max(b.until, ctx.clock.now() + 6000);
+  };
   /** Runs away from there, and forgets everything else for a while. */
   const flee = (e: Entity, b: Brain, from: Vec, strength: number): void => {
     const [dx, dy] = [deltaX(from.x, e.pos.x), e.pos.y - from.y];
@@ -310,6 +317,6 @@ export function createWalk(farm: Farm, life: Life) {
     });
     return looked;
   };
-  return { tick, sniff, voice, caravan: (player: number): number => caravans.get(player) ?? Infinity };
+  return { tick, sniff, voice, hold, caravan: (player: number): number => caravans.get(player) ?? Infinity };
 }
 export type Walk = ReturnType<typeof createWalk>;
