@@ -142,9 +142,9 @@ test('whoever arrives before the radio knows where to write to him still gets hi
   const { directory } = holder.players;
   const get = directory.get.bind(directory);
   const late = vi.spyOn(directory, 'get').mockImplementation((id) => ([ada!.id, bob!.id].includes(id) ? get(id) : undefined));
-  const carl = await person(at, 'mesh-companion');
-  await wait(2500);
-  late.mockRestore();
+  // By the other process: only the one that runs the radio is late.
+  const carl = await TestClient.guest(game.ports[game.cores.findIndex((core) => core !== holder)]!, at);
+  await carl.command('give', item('mesh-companion'), 1).finally(() => wait(2500)).finally(() => late.mockRestore());
   await lora(carl);
   await carl.until('his channels', () => last(carl, 'radio.channels'));
   await carl.close();
@@ -343,6 +343,91 @@ test('a post never takes the place of the post of another room, and a member out
   await wait(3000);
   bob!.send('radio.advert', { node: him, flood: false });
   expect((await page(bob!, (m) => m.room === r && m.messages.length > 0)).messages.map((m) => m.text)).toEqual(['R trois']);
+}, 240_000);
+
+test('a member a room gave up on gets what follows without asking: after its own silence, his own, or a lasting one', async () => {
+  const room = await build(bob!, 'room-server', 2, 2);
+  await set(bob!, (n) => n.id === room);
+  bob!.send('radio.advert', { node: room, flood: true });
+  for (const c of [ada!, bob!]) {
+    await c.until('the room is a contact', () => last(c, 'radio.contacts')?.list.some((x) => x.id === room), 40_000);
+    c.send('radio.room.login', { node: (await lora(c)).id, room, password: '' });
+    await page(c, (m) => m.room === room);
+  }
+  const him = (await lora(bob!)).id;
+  const sends = vi.spyOn(Air.prototype, 'send');
+  const called = (): number => sends.mock.calls.filter(([p]) => p.origin === room && p.kind === 'posts' && typeof p.to === 'object' && 'node' in p.to && p.to.node === him).length;
+  const post = async (text: string): Promise<void> => {
+    await wait(1600);
+    expect((await send(ada!, { t: 'room', room }, text)).at(-1)?.result).toBe('delivered');
+  };
+  const air = (): Air => sends.mock.contexts.at(-1) as Air;
+  const calling = (): boolean => [...air().flights.values()].some((f) => f.p.origin === room);
+  /** Longer than the longest wait between two calls, then until nobody answers any more to the one that left. */
+  const later = async (): Promise<void> => {
+    for (let skip = 21; skip === 21 || calling(); skip = 1) {
+      await ada!.command('clock', 1, skip);
+      await wait(1500);
+    }
+  };
+  /** Three calls, and no more. */
+  const givenUp = async (): Promise<void> => {
+    while (called() < 3) await later();
+    for (let i = 0; i < 2; i++) await later();
+    expect(called()).toBe(3);
+  };
+  const got = async (...texts: string[]): Promise<void> => {
+    const had: string[] = [];
+    while (had.length < texts.length) had.push(...(await page(bob!, (m) => m.room === room && m.messages.length > 0)).messages.map((m) => m.text));
+    expect(had).toEqual(texts);
+    // His acknowledgement comes back before anything else happens to him.
+    while (calling()) await wait(200);
+  };
+
+  // The room has little airtime left: an acknowledgement fits, a page does not.
+  const long = 'le relais de la crête tombe chaque nuit quand la pluie commence et personne ne sait pourquoi, venez voir avec des outils demain';
+  await send(ada!, { t: 'clear' }, 'pour savoir quelle radio tourne', undefined, 3000);
+  const spend = (usedMs: number): void => void (air().nodes.get(room)!.duty = { usedMs, at: ctx.clock.now() });
+  let busy = setInterval(() => spend(359_650), 50);
+  await post(long);
+  while (called() <= 3) await later();
+  clearInterval(busy);
+  spend(0);
+  await later();
+  await got(long);
+
+  // His set is off for an hour, then on.
+  const power = async (on: boolean): Promise<void> => {
+    bob!.send('radio.power', { node: him, on });
+    await bob!.until('switched', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === him && n.on === on));
+  };
+  await power(false);
+  sends.mockClear();
+  await post('au pont');
+  await givenUp();
+  await power(true);
+  await got('au pont');
+
+  // Unheard for a while, and nothing says that he is back: what is said next is worth one call more, and brings the rest.
+  const tune = async (freq: number): Promise<void> => {
+    bob!.send('radio.tune', { node: him, band: 'lora', freq });
+    await bob!.until('tuned', () => last(bob!, 'radio.nodes')?.nodes.some((n) => n.id === him && n.freq === freq));
+  };
+  const { freq } = await lora(bob!);
+  await tune(freq - 100);
+  sends.mockClear();
+  await post('au gué');
+  await givenUp();
+  await tune(freq);
+  // That call is not used up either by a room that cannot make it.
+  busy = setInterval(() => spend(359_650), 50);
+  await post('à l’aube');
+  while (called() < 5) await later();
+  clearInterval(busy);
+  spend(0);
+  await later();
+  await got('au gué', 'à l’aube');
+  sends.mockRestore();
 }, 240_000);
 
 test('a cable, a captured repeater, then a destroyed one', async () => {

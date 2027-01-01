@@ -89,8 +89,8 @@ export type World = {
   progress(p: Packet, hop: Hop): void;
   /** For whom it was. `path`: repeaters it went through. */
   arrived(p: Packet, node: Node, signal: Signal, path: number[]): Verdict;
-  /** Whether what was sent got an acknowledgement, at the end of its attempts. */
-  ended(p: Packet, done: boolean, path: number[], refused?: boolean): void;
+  /** Whether what was sent got an acknowledgement, at the end of its attempts. `silent`: it never left the antenna. */
+  ended(p: Packet, done: boolean, path: number[], refused?: boolean, silent?: boolean): void;
   /** A set at which somebody listens heard something on its band. */
   overheard(node: Node, by: Node, kind: 'packet' | 'advert', freq: number, signal: Signal): void;
   /** Two repeaters heard each other. */
@@ -430,7 +430,7 @@ export class Air {
     this.flights.delete(f.p.id);
     this.#save(f);
     if (acknowledges(f.p) || typeof f.p.to === 'string') {
-      if (acknowledges(f.p)) this.#world.ended(f.p, done, path, f.refused);
+      if (acknowledges(f.p)) this.#world.ended(f.p, done, path, f.refused, told && f.attempt === 1);
       return;
     }
     if ('node' in f.p.to) return;
