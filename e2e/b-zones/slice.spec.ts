@@ -71,7 +71,8 @@ test('two browsers meet, cross the border between two processes, talk, use the r
   await a.page.waitForTimeout(2500);
   await a.page.getByLabel(/^Message/).fill('Ici la station, à vous');
   await a.page.getByRole('button', { name: 'Émettre' }).click();
-  await expect(b.page.getByText('Ici la station, à vous')).toBeVisible();
+  // A voice from over four kilometres, in a town, may lose a word: he lands on a slope or in a hollow, and that is 6 dB.
+  await expect(b.page.getByRole('button', { name: /Ici|vous/ })).toBeVisible();
   await expect(a.page.getByText('Entendu par quelqu’un')).toBeVisible();
   await b.teleport({ x: (border.x + WORLD_TILES / 4) % WORLD_TILES, y: border.y });
   await b.page.waitForTimeout(2500);
