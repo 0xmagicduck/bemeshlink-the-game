@@ -4,7 +4,7 @@ import { FRAME, type PoseName, type Way } from '../../apps/client/src/features/f
 import { PALETTE, Pic } from './draw.ts';
 import { TRAITS } from './people.ts';
 
-const byColor = new Map(PALETTE.map(([c], i) => [c, i] as const).slice(3).reverse());
+const byColor = new Map(PALETTE.map(([c], i) => [c, i] as const).slice(3).toReversed());
 /** A person put together as the client does it, in indexes of the palette. Colours of `look` that are not in it take the nearest. */
 export function person(book: Record<string, Pic>, dress: Dress, way: Way, pose: PoseName): Pic {
   const out = new Pic(FRAME.w, FRAME.h);
@@ -20,7 +20,7 @@ export function person(book: Record<string, Pic>, dress: Dress, way: Way, pose: 
     });
     out.blit(other, x, y);
   }
-  return out.shadow(FRAME.w / 2, 60, 9, 2.6);
+  return out;
 }
 const nearest = (c: number): number => byColor.get(c) ?? PALETTE.map(([p], i) => [i, i < 3 ? 1e9 : [16, 8, 0].reduce((sum, s) => sum + (((p >> s) & 255) - ((c >> s) & 255)) ** 2, 0)] as const).reduce((a, b) => (b[1] < a[1] ? b : a))[0];
 export const id = (key: string): number => content.items.get(key)!.id;

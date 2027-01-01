@@ -14,10 +14,6 @@ export const stone = (g: Pic, x: number, y: number, w: number, h: number, ramp: 
     g.p([at(0.2, 0.16), at(0.58, 0), at(0.9, 0.24), at(0.56, 0.36)], ramp, tone + 1, 0);
     g.p([at(0.56, 0.36), at(0.9, 0.24), at(1, 0.7), at(0.8, 1), at(0.62, 0.98)], ramp, tone - 1, 0);
   });
-/** A crystal or a cube in its stone. */
-const grain = (g: Pic, ramp: Ramp, at: readonly (readonly [x: number, y: number, size: number])[]): void => {
-  for (const [x, y, s] of at) g.b(x, y, s, s - 0.01, ramp, 3).d(ramp, 5, [x, y]);
-};
 /** Powder on the table. */
 const heap = (g: Pic, ramp: Ramp, tone = 3, seed = 1): Pic => {
   g.p([[3, 26], [7, 20], [12, 15], [16, 12], [19, 14], [24, 20], [29, 26], [26, 28], [6, 28]], ramp, tone, 0);
@@ -178,7 +174,9 @@ const MATTER: Book = {
   'iron-ore': (g) => void (stone(g, 4, 6, 24, 21, 'rust', 3), g.p([[9, 13], [14, 11], [15, 17], [10, 18]], 'coal', 3).p([[18, 18], [23, 16], [23, 22], [19, 23]], 'coal', 2).d('rust', 5, [15, 9], [16, 9], [8, 21], [9, 21])),
   galena(g) {
     const cube = (x: number, y: number, s: number): Pic => g.over((g) => g.p([[x, y + s * 0.3], [x + s * 0.5, y], [x + s, y + s * 0.3], [x + s * 0.5, y + s * 0.6]], 'steel', 5, 0).p([[x, y + s * 0.3], [x + s * 0.5, y + s * 0.6], [x + s * 0.5, y + s * 1.2], [x, y + s * 0.9]], 'steel', 3, 0).p([[x + s * 0.5, y + s * 0.6], [x + s, y + s * 0.3], [x + s, y + s * 0.9], [x + s * 0.5, y + s * 1.2]], 'steel', 2, 0));
-    cube(13, 3, 14), cube(3, 10, 13), cube(15, 15, 11);
+    cube(13, 3, 14);
+    cube(3, 10, 13);
+    cube(15, 15, 11);
   },
   pyrite(g) {
     for (const [x, y, s] of [[14, 4, 12], [4, 9, 13], [15, 16, 11]] as const) g.over((g) => g.p([[x, y + 3], [x + 3, y], [x + s, y], [x + s - 3, y + 3]], 'straw', 5, 0).b(x, y + 3, s - 3, s - 3, 'straw', 3).p([[x + s - 3, y + 3], [x + s, y], [x + s, y + s - 3], [x + s - 3, y + s]], 'straw', 2, 0).f(x + 2, y + 6, s - 7, 1, 'straw', 4));

@@ -121,8 +121,10 @@ export type ClientContext = {
      * `fx.roof-edge` (left) and `fx.roof-eave` (over the front wall).
      */
     get(key: string): Texture;
-    /** Lot F gives its atlas here; the last one to answer wins. */
+    /** Lot F gives its atlas here; the last one to answer wins. Call it again with the same function when its drawings change. */
     provide(find: (key: string) => Texture | undefined): void;
+    /** Lot F: a player with what he wears and holds, at each image; `step` is one of four, 0 standing. */
+    people(draw: (entity: ClientEntity, way: 'down' | 'up' | 'left' | 'right', step: number, ms: number) => Texture): void;
     /** The same drawing in the interface: `<canvas ref={(c) => c && ctx.sprites.paint(c, 'items.wood')} />`. */
     paint(canvas: HTMLCanvasElement, key: string): void;
   };

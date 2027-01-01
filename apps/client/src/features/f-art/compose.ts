@@ -36,6 +36,7 @@ export function layers({ look, gear, held }: Dress, way: Way, pose: PoseName, tr
     else put(`small.${grip}`, undefined, FOOT.x + Math.round(turned) - 10, FOOT.y + Math.round(y) - 14);
   };
 
+  if (pose !== 'sit') put('p.shadow');
   if (way === 'down' && back) put(`p.back.${back}.down`, undefined, 0, j.bob);
   if (way === 'up') carry();
   if (aside) put(`p.far.${hands?.set ?? 'none'}.${build}.${frame}`, hands ? hands.swap : skin);

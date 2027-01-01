@@ -44,9 +44,13 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
       // In the saddle, one looks where the mount looks.
       if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
-      const texture = sprites.get(`player.${w.way}.${w.frame}`);
+      const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
+      const dressed = sprites.dressed?.(e, way, w.frame, ms);
+      const texture = dressed ?? sprites.get(`player.${w.way}.${w.frame}`);
       if (body.texture !== texture) body.texture = texture;
-      body.scale.x = w.way === 'side' && w.flip ? -1 : 1;
+      // Two drawings for the two sides: the light stays where it is.
+      body.scale.x = !dressed && way === 'left' ? -1 : 1;
+      body.anchor.set(0.5, dressed ? 1 - 6 / texture.height : 0.9);
       body.y = riding ? -10 : 0;
       const flags = e.comps.flags ?? 0;
       view.alpha = flags & FLAG.offline ? 0.5 : 1;

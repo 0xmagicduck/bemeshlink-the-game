@@ -169,3 +169,15 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Dans un port, l'eau douce et l'eau de mer se mélangent sur huit tuiles** : la carte range les bassins à part, le long d'une ligne droite.
 - **Une caisse ne ferme jamais un passage** : elle se pose seulement là où l'on peut la contourner.
 - **L'atlas porte les noms des pays, des mers et des villes**, en français ou en anglais, tirés de la carte. Là où l'extrait s'arrête, le dessin se dissout en trame dans la carte plus grossière, et les champs s'y dessinent comme les prés.
+
+## Lot F : dessins
+- **Tout est dessiné par un script** (`tools/f-art`), sans image retouchée ni service extérieur : 16 rampes de 6 tons, l'ombre et le rouge radio. Une teinture remplace une rampe par une autre, ton pour ton ; rien d'autre ne change de couleur.
+- **L'atlas produit est versionné** : le client ne dépend pas d'une étape de plus, et un test échoue si le script dessine autre chose. Il compare les pixels et non les octets, car zlib peut compresser autrement sur un autre processeur ; deux exécutions sur une même machine donnent les mêmes octets.
+- **La lumière vient toujours d'en haut à gauche** : ce qui regarde à gauche est dessiné à part, jamais retourné. Le miroir au hasard des objets du sol a disparu ; des variantes choisies d'après le lieu le remplacent.
+- **Une personne est assemblée dans le client** : corps, habits, cinq pièces d'armure, sac, radio et objet tenu, pièce par pièce. Dessiner d'avance chaque combinaison demanderait des millions d'images. Les 400 dernières poses sont gardées.
+- **On voit ce que porte un voisin, donc aussi qu'il porte une radio.** C'est le seul indice gratuit, et il demande d'être à portée de vue.
+- **Les personnages que le serveur ne fait que nommer sont habillés par leur clé** (`cast.ts`) ; s'il annonce un équipement, c'est lui qui a raison.
+- **Une peinture couvre la rampe la plus présente d'un mur**, et laisse le reste (ferrures, soubassement de pierre).
+- **Aucune option d'apparence ne dit qui l'on est** : deux carrures, et tout va avec tout.
+- **Ce qui n'a pas de dessin se voit** : une tuile violette à point d'interrogation dans le jeu, et un test qui nomme la clé.
+- **Le labour va d'ouest en est** et s'arrête avant le bord du champ : des sillons dans les deux sens montraient la grille.

@@ -42,7 +42,7 @@ const rock = (color: number): Box[] => [
 export function drawing(key: string): Texture | undefined {
   const [collection, name = ''] = key.split('.');
   if (collection !== 'objects' && collection !== 'structures') return undefined;
-  const boxes = DRAWN[name] ?? (name.startsWith('ore-') ? rock(content.objects.get(name)?.color ?? 0x999999) : undefined);
+  const boxes = DRAWN[name] ?? (name.startsWith('ore-') && content.objects.get(name) ? rock(content.objects.get(name)!.color) : undefined);
   if (!boxes) return undefined;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;

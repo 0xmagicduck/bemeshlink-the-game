@@ -28,6 +28,8 @@ const FAR_TILES = 2048;
 const LAMP_TILES = 5;
 const WINDOW_TILES = 3.4;
 const ROOF_MS = 180;
+/** Tiles out of a hundred with a drawing on their ground. */
+const STAMPED = 30;
 const CHUNK = quad(CHUNK_TILES * ART, CHUNK_TILES * ART);
 
 export type Renderer = { create(entity: ClientEntity): Container; update?(view: Container, entity: ClientEntity, ms: number): void };
@@ -71,6 +73,7 @@ export class Scene {
   #pushed = { x: 0, y: 0 };
   #lifted = { at: 0, key: '', tiles: new Set<string>(), inside: [] as Vec[] };
   #roofsMoving = false;
+  #drawings = 0;
   #flash = { next: 0, left: 0 };
   #time = 0;
   #pace = new Pace();
@@ -280,7 +283,7 @@ export class Scene {
     const o = chunkOrigin(c.id);
     let around = 0;
     for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) around += this.#world.chunks.get(chunkIdAt(o.x + dx * CHUNK_TILES, o.y + dy * CHUNK_TILES, o.level))?.stamp ?? 0;
-    return `${around}:${c.version}:${this.#world.chunks.get(chunkIdAt(o.x, o.y + CHUNK_TILES, o.level))?.version}`;
+    return `${this.#sprites.version}/${around}:${c.version}:${this.#world.chunks.get(chunkIdAt(o.x, o.y + CHUNK_TILES, o.level))?.version}`;
   }
   #dropChunk(id: number): void {
     const drawn = this.#chunks.get(id);
@@ -302,6 +305,7 @@ export class Scene {
     const tile = (x: number, y: number) => this.#world.tile(origin.x + x, origin.y + y);
     const sameGround = old?.key.split(':')[0] === key.split(':')[0];
     const target = sameGround ? old!.target : this.#painter.paint(this.app.renderer, origin, (x, y) => tile(x, y)?.ground, old?.target ?? this.#free.pop());
+    if (!sameGround) this.#stampGround(origin, tile, target);
     const ground = old?.ground ?? picture(target, CHUNK);
     if (old) this.#clear(old);
     else {
@@ -321,15 +325,46 @@ export class Scene {
     }
     return drawn;
   }
+  /** Tufts, stones, ripples: drawings `grounds.<key>` scattered by place, so that no grid shows. Nothing at a border: it is not square. */
+  #stampGround(origin: Pos, tile: (x: number, y: number) => { ground: number } | undefined, target: RenderTexture): void {
+    const stamps = new Container();
+    const put = (key: string, x: number, y: number): void => {
+      const s = new Sprite(this.#sprites.get(key));
+      s.anchor.set(0.5);
+      s.position.set(Math.round(x * ART), Math.round(y * ART));
+      stamps.addChild(s);
+    };
+    for (let j = 0; j < CHUNK_TILES; j++) {
+      for (let i = 0; i < CHUNK_TILES; i++) {
+        const id = tile(i, j)?.ground;
+        const key = `grounds.${content.grounds.byId(id ?? 0)?.key}`;
+        const same = (dx: number, dy: number): boolean => tile(i + dx, j + dy)?.ground === id;
+        // Furrows run from west to east, between two others. Sleepers follow their line.
+        if (this.#sprites.has(`${key}.h`)) {
+          if (!this.#sprites.has(`${key}.v`)) {
+            if (same(-1, 0) && same(1, 0)) put(`${key}.h`, i + 0.5, j + 0.5);
+            continue;
+          }
+          const run = (dx: number, dy: number): number => [1, 2, 3].filter((n) => same(dx * n, dy * n)).length + [1, 2, 3].filter((n) => same(-dx * n, -dy * n)).length;
+          put(`${key}.${run(0, 1) > run(1, 0) ? 'v' : 'h'}`, i + 0.5, j + 0.5);
+          continue;
+        }
+        const pick = hash(wrapX(origin.x + i), origin.y + j, 7);
+        if (pick % 100 >= STAMPED || !this.#sprites.has(key) || [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => !same(dx, dy)))) continue;
+        put(this.#sprites.variant(key, pick >>> 16), i + 0.3 + ((pick >> 8) & 15) / 40, j + 0.3 + ((pick >> 12) & 15) / 40);
+      }
+    }
+    if (stamps.children.length) this.app.renderer.render({ container: stamps, target, clear: false });
+    stamps.destroy({ children: true });
+  }
   #drawObject(drawn: Drawn, def: ObjectDef, tile: Vec, at: Vec, top: boolean): void {
     const key = def.sprite ?? `objects.${def.key}`;
     // A wall that goes on towards the viewer shows its top, not its face.
-    const s = new Sprite(this.#sprites.get(top ? `${key}.top` : key));
-    s.anchor.set(0.5, 1);
     const pick = hash(tile.x, tile.y);
+    const s = new Sprite(this.#sprites.get(top ? `${key}.top` : this.#sprites.variant(key, pick >>> 12)));
+    s.anchor.set(0.5, 1);
     const wild = !def.encloses && !def.leads;
     s.position.set(at.x + ART / 2 + (wild ? (pick % 9) - 4 : 0), at.y + ART - (wild ? (pick >> 5) & 3 : 0));
-    if (wild && pick & 1024) s.scale.x = -1;
     // Flat things under the feet of whoever stands on them; the others by their base.
     s.zIndex = at.y + (def.leads ? 0 : def.solid ? ART / 2 : ART * 0.7);
     this.#standing.addChild(s);
@@ -358,7 +393,7 @@ export class Scene {
     };
     const light = above < half ? 0.72 + 0.1 * (above / Math.max(half, 1)) : 1 - 0.14 * ((above - half) / Math.max(half, 1));
     const v = Math.round(light * 255);
-    put(above === Math.ceil(half) ? 'fx.roof-ridge' : 'fx.roof', 0, (v << 16) | (v << 8) | v);
+    put(above === Math.ceil(half) ? 'fx.roof-ridge' : this.#sprites.variant('fx.roof', hash(wrapX(origin.x + x), origin.y + y) >>> 8), 0, (v << 16) | (v << 8) | v);
     if (below === 0) put('fx.roof-eave', ART);
     if (!cover(x - 1, y)) put('fx.roof-edge');
     if (!cover(x + 1, y)) put('fx.roof-edge', 0, 0xffffff, true);
@@ -419,6 +454,10 @@ export class Scene {
     this.#views.delete(id);
   }
   #drawEntities(ms: number, middle: Vec, dots: number): void {
+    if (this.#drawings !== this.#sprites.version) {
+      this.#drawings = this.#sprites.version;
+      for (const [id, { view }] of this.#views) this.#drop(id, view);
+    }
     if (!this.#renderers.has('player')) this.draw('player', playerRenderer(this, this.#world, this.#sprites));
     const me = this.#world.me.peek()?.id;
     const names: Parameters<Labels['frame']>[1] = [];

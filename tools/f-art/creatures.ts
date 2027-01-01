@@ -43,11 +43,12 @@ const beast = (o: Beast): Creature => {
     w, h, wide: long / 2 + 3,
     paint: (g, { step, act, rest, dead }) => {
       if (dead) {
-        // On its side: legs out, the head on the ground.
-        for (const [x, y] of [[-long * 0.34, 1], [-long * 0.2, 2], [long * 0.22, 2], [long * 0.36, 1]] as const) g.over((g) => g.c([[x, -rump * 0.7], [x + leg * 0.5, -3 + y], [x + leg * 0.9, -1]], thick, coat, tone - 1));
-        g.over((g) => g.m([[-long / 2 + rump, -rump * 0.8, rump * 1.1, rump * 0.8], [0, -rump * 0.8, long * 0.4, rump * 0.7], [long / 2 - chest * 0.8, -chest * 0.8, chest * 1.1, chest * 0.8]], coat, tone - 2, tone + 1));
-        g.at(0, -chest * 0.8, 0, [1, 0.8], (g) => o.over?.(g));
-        g.over((g) => g.m([[long / 2 + head * 0.7, -head * 0.8, head, head * 0.8], [long / 2 + head * 1.5, -head * 0.5, snout, head * 0.45]], ...ramp(coat, tone))).f(long / 2 + head * 0.7, -head * 0.9, 2, 1, 'coal', 0);
+        // On its side, its legs towards us, its head on the ground.
+        const back = -leg * 0.5;
+        g.at(long / 2 + neck[0] * 0.6 + head * 0.4, back - head * 0.5, 28, 1, (g) => skull(g, o, false));
+        g.over((g) => g.m([[-long / 2 + rump, back - rump * 0.5, rump * 1.1, rump * 0.85], [0, back - rump * 0.5, long * 0.36, rump * 0.75], [long / 2 - chest * 0.8, back - chest * 0.5, chest * 1.1, chest * 0.85]], coat, tone - 2, tone + 1));
+        g.at(0, back - chest * 0.5, 0, [1, 0.8], (g) => o.over?.(g));
+        for (const [x, y] of [[-long * 0.36, -2], [-long * 0.24, 0], [long * 0.2, -2], [long * 0.32, 0]] as const) g.over((g) => g.c([[x, back - 1], [x + leg * 0.35, back * 0.45 + y * 0.5], [x + leg * 0.75, y]], thick, coat, tone - 1).e(x + leg * 0.75, y, thick * 0.6, thick * 0.45, ...feet));
         return;
       }
       const up = hop ? [0, -3, -5, -2][step]! : step % 2 ? -1 : 0;

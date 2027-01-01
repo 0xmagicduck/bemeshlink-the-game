@@ -1,6 +1,6 @@
 import { type Ramp } from '@bml/shared/rules/f-art/index';
 import { FOOT, FRAME, HOLD, type Joints, POSES, type PoseName, WAYS, joints } from '../../apps/client/src/features/f-art/figure.ts';
-import { type Draw, Pic, type Point } from './draw.ts';
+import { Pic, type Point } from './draw.ts';
 import { TOOLS } from './gear.ts';
 
 /**
@@ -236,7 +236,7 @@ const held = (key: string): Record<string, Pic> =>
       ([0, 1, 2] as const).filter((i) => !i || !TOOLS[key]!.low).map((i) => {
         const g = new Pic(HELD_FRAME, HELD_FRAME);
         const side = way === 'left' ? 'right' : way;
-        g.at(HELD_FRAME / 2, HELD_FRAME / 2, 0, [way === 'left' ? -1 : 1, 1], (g) => g.at(0, 0, TOOLS[key]!.low ? 0 : HOLD[side][i], GRIP, TOOLS[key]!.draw));
+        g.at(HELD_FRAME / 2, HELD_FRAME / 2, 0, [way === 'left' ? -1 : 1, 1], (g) => (TOOLS[key]!.low ? g.at(side === 'right' ? 5 : 0, -1, 0, GRIP * 0.72, TOOLS[key]!.draw) : g.at(0, 0, HOLD[side][i], GRIP, TOOLS[key]!.draw)));
         return [`held.${key}.${way}.${i}`, g.clean().rim()] as const;
       }),
     ),
@@ -246,6 +246,7 @@ const held = (key: string): Record<string, Pic> =>
 export function people(): Record<string, Pic> {
   const each = <T>(of: Record<string, T>, make: (key: string, it: T) => Record<string, Pic>): Record<string, Pic> => Object.assign({}, ...Object.entries(of).map(([k, v]) => make(k, v)));
   return {
+    'p.shadow': new Pic(FRAME.w, FRAME.h).shadow(FOOT.x, FOOT.y, 9, 2.6),
     ...still('p.face', face),
     ...each(HAIR, (k, h) => ({ ...still(`p.hair.${k}`, onHead(h.full)), ...(h.under && still(`p.hair.${k}.under`, onHead(h.under))) })),
     ...each(TOPS, (k, t) => posed(`p.top.${k}`, t, BOTH)),
