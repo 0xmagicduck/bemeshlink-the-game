@@ -56,6 +56,15 @@ test('nothing stands in front of a door, nor shuts somebody in a corner', () => 
   expect(placing(CHEST, 1, 5, 0, 0, s)).toBeUndefined();
 });
 
+test('a partition rises on both sides of its door, and closes only when it has one', () => {
+  const s = site(['#########', '#...#...#', '#...D...#', '#.......#', '###D#####']);
+  expect(placing(WALL, 4, 3, 0, 0, s)).toBeUndefined();
+  // That door is for something: nothing stands against it.
+  expect(placing(CHEST, 5, 2, 0, 0, s)).toBe('home.no.wayOut');
+  expect(placing(CHEST, 5, 1, 0, 0, s)).toBeUndefined();
+  expect(placing(WALL, 4, 3, 0, 0, site(['#########', '#...#...#', '#...#...#', '#.......#', '###D#####']))).toBe('home.no.wayOut');
+});
+
 test('a turned piece takes the tiles it covers then', () => {
   const s = site(HOUSE);
   expect(placing(TABLE, 1, 1, 0, 0, s)).toBeUndefined();

@@ -8,6 +8,7 @@ export const fr: Dictionary = {
 
   // The room
   'home.room': 'La pièce',
+  'home.comfort': 'Confort',
   'home.outside': 'Dehors',
   'home.outsideText': 'Une pièce commence avec des murs, une porte et un toit. Ici, seul le vent est chez lui.',
   'home.worth0': 'Un abri',
@@ -93,7 +94,6 @@ export const fr: Dictionary = {
   'home.none.floors': 'Aucun sol à poser. Huit planches et des clous font un début.',
   'home.none.colours': 'Aucune teinture. La garance pousse au bord des champs, la guède aussi.',
   'home.takeUp': 'Ôter le sol',
-  'home.plain': 'Sans couleur',
   'home.copy': 'Copier une maison',
   'home.planName': 'Nom du plan',
   'home.planKeep': 'Garder ce plan',
@@ -103,7 +103,6 @@ export const fr: Dictionary = {
   'home.plan.saved': '« {name} » est dans vos plans.',
   'home.plan.built': 'Tout est debout : {n} pièces.',
   'home.plan.part': '{n} pièces posées, {left} en attente. Revenez avec le reste, le plan reprendra là.',
-  'home.ownersOnly': 'Ce meuble n’est pas à vous.',
 
   // Refusals: what is wrong, then what to do
   'home.no.unknown': 'Trop loin pour en juger. Approchez-vous.',
@@ -162,8 +161,6 @@ export const fr: Dictionary = {
   'home.stop': 'Arrêter',
   'home.pick': 'Cueillir',
   'home.sit': 'S’asseoir',
-  'home.openDoor': 'Ouvrir',
-  'home.shutDoor': 'Fermer',
   'home.readPage': 'Lire le mot',
   'home.page': 'Mot laissé',
   'home.pageFrom': 'Retrouvé dans une ruine',
@@ -229,6 +226,7 @@ export const en: Dictionary = {
 
   // The room
   'home.room': 'The room',
+  'home.comfort': 'Comfort',
   'home.outside': 'Outdoors',
   'home.outsideText': 'A room starts with walls, a door and a roof. Out here, only the wind is at home.',
   'home.worth0': 'A shelter',
@@ -314,7 +312,6 @@ export const en: Dictionary = {
   'home.none.floors': 'No flooring to lay. Eight planks and some nails are a start.',
   'home.none.colours': 'No dye. Madder grows along the fields, and so does woad.',
   'home.takeUp': 'Take up the floor',
-  'home.plain': 'No colour',
   'home.copy': 'Copy a house',
   'home.planName': 'Name of the plan',
   'home.planKeep': 'Keep this plan',
@@ -324,7 +321,6 @@ export const en: Dictionary = {
   'home.plan.saved': '“{name}” is among your plans.',
   'home.plan.built': 'Everything is up: {n} parts.',
   'home.plan.part': '{n} parts up, {left} waiting. Come back with the rest: the plan will go on from there.',
-  'home.ownersOnly': 'This piece is not yours.',
 
   // Refusals: what is wrong, then what to do
   'home.no.unknown': 'Too far to tell. Come closer.',
@@ -383,8 +379,6 @@ export const en: Dictionary = {
   'home.stop': 'Stop',
   'home.pick': 'Pick',
   'home.sit': 'Sit down',
-  'home.openDoor': 'Open',
-  'home.shutDoor': 'Shut',
   'home.readPage': 'Read the note',
   'home.page': 'Note left behind',
   'home.pageFrom': 'Found in a ruin',

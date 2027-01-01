@@ -76,19 +76,24 @@ export function wayOut(taken: readonly { x: number; y: number }[], level: number
   const free = new Set(room.filter((t) => !full.has(key(t.x, t.y)) && !blocked(t.x, t.y)).map((t) => key(t.x, t.y)));
   const door = (x: number, y: number): boolean => !!s.tile(x, y, level)?.object?.toggles || s.structures(x, y, level).some((d) => d.opens);
   const matters = (x: number, y: number): boolean => s.occupied(x, y) || !!s.tile(x, y, level)?.object?.leads || s.structures(x, y, level).some((d) => d.leads) || SIDES.some(([dx, dy]) => !inside.has(key(x + dx, y + dy)) && door(x + dx, y + dy));
-  // A door that opens on the piece itself is shut for good.
-  for (const t of taken) if (SIDES.some(([dx, dy]) => !inside.has(key(t.x + dx, t.y + dy)) && door(t.x + dx, t.y + dy))) return false;
+  // One walks straight through a door: what stands on either side of it shuts it for good. A wall beside it does not.
+  const walkable = (x: number, y: number, held: ReadonlySet<string>): boolean => !held.has(key(x, y)) && !blocked(x, y) && !closes(s, x, y, level);
+  const through = (x: number, y: number, held: ReadonlySet<string>): boolean => [[0, 1], [1, 0]].some(([dx, dy]) => walkable(x + dx!, y + dy!, held) && walkable(x - dx!, y - dy!, held));
+  for (const t of taken) if (SIDES.some(([dx, dy]) => door(t.x + dx, t.y + dy) && through(t.x + dx, t.y + dy, new Set()) && !through(t.x + dx, t.y + dy, full))) return false;
   const parts: { tiles: number; matters: boolean }[] = [];
   const seen = new Set<string>();
+  // A partition cuts a room in two; its door joins them again.
+  const beyond = (x: number, y: number, dx: number, dy: number): { x: number; y: number } => (free.has(key(x + 2 * dx, y + 2 * dy)) && door(x + dx, y + dy) ? { x: x + 2 * dx, y: y + 2 * dy } : { x: x + dx, y: y + dy });
   for (const t of room) {
     if (seen.has(key(t.x, t.y)) || !free.has(key(t.x, t.y))) continue;
     const part = [t];
     seen.add(key(t.x, t.y));
     for (const p of part) for (const [dx, dy] of SIDES) {
-      const k = key(p.x + dx, p.y + dy);
+      const n = beyond(p.x, p.y, dx, dy);
+      const k = key(n.x, n.y);
       if (seen.has(k) || !free.has(k)) continue;
       seen.add(k);
-      part.push({ x: p.x + dx, y: p.y + dy });
+      part.push(n);
     }
     parts.push({ tiles: part.length, matters: part.some((p) => matters(p.x, p.y)) });
   }

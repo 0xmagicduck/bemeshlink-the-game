@@ -15,7 +15,7 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   await host!.enter();
   const { page } = host!;
   const shot = (what: string): Promise<Buffer> => page.screenshot({ path: info.outputPath(`home-${what}.png`) });
-  const at = await openNear(BRUSSELS, 9);
+  const at = await openNear(BRUSSELS, 6);
   await host!.teleport(at);
   const hands = new Builder(host!);
   const [x, y] = [Math.floor(at.x) - 3, Math.floor(at.y) - 3];

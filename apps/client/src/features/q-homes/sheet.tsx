@@ -45,7 +45,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     return (
       <>
         <div class="worth">
-          <Progress label={t('home.room')} value={r.comfort} max={100} reading={t('home.of', { n: r.comfort })} />
+          <Progress label={t('home.comfort')} value={r.comfort} max={100} reading={t('home.of', { n: r.comfort })} />
           <p class="worth-word" style={{ color: 'var(--text)' }}>{t(`home.worth${word}`)}</p>
           <p>{t('home.rests')}</p>
           <p>{ctx.state.readouts.value.has('temperature') && `${t('home.degrees', { n: r.celsius })}. `}{t(`home.${warm}`)} {m.doorOpen(me) && t('home.draught')}</p>
@@ -245,8 +245,8 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     if (use === 'sit') list.push({ label: 'home.sit', run: () => ctx.send('rest', { on: true }) });
     if (use === 'radio') list.push({ label: 'home.desk', run: () => ctx.ui.open('radio') });
     if (use && WRITES.has(use) && def.category !== 'floor') list.push({ label: use === 'display' ? 'home.look' : 'home.book', run: () => look(e) });
-    // Lot G opens doors and takes things down; without it, somebody has to.
-    if (def.furniture && e.comps.build.owner === ctx.state.me.peek()?.id) list.push({ label: 'home.edit', run: () => crate.take(e) });
+    // One stands on a rug: it would be proposed at every step. The crate takes it.
+    if (def.furniture && def.category !== 'floor' && e.comps.build.owner === ctx.state.me.peek()?.id) list.push({ label: 'home.edit', run: () => crate.take(e) });
     return list;
   });
 }
