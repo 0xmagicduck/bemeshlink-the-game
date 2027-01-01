@@ -1,10 +1,10 @@
 import { content } from '@bml/content';
 import { NEEDS } from '@bml/content/j-director/cities';
-import { DAY_MS, type Pos, type ServerMessages, type Vec, ZONE_TILES, regionOf } from '@bml/shared';
+import { DAY_MS, type Pos, type ServerMessages, type Vec, ZONE_TILES, daylight, regionOf, supplyAt, weatherAt, zoneOrigin } from '@bml/shared';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
-import { type Game, TestClient, startGame } from '../../core/testing.ts';
+import { type Game, TestClient, clearRow, startGame } from '../../core/testing.ts';
 import { CITIES, closest } from './service.ts';
 
 /** Brussels and its nearest neighbour, in two processes. */
@@ -150,6 +150,43 @@ test('a region freezes, its people feel it, the others know nothing', async () =
   await ada!.next('world.event.end', (e) => e.id === told.id);
   expect(sky(ada!)).toBeGreaterThan(before - 3);
   await far.close();
+});
+test('whoever walks out of an event is told, also when another process holds the place he comes to', async () => {
+  const eve = await person(here.pos);
+  await eve.command('director', 'event', 'heat-wave');
+  const told = await eve.next('world.event', (e) => e.event === content.events.need('heat-wave').id);
+  // The last zone it reaches towards the east, and the first it does not: two neighbours, two processes.
+  const o = zoneOrigin(told.cell!);
+  const border = { x: o.x + Math.ceil((told.radius + 1) / ZONE_TILES) * ZONE_TILES, y: o.y + ZONE_TILES / 2 };
+  await eve.command('tp', border.x - 30, border.y);
+  await eve.next('world.event', (e) => e.id === told.id);
+  const owner = at(eve.id);
+  const y = clearRow((a, b) => owner.tiles.blocked(a, b, 0), border.x, border.y, 8) + 0.5;
+  await eve.command('tp', border.x - 6, y);
+  await eve.until('the border', () => Math.abs(eve.pos.y - y) < 2 && Math.abs(eve.pos.x - border.x + 6) < 2);
+  await eve.walk({ x: border.x + 6, y });
+  expect(at(eve.id)).not.toBe(owner);
+  await eve.next('world.event.end', (e) => e.id === told.id);
+  await ada!.command('director', 'end', 'heat-wave');
+  await eve.close();
+});
+test('under the Veil, panels give next to nothing, and only there', async () => {
+  const noon = Array.from({ length: 48 }, (_, n) => ctx[0]!.clock.now() + (n * DAY_MS) / 48).find((t) => daylight(t, here.pos.x) === 1 && weatherAt(t, here.pos.x, here.pos.y).kind !== 'storm')!;
+  const real = Date.now();
+  for (const core of game.cores) core.clock.set({ game: noon, real, scale: 1 });
+  const panel = { drawW: 0, supplyW: 0, solarW: 100, windW: 0 };
+  const sun = (x: number): number => supplyAt(panel, ctx[0]!.clock.now(), x, here.pos.y);
+  const [before, far] = [sun(here.pos.x), sun(here.pos.x + 40_000)];
+  await ada!.command('director', 'event', 'blackout');
+  const told = await ada!.next('world.event', (e) => e.event === content.events.need('blackout').id);
+  const during = ctx[0]!.clock.now();
+  expect(sun(here.pos.x) / before).toBeCloseTo(1 - (0.7 * told.power) / 255, 1);
+  expect(sun(here.pos.x + 40_000) / far).toBeCloseTo(1, 1);
+  await ada!.command('director', 'end', 'blackout');
+  await ada!.next('world.event.end', (e) => e.id === told.id);
+  expect(sun(here.pos.x) / before).toBeCloseTo(1, 1);
+  // A base that slept counts its days later.
+  expect(supplyAt(panel, during, here.pos.x, here.pos.y)).toBeLessThan(before / 1.5);
 });
 test('a felled tree grows again, ore opens elsewhere, and nothing grows through a wall', async () => {
   const c = at(ada!.id);

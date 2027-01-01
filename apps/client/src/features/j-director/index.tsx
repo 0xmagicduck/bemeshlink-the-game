@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
-import type { ServerMessages } from '@bml/shared';
 import { signal } from '@preact/signals';
 import type { ClientFeature } from '../../core/api.ts';
+import { felt } from './felt.ts';
 import { sky, strongest } from './sky.ts';
 import { type Board, Station } from './station.tsx';
 import './style.css';
@@ -41,19 +41,7 @@ export const feature: ClientFeature = {
       board.value = { ...board.value, entries: all, more: older };
     });
 
-    // ---- What one feels ---------------------------------------------------------------------------------------------------
-    const events = new Map<number, ServerMessages['world.event']>();
-    ctx.on('world.event', (e) => {
-      const known = events.has(e.id);
-      events.set(e.id, e);
-      const def = content.events.byId(e.event);
-      if (!known && def) ctx.ui.toast('info', 'event.start', { name: ctx.name(def), desc: def.desc?.[ctx.lang.value] ?? '' });
-    });
-    ctx.on('world.event.end', ({ id }) => {
-      const def = content.events.byId(events.get(id)?.event ?? -1);
-      events.delete(id);
-      if (def) ctx.ui.toast('info', 'event.end', { name: ctx.name(def) });
-    });
+    const events = felt(ctx);
     sky(ctx, { storm: () => strongest(events.values(), 'hfBlackout'), haze: () => strongest(events.values(), 'powerLoss') });
   },
 };

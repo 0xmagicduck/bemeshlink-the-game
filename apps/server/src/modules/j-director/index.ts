@@ -1,11 +1,11 @@
 import { content } from '@bml/content';
 import { NEEDS } from '@bml/content/j-director/cities';
-import { DAY_MS, type Pos, type Replicas, SEASON_MS, type ServerMessages, type Vec, ZONE_TILES, distance, footprint, reaches, regionOf, tileKey, tileOf, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { DAY_MS, type Pos, type Replicas, SEASON_MS, type ServerMessages, type Vec, ZONE_TILES, distance, footprint, haze, reaches, regionOf, tileKey, tileOf, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { covers } from '@bml/shared/rules/j-director/index';
 import type { Entity, Player, ServerModule, Zone } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { rollLoot } from '../a-world/index.ts';
-import { CITIES, NEIGHBOURS, closest, directorService, nearby, nearest } from './service.ts';
+import { CITIES, neighbours, directorService, nearby, nearest } from './service.ts';
 
 declare module '@bml/shared/registry' {
   interface Effects {
@@ -22,6 +22,8 @@ type ZoneData = {
   /** Stations already put up here. */
   stations?: number[];
 };
+/** Events he has been told of, and their end. It follows him from one process to the next, or nobody would tell him he has walked out of one. */
+type PlayerData = { felt: Record<string, number> };
 type StructureData = { /** Last time its owner was near */ kept: number; city?: number };
 
 const MINUTE_MS = DAY_MS / 1440;
@@ -60,9 +62,8 @@ export const module: ServerModule = {
     ctx.zones.onLoad((zone) => void loaded.set(zone.id, zone));
     ctx.zones.onUnload((zone) => void loaded.delete(zone.id));
     const counts = new Map<number, Record<string, number>>();
-    const shown = new Map<number, Map<number, string>>();
     const reading = new Map<number, number>();
-    ctx.onReset(() => [loaded, counts, shown, reading].forEach((m) => m.clear()));
+    ctx.onReset(() => [loaded, counts, reading].forEach((m) => m.clear()));
 
     // ---- What people take ------------------------------------------------------------------------------------------------
     function count(at: Vec, key: string): void {
@@ -241,7 +242,7 @@ export const module: ServerModule = {
       const ways = stationOf(id)?.linked ?? [];
       const heard = ways.length > 0;
       ctx.send(p.id, 'city.list', {
-        cities: [here, ...closest(here).slice(0, NEIGHBOURS)].map((c) => {
+        cities: [here, ...neighbours(here)].map((c) => {
           const s = stationOf(c.id);
           const known = c === here || heard;
           const done = NEEDS.map(([, total], i) => Math.min(s?.done[i] ?? 0, total));
@@ -294,7 +295,17 @@ export const module: ServerModule = {
     // ---- The sky ------------------------------------------------------------------------------------------------------------
     /** Events that change the weather: read for every player and every station, many times a second. */
     let skies: (Replicas['worldEvent'] & { celsius: number; haze: boolean })[] = [];
-    ctx.replica('worldEvent').onChange(() => {
+    /** The dust of the last weeks, kept after the event: a base asleep counts later what its panels gave meanwhile. */
+    const veils = new Map<string, Replicas['worldEvent'] & { loss: number }>();
+    haze.at = (t, x, y) => {
+      let loss = 0;
+      for (const e of veils.values()) if (covers(e, { x, y }, t)) loss = Math.max(loss, e.loss);
+      return loss;
+    };
+    ctx.replica('worldEvent').onChange((key, value) => {
+      const powerLoss = value && content.events.get(value.event)?.effects.powerLoss;
+      if (powerLoss) veils.set(key, { ...value, loss: (powerLoss * value.power) / 255 });
+      for (const [id, e] of veils) if (now() - e.endsAt > SEASON_MS) veils.delete(id);
       skies = [...ctx.replica('worldEvent').values()].flatMap((e) => {
         const { celsius = 0, powerLoss = 0 } = content.events.get(e.event)?.effects ?? {};
         return celsius || powerLoss ? [{ ...e, celsius: Math.round((celsius * e.power) / 255), haze: powerLoss > 0 }] : [];
@@ -311,22 +322,21 @@ export const module: ServerModule = {
     });
     /** One feels what happens where one stands, and nothing else. */
     function feel(p: Player): void {
-      const before = shown.get(p.id) ?? new Map<number, string>();
-      const after = new Map<number, string>();
+      const d = ctx.data<PlayerData>(p, () => ({ felt: {} }));
+      const after: PlayerData['felt'] = {};
       for (const e of ctx.replica('worldEvent').values()) {
         if (!covers(e, p.pos, now())) continue;
-        const key = `${e.endsAt}`;
-        after.set(e.id, key);
-        if (before.get(e.id) !== key) ctx.send(p.id, 'world.event', { id: e.id, event: content.events.need(e.event).id, startsAt: e.startsAt, endsAt: e.endsAt, power: e.power, radius: e.radius, ...(e.zone !== undefined && { cell: e.zone }) });
+        after[e.id] = e.endsAt;
+        if (d.felt[e.id] !== e.endsAt) ctx.send(p.id, 'world.event', { id: e.id, event: content.events.need(e.event).id, startsAt: e.startsAt, endsAt: e.endsAt, power: e.power, radius: e.radius, ...(e.zone !== undefined && { cell: e.zone }) });
       }
-      for (const id of before.keys()) if (!after.has(id)) ctx.send(p.id, 'world.event.end', { id });
-      shown.set(p.id, after);
+      for (const id of Object.keys(d.felt)) if (!(id in after)) ctx.send(p.id, 'world.event.end', { id: Number(id) });
+      d.felt = after;
     }
-    ctx.events.on('player.connected', ({ player }) => void shown.delete(player));
-    for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => {
-      shown.delete(player);
-      reading.delete(player);
+    ctx.events.on('player.connected', ({ player }) => {
+      const p = ctx.players.get(player);
+      if (p) ctx.data<PlayerData>(p, () => ({ felt: {} })).felt = {};
     });
+    for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => void reading.delete(player));
 
     // ---- Rounds -------------------------------------------------------------------------------------------------------------
     let [worked, reported, decayed] = [0, 0, 0];
@@ -343,6 +353,8 @@ export const module: ServerModule = {
       }
       if (t - reported >= REPORT_MS) {
         reported = t;
+        // Somebody walking there is enough to wake a region.
+        for (const p of ctx.players.list()) counts.set(zoneIdAt(p.pos.x, p.pos.y), counts.get(zoneIdAt(p.pos.x, p.pos.y)) ?? {});
         for (const [zone, c] of counts) director.cast('report', { zone, counts: c });
         counts.clear();
       }

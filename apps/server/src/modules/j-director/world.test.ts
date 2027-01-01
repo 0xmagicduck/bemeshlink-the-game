@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { covers } from '@bml/shared/rules/j-director/index';
 import { CROWDED, simulate } from '../../../../../tools/j-director/simulate.ts';
-import { CITIES, closest, nearby } from './service.ts';
+import { CITIES, closest, nearby, neighbours } from './service.ts';
 import { FLOOR, FORCES, type Region, STEP_MS, around, regionAt, settle, shown, step } from './world.ts';
 
 test('in sixty days nobody takes the world, nobody disappears, and no region is emptied for good', () => {
@@ -56,6 +56,9 @@ test('beasts come from next door, and the world closes on itself', () => {
 test('every town has its own zone, and another town within sixty kilometres', () => {
   expect(new Set(CITIES.map((c) => c.zone)).size).toBe(CITIES.length);
   for (const c of CITIES) expect(metresBetween(c.pos, closest(c)[0]!.pos), c.name).toBeLessThan(60_000);
+});
+test('two towns look for each other or not at all: the one never says the other is lost', () => {
+  for (const c of CITIES) for (const o of neighbours(c)) expect(neighbours(o), `${c.name}, ${o.name}`).toContain(c);
 });
 test('an event is felt in its region, between its two dates', () => {
   const zone = zoneIdAt(4_000_000, 3_000_000);
