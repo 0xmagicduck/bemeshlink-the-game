@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { lonLatToTile } from '../../packages/shared/src/index.ts';
 import { freshDatabase, ports, valkeyUrl } from '../../tools/ports.ts';
+import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'starts a game of its own');
@@ -39,7 +39,7 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
   const sockets = [0, 0];
   players.forEach((p, n) => p.page.on('websocket', () => sockets[n]!++));
   await Promise.all(players.map((p) => p.enter()));
-  const at = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
+  const at = await openNear(BRUSSELS);
   await Promise.all(players.map((p, n) => p.teleport({ x: at.x + n * 2, y: at.y })));
   const ids = [await players[0].id(), await players[1].id()] as const;
   const bags = await Promise.all(players.map((p) => p.inventory()));
@@ -49,7 +49,7 @@ test('a rolling restart under two browsers: everyone plays on, with the same ava
       // The server answers: a step is confirmed, not only predicted.
       const { x } = await p.position();
       await p.walkTo(x + (n ? 1.5 : -1.5));
-      await expect.poll(async () => Math.abs((await players[1 - n]!.where(ids[n]!))!.x - (await p.position()).x), { timeout: 10_000 }).toBeLessThan(0.3);
+      await expect.poll(async () => Math.abs(((await players[1 - n]!.where(ids[n]!))?.x ?? Infinity) - (await p.position()).x), { timeout: 10_000 }).toBeLessThan(0.3);
     }
   };
   await together();
