@@ -314,6 +314,8 @@ test('the tribute is fetched at the treasury of the loser, from what he has and 
   await clanOf(cara, 'six are left', (s) => held(s.treasury, 'candle') === 6);
   await go(ada, { x: ford!.x + 1, y: ford!.y + 5 });
   await clanOf(ada, 'hers to take', (s) => held(s.owed, 'candle') === 12);
+  // This chest is not the one of her clan.
+  expect(await refused(ada, 'clan.deposit', { ...slotOf(ada, 'plank'), qty: 1 })).toBe('clan.no.treasury');
   ada.send('clan.collect', {});
   await ada.until('the tribute', () => ada.count(item('candle')) === 12);
   expect(await refused(ada, 'clan.collect', {})).toBe('clan.no.owed');
