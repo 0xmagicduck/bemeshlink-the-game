@@ -10,7 +10,7 @@ Une ligne ou deux par décision : le choix, puis la raison. La plus récente en 
 - **Chaque processus est à la fois passerelle et hôte de zones** : le joueur garde sa connexion quand il change de zone, sans service supplémentaire à exploiter.
 - **La cellule affichée pour un répéteur est celle du zoom 14** (environ 1,5 km en Belgique), la même que pour le décalage du point de départ : une seule unité de confidentialité, plus large que le kilomètre demandé.
 - **Un coffre situé de l'autre côté d'une frontière entre processus n'est pas accessible** : il faut faire un pas de plus. Tout échange d'objets reste ainsi dans une seule transaction.
-- **Dependabot passe une fois par mois, en PR groupées**, pour économiser les minutes Actions du dépôt privé.
+- **Dependabot passe une fois par mois, en PR groupées**, pour limiter le bruit (le dépôt est public depuis le 1er janvier 2027, à la demande de son propriétaire : la CI y est gratuite).
 
 ## Tranche verticale et contrats
 - **Un jour dure 2 heures réelles, une saison 7 jours** : on voit la nuit et l'aube dans une même partie, et chaque saison dure assez pour s'y préparer.
