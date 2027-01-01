@@ -171,17 +171,22 @@ export const module: ServerModule = {
     const within = (p: Player, e: Entity): boolean => !e.ghost && reaches(p.pos, e.pos, REACH) && ctx.canPerceive(p, e);
     const stations = (p: Player): Entity[] => ctx.entities.near(p.pos, REACH, 'structure').filter((e) => defOf(e)?.radio && within(p, e) && rights(p, e) && !ctx.allowed('structure.use', p, e));
     const told = new Map<number, { key: string; at: number }>();
-    /** Tells the service what he can operate. `gone`: nobody at the set any more. */
-    function attend(p: Player, gone = false): void {
-      const sets = carried(p).map((c) => ({ ...carriedStation(p, c), ...(gone && { on: false, jamming: false }) }));
-      const at = gone ? [] : [...carried(p).filter((c) => c.item).map((c) => c.set.id), ...stations(p).map((e) => e.id)];
+    /** Tells the service what he can operate. */
+    function attend(p: Player): void {
+      const sets = carried(p).map((c) => carriedStation(p, c));
+      const at = [...carried(p).filter((c) => c.item).map((c) => c.set.id), ...stations(p).map((e) => e.id)];
       // Radio only knows his cell and the kind of place he is in: inside, walking tells nothing new.
       const key = JSON.stringify([at, zoneIdAt(p.pos.x, p.pos.y), siteAt(p.pos.x, p.pos.y), p.pos.level, sets.map((s) => [s.on, s.freq, s.gain, s.height, s.azimuth, s.txPower, s.listening, s.jamming])]);
       const before = told.get(p.id);
-      if (!gone && before?.key === key && performance.now() - before.at < REPEAT_MS) return;
+      if (before?.key === key && performance.now() - before.at < REPEAT_MS) return;
       told.set(p.id, { key, at: performance.now() });
       radio.cast('attend', { player: p.id, sets, at });
     }
+    /** Nobody at the set: it must not count as an ear, nor acknowledge what nobody reads. */
+    function away(player: number): void {
+      if (told.delete(player)) radio.cast('attend', { player, sets: [], at: [] });
+    }
+    ctx.events.on('player.left', ({ player }) => away(player));
     let [look, energy] = [0, 0];
     ctx.system(900, () => {
       const t = performance.now();
@@ -191,11 +196,7 @@ export const module: ServerModule = {
       if (due) energy = t + ENERGY_MS;
       for (const p of ctx.players.list()) {
         if (p.online) attend(p);
-        // Nobody at the set: it must not count as an ear.
-        else if (told.has(p.id)) {
-          attend(p, true);
-          told.delete(p.id);
-        }
+        else away(p.id);
         if (due && p.online) for (const c of carried(p)) if (c.item && c.radio.batteryWh) void drain(p, c);
       }
       for (const id of told.keys()) if (!ctx.players.get(id)) told.delete(id);

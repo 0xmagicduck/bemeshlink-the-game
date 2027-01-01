@@ -358,6 +358,7 @@ export class Air {
     }
     this.#world.progress(f.p, { hop: 0, result: 'sent', ...(f.route && { of: f.route.length + 1 }) });
     this.#step(f, { node: f.p.origin, at: now, path: [] });
+    this.#world.dirty(f.p.id);
   }
   #step(f: Flight, step: Step): void {
     f.steps.push(step);

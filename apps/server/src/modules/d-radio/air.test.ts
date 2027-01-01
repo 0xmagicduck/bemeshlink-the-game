@@ -5,7 +5,7 @@ import { Air, type Saved } from './air.ts';
 const line = (hops: number): { sky: Sky; end: number } => {
   const sky = new Sky();
   const at = chain(hops);
-  for (const [i, place] of at.entries()) sky.node(i + 1, place, i === 0 || i === at.length - 1 ? companion : repeater, { gain: 3 });
+  for (const [i, place] of at.entries()) sky.node(i + 1, place, i === 0 || i === at.length - 1 ? companion : repeater);
   return { sky, end: at.length };
 };
 
@@ -27,7 +27,7 @@ test('the first message is flooded, the next one goes straight by the way it lea
 test('a companion never relays, and out of range the sender is told at which step it stopped', () => {
   const sky = new Sky();
   const at = chain(1);
-  for (const [i, place] of at.entries()) sky.node(i + 1, place, companion, { gain: i === 1 ? 6 : 3, height: i === 1 ? 8 : 1.5 });
+  for (const [i, place] of at.entries()) sky.node(i + 1, place, companion, { gain: i === 1 ? 6 : 0, height: i === 1 ? 3 : 1.5 });
   sky.air.send(sky.text(50, 1, { node: 3 }));
   sky.run(120_000);
   expect(sky.arrived).toEqual([]);
@@ -52,7 +52,7 @@ test('each repeater passes a packet once, and a channel acknowledges nothing', (
 test('a broken way is forgotten, and another one is learned', () => {
   const { sky, end } = line(1);
   const at = sky.air.nodes.get(2)!.pos;
-  sky.node(9, { x: at.x + 30, y: at.y + 30 }, repeater, { gain: 3 });
+  sky.node(9, { x: at.x + 30, y: at.y + 30 }, repeater);
   sky.air.remove(2);
   sky.air.send(sky.text(50, 1, { node: end }), [2]);
   sky.run(5000);
@@ -63,11 +63,11 @@ test('a broken way is forgotten, and another one is learned', () => {
 
 test('a repeater told to keep quiet, or without power, breaks the way and says so', () => {
   const { sky, end } = line(1);
-  sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { gain: 3, relay: false });
+  sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { relay: false });
   sky.air.send(sky.text(50, 1, { node: end }), [2]);
   sky.run(3000);
   expect(sky.last(50)).toMatchObject({ result: 'failed', why: 'noRoute', node: 2, hop: 1 });
-  sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { gain: 3, power: { installation: 2, chargeWh: 0, capacityWh: 10, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: sky.now } });
+  sky.node(2, sky.air.nodes.get(2)!.pos, repeater, { power: { installation: 2, chargeWh: 0, capacityWh: 10, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: sky.now } });
   sky.air.send(sky.text(51, 1, { node: end }), [2]);
   sky.run(3000);
   expect(sky.last(51)).toMatchObject({ result: 'failed', why: 'power', node: 2 });
@@ -107,9 +107,9 @@ test('the hour on the air is limited, and comes back with silence', () => {
 test('two packets at once cover each other, unless one is much stronger', () => {
   const sky = new Sky();
   const [a, r, b] = chain(1) as [typeof HERE, typeof HERE, typeof HERE];
-  sky.node(1, a, companion, { gain: 3 });
-  sky.node(2, r, repeater, { gain: 3 });
-  sky.node(3, b, companion, { gain: 3 });
+  sky.node(1, a, companion);
+  sky.node(2, r, repeater);
+  sky.node(3, b, companion);
   // They do not hear each other, so neither waits.
   sky.air.send(sky.text(50, 1, { channel: 1 }));
   sky.air.send(sky.text(51, 3, { channel: 1 }));

@@ -231,6 +231,12 @@ export function radioService(ctx: ServerContext): void {
     const fresh = !p || p.seen === 0;
     if (!p) people.set(player, (p = { id: player, seen: 0, nodes: new Set(), shown: '', signals: new Map(), listened: 0, stale: true, storm: -1 }));
     for (const set of sets) declare(set);
+    if (!silent && !at.length) {
+      const had = p.nodes.size;
+      leave(p);
+      p.nodes.clear();
+      return had ? show(p) : undefined;
+    }
     const nodes = new Set(at.filter((id) => air.nodes.has(id)));
     for (const id of p.nodes) if (!nodes.has(id)) ears.get(id)?.delete(player);
     for (const id of nodes) ears.set(id, (ears.get(id) ?? new Set()).add(player));
@@ -546,7 +552,7 @@ export function radioService(ctx: ServerContext): void {
         if (!c || c.band !== 'lora') return warn(player, 'radio.unknownContact');
         return packet(at!, { ...common, to: { node: id } }, c.route);
       }
-      case 'radio.advert': return at!.radio.band === 'lora' && at!.radio.canTransmit ? advert(at!, data.flood, player) : warn(player, 'radio.voiceOnly');
+      case 'radio.advert': return at!.radio.band === 'lora' && at!.radio.canTransmit ? advert(at!, data.flood, at!.entity === player ? player : undefined) : warn(player, 'radio.voiceOnly');
       case 'radio.channel.create':
       case 'radio.channel.join': {
         const label = ctx.cleanText(data.name).trim();
@@ -601,9 +607,11 @@ export function radioService(ctx: ServerContext): void {
       }
       case 'radio.bearing': {
         const h = heard.get(data.heard);
-        if (!at!.radio.beam) return warn(player, 'radio.noLoop');
+        // The one he listens with may not be the one that turns.
+        const finder = [at!, ...[...people.get(player)!.nodes].flatMap((id) => air.nodes.get(id) ?? [])].find((n) => n.radio.beam && n.on && n.radio.band === at!.radio.band);
+        if (!finder) return warn(player, 'radio.noLoop');
         if (h?.player !== player || now() - h.at > HEARD_MS) return warn(player, 'radio.tooLate');
-        return ctx.send(player, 'radio.bearing', { heard: data.heard, from: at!.pos, ...bearing(at!, h.from) });
+        return ctx.send(player, 'radio.bearing', { heard: data.heard, from: finder.pos, ...bearing(finder, h.from) });
       }
       case 'radio.map': return map(player);
       case 'radio.cards': return cards(player, data.before);

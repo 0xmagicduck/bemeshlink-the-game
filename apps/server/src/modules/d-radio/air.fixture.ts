@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type HopFailure, type RadioDef, type Vec, ZONE_TILES, lonLatToTile, rng } from '@bml/shared';
+import { type HopFailure, type RadioDef, type Vec, ZONE_TILES, lonLatToTile, rng, zoneIdAt, zoneOf } from '@bml/shared';
 import { LORA_KHZ } from '@bml/shared/rules/d-radio/lora';
 import { Air, type Hop, type Node, type Packet, type Signal, type Station, type World } from './air.ts';
 
@@ -35,7 +35,7 @@ export class Sky {
   };
   air = new Air(this.world);
   node(id: number, at: Vec, radio: RadioDef, more: Partial<Station> = {}): Node {
-    return this.air.set({ id, pos: { ...at, level: 0 }, height: radio.role === 'repeater' ? 8 : 1.5, gain: radio.gain, radio, callsign: `N ${id}`, freq: radio.band === 'lora' ? LORA_KHZ : radio.freq[0], on: true, relay: radio.role === 'repeater', power: { installation: id, chargeWh: 100, capacityWh: 100, load: NO_LOAD, at: this.now }, ...more });
+    return this.air.set({ id, pos: { ...at, level: 0 }, height: radio.role === 'repeater' ? 3 : 1.5, gain: radio.gain, radio, callsign: `N ${id}`, freq: radio.band === 'lora' ? LORA_KHZ : radio.freq[0], on: true, relay: radio.role === 'repeater', power: { installation: id, chargeWh: 100, capacityWh: 100, load: NO_LOAD, at: this.now }, ...more });
   }
   text(id: number, origin: number, to: Packet['to'], body = 'x'): Packet {
     return { id, kind: 'text', origin, from: `N ${origin}`, to, bytes: 40, body };
@@ -47,19 +47,25 @@ export class Sky {
   why = (id: number): HopFailure | undefined => this.last(id)?.why;
 }
 
-/** Two companions that do not hear each other, and the places between them where repeaters make the link, `hops` in a row. */
-export function chain(hops = 1): Vec[] {
-  const sky = new Sky();
-  const hears = (a: number, b: number): number => {
-    const got = sky.air.hears(sky.air.nodes.get(a)!, sky.air.nodes.get(b)!);
-    return 'signal' in got ? got.signal.snr : -Infinity;
-  };
-  for (let row = 0; row < 40; row++) {
+/**
+ * Two companions that do not hear each other, and the places between them where repeaters make the link, `hops` in a row. It holds
+ * whatever grows around. All in zone columns of the same parity, which integration tests give to one process.
+ */
+export function chain(hops = 1, parity?: 0 | 1): Vec[] {
+  for (let row = 0; row < 60; row++) {
     for (let step = 6; step < 26; step += 2) {
-      const at = Array.from({ length: hops + 2 }, (_, i) => ({ x: HERE.x + i * step * ZONE_TILES + 100, y: HERE.y + row * ZONE_TILES + 100 }));
-      for (const [i, place] of at.entries()) sky.node(i + 1, place, i === 0 || i === hops + 1 ? companion : repeater, { gain: 3 });
-      const good = at.every((_, a) => at.every((__, b) => a === b || (Math.abs(a - b) === 1 ? hears(a + 1, b + 1) >= 0 : hears(a + 1, b + 1) === -Infinity)));
-      if (good) return at;
+      const shift = parity === undefined || zoneOf(zoneIdAt(HERE.x, HERE.y)).x % 2 === parity ? 0 : 1;
+      const at = Array.from({ length: hops + 2 }, (_, i) => ({ x: Math.floor(HERE.x + (i * step + shift) * ZONE_TILES) + 100.5, y: Math.floor(HERE.y + row * ZONE_TILES) + 100.5 }));
+      // Trees drink some of it: close ones must hear through them, far ones must be deaf without them.
+      const [open, woods] = [0, hops > 1 ? 2 : 6].map((clutter) => {
+        const sky = new Sky();
+        for (const [i, place] of at.entries()) sky.node(i + 1, place, i === 0 || i === hops + 1 ? companion : repeater, { height: i === 0 || i === hops + 1 ? 1.5 : 3, clutter });
+        return (a: number, b: number): number => {
+          const got = sky.air.hears(sky.air.nodes.get(a + 1)!, sky.air.nodes.get(b + 1)!);
+          return 'signal' in got ? got.signal.snr : -Infinity;
+        };
+      }) as [(a: number, b: number) => number, (a: number, b: number) => number];
+      if (at.every((_, a) => at.every((__, b) => a === b || (Math.abs(a - b) === 1 ? woods(a, b) >= 0 : open(a, b) === -Infinity)))) return at;
     }
   }
   throw new Error('no such relief');
