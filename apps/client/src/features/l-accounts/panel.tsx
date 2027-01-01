@@ -265,8 +265,8 @@ export function makePanel(ctx: ClientContext, account: Account) {
     const sanction = (e: Form): void => {
       e.preventDefault();
       const { what = 'mod.mute 30', why = '' } = read(e.currentTarget);
-      const [name_, minutes] = what.split(' ') as [string, string];
-      void act(name_, id, ...(minutes ? [minutes] : []), why.trim());
+      const [verb, minutes] = what.split(' ') as [string, string];
+      void act(verb, id, ...(minutes ? [minutes] : []), why.trim());
     };
     return (
       <>
@@ -372,8 +372,8 @@ export function makePanel(ctx: ClientContext, account: Account) {
     if (action === 'mod.kick') return `${t('mod.kick')} : ${a}`;
     if (action.endsWith('.role')) return `${t('mod.didRole')} : ${a}`;
     if (action === 'mod.close') return `${t('mod.didClose')} : ${t(why === 'dismissed' ? 'mod.dismiss' : 'mod.settle')}`;
-    const read_ = { 'mod.reports': t('mod.didReports'), 'mod.report': t('mod.didReport'), 'mod.player': t('mod.didPlayer'), 'mod.journal': t('mod.journal') }[action];
-    return read_ ?? [action, a, why].filter(Boolean).join(' ');
+    const plain = { 'mod.reports': t('mod.didReports'), 'mod.report': t('mod.didReport'), 'mod.player': t('mod.didPlayer'), 'mod.journal': t('mod.journal') }[action];
+    return plain ?? [action, a, why].filter(Boolean).join(' ');
   };
 
   const Moderation = () => {
