@@ -1,13 +1,23 @@
-import type { Pos } from '../../coords.ts';
-import { ZONE_TILES, deltaX, metresPerTile, zoneIdAt, zoneOrigin } from '../../coords.ts';
+import { type Pos, type Vec, deltaX, zoneIdAt } from '../../coords.ts';
 import { type Heard, coarse } from '../../protocol/common.ts';
 import { heightAt } from '../relief.ts';
+import { middleOf, reliefOf, siteAt } from './site.ts';
+import { lid, noiseFloor } from './sky.ts';
+import { NEAREST_M, bySky, clutter, freeSpace, groundWave, metresBetween, overGround } from './waves.ts';
 
-/**
- * Owned by lot D, who replaces the body. The signature is the contract: pure, symmetric in terrain, usable by the
- * server to decide and by the client to preview a site before building a mast.
- */
-export type Antenna = { pos: Pos; /** Metres above the ground */ height: number; /** dBi */ gain: number };
+/** Pure and symmetric: the server decides with it, and the client previews a site with it before a mast is built. */
+export type Antenna = {
+  pos: Pos;
+  /** Metres above the ground */
+  height: number;
+  /** dBi */
+  gain: number;
+  /** Half angle of a directional antenna and its aim, 256 per turn. */
+  beam?: number;
+  azimuth?: number;
+  /** Woods or ruins around it, dB per km at 145 MHz: mean of `BiomeDef.radioLoss` in its cell. */
+  clutter?: number;
+};
 export type LinkInput = {
   from: Antenna & { /** dBm */ txPower: number };
   to: Antenna & { /** dBm */ sensitivity: number };
@@ -15,54 +25,75 @@ export type LinkInput = {
   freq: number;
   /** Game time: HF depends on day and night. */
   now: number;
-  /** Extra loss in dB: rain, vegetation. */
+  /** Extra loss in dB: rain on the leaves, a filter. Negative for a gain. */
   loss?: number;
-  /** Noise floor in dBm: thunderstorm, jamming, solar storm. */
+  /** Noise floor in dBm: thunderstorm, jamming. That of a quiet band by default. */
   noise?: number;
+  /** Solar storm, 0 calm to 1 blackout. */
+  storm?: number;
+  /** Result of `pathLoss` for these two places, when it is already known. */
+  path?: Path;
 };
 export type Link = { rssi: number; snr: number; ok: boolean; /** Dominant reason when it fails */ why?: 'distance' | 'relief' | 'rock' | 'noise' };
+/** What lies between two antennas, whatever they are connected to. */
+export type Path = { loss: number; /** Parts of it */ relief: number; rock: number };
 
 /** Rock stops the waves: dB for each level crossed, and for each metre of gallery. */
 const ROCK_DB_PER_LEVEL = 70;
 const ROCK_DB_PER_METRE = 0.8;
 const FLOOR_METRES = 3;
-const QUIET_NOISE = -117;
-/** Radius of the Earth with standard refraction, 4/3. */
-const EFFECTIVE_RADIUS_M = 8_495_000;
+/** A packet is still read 10 dB under the noise; a voice drowns sooner. */
+const leastSnr = (freq: number): number => (freq > 400_000 ? -10 : -5);
 
-// shortcut: free space + one knife edge per obstacle class, no HF sky wave; lot D replaces it.
-export function linkBudget({ from, to, freq, loss = 0, noise = QUIET_NOISE }: LinkInput): Link {
-  const dx = deltaX(from.pos.x, to.pos.x);
-  const dy = to.pos.y - from.pos.y;
-  const metres = Math.max(Math.hypot(dx, dy) * metresPerTile((from.pos.y + to.pos.y) / 2), 1);
+/** `a` and `b`: where the waves leave from, and the altitude of the ground there. `near`: see `overGround`. */
+function across(from: Antenna, to: Antenna, a: Vec & { altitude: number }, b: Vec & { altitude: number }, metres: number, near: number, freq: number, now: number, storm: number): Path {
   const mhz = freq / 1000;
-  const a = heightAt(from.pos.x, from.pos.y) + from.height + Math.max(from.pos.level, 0) * FLOOR_METRES;
-  const b = heightAt(to.pos.x, to.pos.y) + to.height + Math.max(to.pos.level, 0) * FLOOR_METRES;
-  // Highest obstacle above the line of sight, Earth curvature included.
-  let worst = 0;
-  const samples = Math.min(Math.max(Math.ceil(metres / 250), 2), 64);
-  for (let i = 1; i < samples; i++) {
-    const t = i / samples;
-    const bulge = (metres * t * metres * (1 - t)) / (2 * EFFECTIVE_RADIUS_M);
-    worst = Math.max(worst, heightAt(from.pos.x + dx * t, from.pos.y + dy * t) + bulge - (a + (b - a) * t));
-  }
-  const freeSpace = 20 * Math.log10(metres / 1000) + 20 * Math.log10(mhz) + 32.45;
-  const relief = worst > 0 ? Math.min(6 + worst * 0.6, 60) : 0;
+  const raised = (x: Antenna): number => x.height + Math.max(x.pos.level, 0) * FLOOR_METRES;
   // Up through the rock and down again, unless both stand in the same gallery.
   const levels = Math.max(-from.pos.level, 0) + Math.max(-to.pos.level, 0);
   const through = levels * ROCK_DB_PER_LEVEL;
   const rock = levels > 0 && from.pos.level === to.pos.level ? Math.min(metres * ROCK_DB_PER_METRE, through) : through;
-  const rssi = from.txPower + from.gain + to.gain - freeSpace - relief - rock - loss;
-  const snr = rssi - noise;
-  const ok = rssi >= to.sensitivity && rssi >= noise - 10;
-  return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: rock > 20 ? 'rock' : relief > 20 ? 'relief' : noise > QUIET_NOISE ? 'noise' : 'distance' };
+  // Neither hills nor trees in there.
+  if (levels > 0 && from.pos.level === to.pos.level) return { loss: freeSpace(metres, mhz) + rock, relief: 0, rock };
+  const around = clutter(from.clutter ?? 0, raised(from), mhz) + clutter(to.clutter ?? 0, raised(to), mhz);
+  if (mhz < 30) return { loss: Math.min(groundWave(metres, mhz), bySky(a, b, metres, mhz, now, storm)) + rock, relief: 0, rock };
+  const { loss, relief } = overGround({ ...a, height: raised(from) }, { ...b, height: raised(to) }, metres, mhz, near);
+  return { loss: loss + around + rock, relief, rock };
 }
 
-/** Middle of the zoom 14 cell: all that radio may say of a place. */
-const blurred = <A extends Antenna>(antenna: A): A => {
-  const cell = zoneOrigin(zoneIdAt(antenna.pos.x, antenna.pos.y));
-  return { ...antenna, pos: { ...antenna.pos, x: cell.x + ZONE_TILES / 2, y: cell.y + ZONE_TILES / 2 } };
-};
+/** Between the cells of two antennas, and the class of their sites: what the radio of the game goes by. */
+export function pathLoss(from: Antenna, to: Antenna, freq: number, now: number, storm = 0): Path {
+  const [a, b] = [from, to].map(({ pos }) => ({ ...middleOf(pos), altitude: reliefOf(zoneIdAt(pos.x, pos.y))[siteAt(pos.x, pos.y)] })) as [Vec & { altitude: number }, Vec & { altitude: number }];
+  return across(from, to, a, b, Math.max(metresBetween(a, b), NEAREST_M), 256, freq, now, storm);
+}
+
+/** Half the power at `beam`, then less and less: behind, 20 dB fewer. */
+function aimed({ gain, beam, azimuth = 0, pos }: Antenna, at: Vec): number {
+  if (!beam) return gain;
+  const here = middleOf(pos);
+  const there = middleOf(at);
+  const towards = (Math.atan2(there.y - here.y, deltaX(here.x, there.x)) / Math.PI) * 128;
+  const off = Math.abs(((towards - azimuth + 640) % 256) - 128);
+  return gain - Math.min(3 * (off / beam) ** 2, 20);
+}
+
+function received({ from, to, freq, loss = 0, noise = noiseFloor(freq) }: LinkInput, path: Path): Link {
+  const rssi = from.txPower + aimed(from, to.pos) + aimed(to, from.pos) - path.loss - loss;
+  const snr = rssi - noise;
+  const ok = rssi >= to.sensitivity && snr >= leastSnr(freq);
+  return ok ? { rssi, snr, ok } : { rssi, snr, ok, why: path.rock > 20 ? 'rock' : path.relief > 15 ? 'relief' : noise > noiseFloor(freq) + 3 ? 'noise' : 'distance' };
+}
+
+/** From tile to tile: the truth, for a preview of one's own site. What a player learns of others is `shownSignal`. */
+export function linkBudget(input: LinkInput): Link {
+  const { from, to, freq, now, storm = 0 } = input;
+  const [a, b] = [from, to].map(({ pos }) => ({ x: pos.x, y: pos.y, altitude: heightAt(pos.x, pos.y) })) as [Vec & { altitude: number }, Vec & { altitude: number }];
+  return received(input, across(from, to, a, b, Math.max(metresBetween(a, b), 1), 0, freq, now, storm));
+}
+
+/** The same link as the game will judge it, with its reason. Never to a client that does not own both ends. */
+export const gameLink = (input: LinkInput): Link => received(input, input.path ?? pathLoss(input.from, input.to, input.freq, input.now, input.storm));
+
 /**
  * In one gallery rock kills the waves within some forty tiles, less than what one sees around: the exact place decides,
  * a cell would be far too wide.
@@ -70,24 +101,27 @@ const blurred = <A extends Antenna>(antenna: A): A => {
 const inGallery = ({ from, to }: LinkInput): boolean => from.pos.level < 0 && from.pos.level === to.pos.level;
 
 /**
- * What the listener gets, undefined when he hears nothing. Both the fact of hearing and the strength, in coarse steps,
- * are those of a transmitter in the middle of its zoom 14 cell: the edge of a listening area is as good a measure as a
- * needle, and any error drawn at random wears off with enough readings. The place of the listener counts, he knows it.
+ * What the listener gets, undefined when he hears nothing. Both the fact of hearing and the strength, in coarse steps, depend on
+ * the cell and the class of both sites and on nothing else of where they are (see `site.ts`): the edge of a listening area is as
+ * good a measure as a needle, and any error drawn at random wears off with enough readings.
  */
 export function shownSignal(input: LinkInput): { snr: number; rssi: number } | undefined {
-  const { from, to, noise = QUIET_NOISE } = input;
+  const { from, to, noise = noiseFloor(input.freq) } = input;
   const gallery = inGallery(input);
   if (gallery && !linkBudget(input).ok) return undefined;
-  const far = { ...input, from: blurred(from) };
-  // There, the strength would measure the distance: it is the one they would have in the open.
-  const { rssi, ok } = linkBudget(gallery ? { ...far, from: { ...far.from, pos: { ...far.from.pos, level: 0 } }, to: { ...to, pos: { ...to.pos, level: 0 } } } : far);
+  const open = <A extends Antenna>(x: A): A => ({ ...x, pos: { ...x.pos, level: 0 } });
+  // In a gallery, the strength would measure the distance: it is the one they would have in the open.
+  const { rssi, ok } = gameLink(gallery ? { ...input, from: open(from), to: open(to), path: undefined } : input);
   if (!gallery && !ok) return undefined;
-  const shown = coarse(Math.min(Math.max(rssi, to.sensitivity, noise - 10), 0));
+  const shown = coarse(Math.min(Math.max(rssi, to.sensitivity, noise + leastSnr(input.freq)), 0));
   return { rssi: shown, snr: coarse(shown - noise) };
 }
 
-/** Whether the sender is told that this listener heard him: from cell to cell, or his calls would locate who listens. */
-export const acknowledged = (input: LinkInput): boolean => shownSignal(inGallery(input) ? input : { ...input, to: blurred(input.to) }) !== undefined;
+/** Whether the sender is told that this listener heard him. Both places are already blurred, so his calls do not locate who listens. */
+export const acknowledged = (input: LinkInput): boolean => shownSignal(input) !== undefined;
+
+/** dB gained by the lid of warm air of a foggy day, as a `loss`. */
+export const fogGain = (from: Pos, to: Pos, kind: Parameters<typeof lid>[0], freq: number): number => -lid(kind, metresBetween(middleOf(from), middleOf(to)), freq);
 
 /** SNR in dB above which a voice is whole, and below which nothing is understood. */
 const CLEAR_SNR = 15;
