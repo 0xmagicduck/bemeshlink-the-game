@@ -113,8 +113,10 @@ test('he takes his data with him, then deletes his account', async ({ browser })
 });
 
 test('somebody unpleasant is silenced and reported from his menu, then judged by a moderator', async ({ browser }) => {
+  // Three browsers draw the game with the processor.
+  test.setTimeout(240_000);
   const at = await openNear(BRUSSELS);
-  const [ada, rude, boss] = [await open(browser, PHONE), await open(browser), await open(browser)];
+  const [ada, rude, boss] = [await open(browser, PHONE), await open(browser, { viewport: { width: 480, height: 480 } }), await open(browser)];
   for (const [i, p] of [ada, rude, boss].entries()) {
     await p.enter();
     await p.teleport({ x: at.x + i * 2, y: at.y });
