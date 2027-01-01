@@ -132,7 +132,7 @@ const PLANTS: Scenery = {
   'dead-tree': piece(40, 52, (g) => (bare(g, 20, 5, 48, 16, 'bone', 8), g.p([[17, 44], [23, 44], [26, 49], [14, 49]], 'bone', 2, 0), g.e(20, 33, 1.6, 2.4, 'coal', 1, 1))),
   stump: piece(32, 24, (g) => void (g.p([[8, 9], [24, 9], [26, 18], [29, 21], [3, 21], [6, 18]], 'wood', 2), g.e(16, 9, 8.5, 4.5, 'wood', 4, 5), g.o(16, 9, 5, 2.4, 1, 'wood', 3), g.o(16, 9, 2, 1, 1, 'wood', 3), g.p([[6, 15], [9, 11], [10, 19]], 'pine', 4, 0), g.d('pine', 5, [7, 14], [8, 12]))),
   'fallen-branch': piece(34, 20, (g) => void g.l(3, 15, 27, 9, 4, 'wood', 3, 2).l(27, 9, 32, 5, 1.8, 'wood', 3, 1).l(17, 11, 20, 4, 1.8, 'wood', 3, 1).l(12, 13, 17, 17, 1.6, 'wood', 3, 1).e(4, 15, 1.4, 2, 'wood', 5, 5).p([[20, 5], [25, 2], [24, 6]], 'leaf', 4)),
-  ...seasons('bush', (s) => piece(34, 28, (g) => { if (s === 'winter') for (let i = 0; i < 7; i++) g.l(17, 25, 5 + i * 4, 6 + Math.abs(i - 3) * 2, 1.4, 'wood', 3, 1); else { crown(g, 17, 14, 14, 10.5, 'pine', 21, 1); if (s === 'autumn') for (const [x, y] of [[9, 9], [20, 7], [14, 14], [25, 13], [7, 17], [19, 20], [28, 18]] as const) g.e(x, y, 2.2, 1.6, 'lamp', 1, 3); } })),
+  ...seasons('bush', (s) => piece(34, 28, (g) => { if (s === 'winter') for (let i = 0; i < 7; i++) g.l(17, 25, 5 + i * 4, 6 + Math.abs(i - 3) * 2, 1.4, 'wood', 3, 1); else { crown(g, 17, 14, 14, 10.5, 'pine', 21, 1); if (s === 'autumn') for (const [x, y] of [[8, 8], [12, 5], [19, 6], [14, 13], [25, 11], [6, 16], [10, 19], [18, 18], [22, 15], [28, 17]] as const) g.f(x, y, 3, 1, 'rust', 4).f(x + 1, y + 1, 2, 1, 'rust', 3); } })),
   // Once cut square; it has grown round since.
   ...seasons('hedge', (s) => piece(42, 34, (g) => {
     g.f(0, 0, 42, 34, 'pine', 1);

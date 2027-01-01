@@ -58,7 +58,7 @@ const rails = (g: Pic, across: boolean): void => {
 const furrows = (g: Pic): void => {
   const roll = dice(4);
   for (let y = 0; y < 32; y += 8) {
-    g.f(0, y + 2, 32, 2, 'wood', 2).f(0, y + 1, 32, 1, 'straw', 1);
+    g.f(0, y + 2, 32, 2, 'straw', 1);
     for (let k = 0; k < 3; k++) g.f(roll(28), y + 1, 2 + roll(3), 1, 'straw', 2);
   }
 };
