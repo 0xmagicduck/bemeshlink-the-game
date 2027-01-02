@@ -293,6 +293,7 @@ export class Inventory {
     if (!hotbar || slot >= hotbar.slots.length) return;
     p.data.core = { ...p.data.core, hold: slot };
     this.#core.world.save(p);
+    this.#core.send(p.id, 'hold', { slot });
     this.#showHeld(p);
   }
   forget(): void {
