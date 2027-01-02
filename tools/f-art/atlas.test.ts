@@ -65,6 +65,12 @@ test('a creature at rest, walking or striking is not the same picture', () => {
   expect(frozen).toEqual([]);
 });
 
+test('somebody bent down or on his guard is not drawn like somebody who stands', () => {
+  const dress: Dress = { look: LOOK, gear: [], held: id('sabre') };
+  const frozen = WAYS.flatMap((way) => ([['low'], ['guard'], ['low', 'guard']] as const).filter((how) => changed(person(all, dress, way, 'stand'), person(all, dress, way, 'stand', Object.fromEntries(how.map((h) => [h, true])))) < 60).map((how) => `${way} ${how.join()}`));
+  expect(frozen).toEqual([]);
+});
+
 /** Light, not an outline: on the side of a frame, it has been cut. */
 const lit = (v: number): boolean => v > RADIO && (v - RADIO - 1) % TONES > 0;
 test('no drawing is cut by the top or the sides of its frame', () => {
@@ -72,8 +78,8 @@ test('no drawing is cut by the top or the sides of its frame', () => {
     if (!/^(mobs|bosses|animals|vehicles|objects|structures)\./.test(key)) return [];
     const top = p.px.subarray(0, p.w).filter(lit).length;
     const [left, right] = [0, p.w - 1].map((x) => Array.from({ length: p.h }, (_, y) => p.get(x, y)).filter(lit).length) as [number, number];
-    // What goes on in the next tile is made to meet it: a full tile, a fence, a hedge, a door, a window.
-    const joins = [0, p.w - 1].every((x) => Array.from({ length: p.h }, (_, y) => p.get(x, y)).filter(lit).length > p.h * 0.6) || /fence|hedge|door|window|gate/.test(key);
+    // What goes on in the next tile is made to meet it: a full tile, a fence, a hedge, a door, a window, a rail.
+    const joins = [0, p.w - 1].every((x) => Array.from({ length: p.h }, (_, y) => p.get(x, y)).filter(lit).length > p.h * 0.6) || /fence|hedge|door|window|gate|rail/.test(key);
     return joins ? [] : Object.entries({ top, left, right }).filter(([, n]) => n).map(([side]) => `${key}: ${side}`);
   });
   expect(cut).toEqual([]);

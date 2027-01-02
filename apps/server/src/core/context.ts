@@ -118,6 +118,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       onLevel: (hook) => void hooks.level.push(hook),
       onUnload: (hook) => void hooks.zoneUnload.push(hook),
       list: () => world.zones.values(),
+      level: (zone, level) => core.zones.level(zone, level),
       data: (zone: Zone, init) => ((zone as OwnedZone).data[lot] ??= init()) as never,
       *entities(zone) {
         for (const e of world.entities.values()) if (!e.ghost && e.zone === zone.id) yield e;
@@ -140,6 +141,11 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       get: (id) => world.players.get(id),
       list: () => world.players.values(),
       teleport: (player, to) => players.teleport(owned(player) as PlayerEnt, to),
+      rename: (player, name) => {
+        const p = owned(player) as PlayerEnt;
+        p.name = name;
+        world.set(p, { name });
+      },
       evict: (id) => players.evict(id),
       kick: (account, reason) => bus.broadcast('session.kick', { account, reason }),
     },
@@ -306,9 +312,11 @@ function registerCore(core: Core): void {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {
-        const host = session.player !== undefined && hostOf(core, session.player);
-        if (!host) throw new Error('no player');
-        await bus.call(host, 'test.player', [session.player, name, args]);
+        const host = (): string | undefined => (session.player === undefined ? undefined : hostOf(core, session.player));
+        // Between two processes, nobody has him for a moment.
+        for (let i = 0; i < 40 && session.player !== undefined && !host(); i++) await new Promise((r) => void setTimeout(r, 50));
+        if (!host()) throw new Error('no player');
+        await bus.call(host()!, 'test.player', [session.player, name, args]);
       },
     });
   }

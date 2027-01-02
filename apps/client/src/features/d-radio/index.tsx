@@ -4,7 +4,7 @@ import { Tabs } from '../../core/kit.tsx';
 import { Network } from './chart.tsx';
 import { Dial } from './dial.tsx';
 import { Conversations, LastSignal, Said, Thread, ThreadTools, WayLine, read, wayText } from './messages.tsx';
-import { createRadio } from './state.ts';
+import { createRadio, named } from './state.ts';
 import { Book, Station } from './station.tsx';
 import './style.css';
 import * as i18n from './texts.ts';
@@ -116,7 +116,7 @@ export const feature: ClientFeature = {
           <div class={closed ? '' : 'radio-live'} aria-live="polite">
             {latest && (
               <button type="button" class="radio-heard" tabIndex={closed ? 0 : -1} onClick={() => show(key!)}>
-                <b>{latest.from ?? t('radio.station')}</b>
+                <b>{latest.from ? named(t, latest.from) : t('radio.station')}</b>
                 <Said r={r} text={read(r, latest)} />
               </button>
             )}

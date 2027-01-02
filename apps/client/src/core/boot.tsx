@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { FLAG, LOTS, type Lot, type Pos, type Vec, chunkIdAt, dayFraction, daylight, deltaX, distance, doorInView, lineClear } from '@bml/shared';
+import { FLAG, LOTS, type Lot, type Pos, type Vec, chunkIdAt, dayFraction, daylight, deltaX, distance, doorInView, lineClear, wrapX } from '@bml/shared';
 import { computed, signal } from '@preact/signals';
 import { render } from 'preact';
 import type { Action, ClientContext, ClientEntity, ClientFeature } from './api.ts';
@@ -10,7 +10,7 @@ import { Net } from './net.ts';
 import { Scene } from './scene.ts';
 import { createSound } from './sound.ts';
 import { Sprites } from './sprites.ts';
-import { App, Ui } from './ui.tsx';
+import { App, Ui, granted } from './ui.tsx';
 import { keepShell } from './update.ts';
 import { ClientWorld } from './world.ts';
 import * as coreTexts from './texts.ts';
@@ -40,7 +40,7 @@ export async function boot(): Promise<void> {
 
   const tileProviders: ((at: Pos, tile: { ground: number; object: number }) => Action[])[] = [];
 
-  const actionsOf = (entity: ClientEntity): Action[] => providers.flatMap((p) => p(entity));
+  const actionsOf = (entity: ClientEntity): Action[] => providers.flatMap((p) => p(entity)).toSorted((a, b) => Number(a.aside ?? false) - Number(b.aside ?? false));
   const tileActionsOf = (x: number, y: number): Action[] => {
     const tile = world.tile(x, y);
     return tile ? tileProviders.flatMap((p) => p({ x, y, level: world.predicted.level }, tile)) : [];
@@ -50,7 +50,7 @@ export async function boot(): Promise<void> {
     const def = defOf(e);
     const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
     const [tiles, high] = !size ? [1, 1] : (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
-    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? e.comps.animal?.name ?? (def && nameOf(def)), actions: actionsOf(e) };
   };
   const tileTarget = (x: number, y: number): Target => {
     const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
@@ -60,9 +60,10 @@ export async function boot(): Promise<void> {
     const on = entity && entityTarget(entity);
     const tile = tileTarget(Math.floor(at.x), Math.floor(at.y));
     const actions = [...(on?.actions ?? []), ...tile.actions];
-    if (actions.length === 1) actions[0]!.run();
+    const alone = actions.length === 1 && !actions[0]!.aside;
+    if (alone) actions[0]!.run();
     const place = scene.toPage(at);
-    ui.menu.value = actions.length > 1 ? { label: (on?.actions.length ? on : tile).name ?? t('ui.actions'), actions, at: place } : undefined;
+    ui.menu.value = actions.length && !alone ? { label: (on?.actions.length ? on : tile).name ?? t('ui.actions'), actions, at: place } : undefined;
   });
   /** As the server judges it: the door of the next house is not offered through a wall. */
   const withinReach = (x: number, y: number): boolean => {
@@ -70,6 +71,13 @@ export async function boot(): Promise<void> {
     return content.objects.byId(world.tile(x, y)?.object ?? 0)?.toggles ? doorInView(world.centre, at, world.opaque) : lineClear(world.centre, at, world.blocked);
   };
   const byHand = (e: ClientEntity | undefined): boolean => e?.kind === 'vehicle' && !!content.vehicles.byId(e.def)?.hands;
+  /** A wide structure is at hand from any of its sides, not from its first tile alone. */
+  const nearestSide = (e: ClientEntity, from: Vec): Vec => {
+    const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
+    if (!size || size.w * size.h === 1) return e.shown;
+    const [w, h] = (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
+    return { x: wrapX(e.shown.x + Math.min(Math.max(deltaX(e.shown.x, from.x), 0), w - 1)), y: e.shown.y + Math.min(Math.max(from.y - e.shown.y, 0), h - 1) };
+  };
   /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
   let chosen = '';
   const nearest = (): Target | undefined => {
@@ -90,25 +98,22 @@ export async function boot(): Promise<void> {
       const weight = weigh(at, key, loose);
       if (weight >= gap) return;
       const target = make();
-      if (target?.actions.length) [best, gap] = [target, weight];
+      if (target?.actions[0] && !target.actions[0].aside) [best, gap] = [target, weight];
     };
-    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e), e.kind === 'item');
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.kind === 'structure' && content.structures.byId(e.def)?.encloses ? { x: e.shown.x, y: e.shown.y - 0.01 } : nearestSide(e, here), `e${e.id}`, () => entityTarget(e), e.kind === 'item');
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));
     chosen = best?.key ?? '';
     return best;
   };
   // What the core handles itself on the server.
   providers.push((e) => {
-    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
+    // Who may ride an animal depends on its keeper: lot R offers it.
+    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : 0;
     return seats ? [{ label: byHand(e) ? 'act.pull' : 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
-  tileProviders.push(({ x, y }, { object }) => {
-    const def = content.objects.byId(object);
-    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
-    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
-  });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));
-  net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && code !== 'error.banned' && ui.toast('error', t(code)));
+  const takers: ((code: string) => boolean)[] = [];
+  net.on('error', ({ code, reload }) => !reload && code !== 'error.sessionExpired' && code !== 'error.banned' && !takers.some((take) => take(code)) && ui.toast('error', t(code)));
 
   const context = (lot: Lot): ClientContext => ({
     lot,
@@ -141,7 +146,7 @@ export async function boot(): Promise<void> {
       },
       panel(panel) {
         ui.panels.value = [...ui.panels.peek(), panel].toSorted((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && (!panel.needs || world.readouts.peek().has(panel.needs)) && ui.toggle(panel.id));
+        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && granted(world.readouts, panel) && ui.toggle(panel.id));
       },
       open: (id) => void (ui.opened.value = id),
       close: () => void (ui.opened.value = undefined),
@@ -151,12 +156,13 @@ export async function boot(): Promise<void> {
       },
       confirm: (question) => ui.confirm(question),
       toast: (level, key, params) => ui.toast(level, t(key, params)),
+      refusal: (take) => void takers.push(take),
     },
     actions: (provider) => void providers.push(provider),
     tileActions: (provider) => void tileProviders.push(provider),
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
-    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
+    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), lamp: (of) => scene.lamp(of), roofed: (shut, under) => scene.roofed(shut, under), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), strike: (id, ms) => scene.strike(id, Math.min(ms, 120)), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
     sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), people: (draw) => void (sprites.dressed = draw), grounds: (color) => void (sprites.ground = color), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
@@ -168,6 +174,12 @@ export async function boot(): Promise<void> {
     addTexts(feature.i18n);
     feature.setup(context(lot));
   }
+  // After those of the lots: at the bottom of a shaft, whoever leans on the wall means the wall.
+  tileProviders.push(({ x, y }, { object }) => {
+    const def = content.objects.byId(object);
+    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
+    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
+  });
   const act = (): void => {
     const target = nearest();
     if (!target) return;
@@ -197,14 +209,16 @@ export async function boot(): Promise<void> {
   scene.onFrame(() => {
     if (performance.now() - looked < 100) return;
     looked = performance.now();
-    const target = nearest();
+    // While one builds or arranges, the hands are full.
+    const busy = document.documentElement.matches('.is-building, .is-homing');
+    const target = busy ? undefined : nearest();
     const action = target?.actions[0];
     const before = ui.main.peek();
     const more = !!target && target.actions.length > 1;
     if (before?.label !== action?.label || before?.name !== target?.name || !!before?.more !== more) ui.main.value = action && { label: action.label, danger: action.danger, name: target!.name, more };
     scene.mark = target?.tiles ? target : undefined;
     // The mouse shows what it would do before one clicks.
-    const at = input.touch.peek() ? undefined : scene.pointer;
+    const at = busy || input.touch.peek() ? undefined : scene.pointer;
     const entity = at && scene.under(at);
     const over = at && [entity && entityTarget(entity), tileTarget(Math.floor(at.x), Math.floor(at.y))].find((o) => o?.actions.length);
     scene.hovered = over && over.key !== target?.key ? over : undefined;

@@ -16,6 +16,10 @@ const contract = struct({
   /** What the reader is in it. */
   role: oneOf(['author', 'signer', 'reader']),
   until: c.time,
+  /** Once signed, as far as the reader knows it: what was brought, and at the stall alone the game hours a relay has answered. */
+  progress: optional(struct({ done: array(c.goods, 8), wh: u32, started: bool, hours: optional(u16) })),
+  /** At the stall: something waits there for the reader. */
+  due: optional(bool),
 });
 const notice = struct({ id: c.id, from: c.name, kind: oneOf(['buy', 'sell']), goods: c.goods, price: array(c.goods, 4), place: c.place, heardAt: c.time, until: c.time, mine: bool });
 const choice = struct({ key: str(48), text: c.i18nText });
@@ -54,6 +58,8 @@ export const SERVER_MESSAGES = {
   'session.ended': struct({ reason: oneOf(['logout', 'replaced', 'kicked', 'banned', 'deleted', 'shutdown']) }),
   /** The export as UTF-8 JSON, in parts. This is a file handed to the player, not a message the client interprets. */
   'account.export': struct({ part: u16, last: bool, data: bytes(32_768) }),
+  /** Before the refusal `error.banned`: real time in ms, and what the moderator wrote. */
+  'session.suspended': struct({ name: c.name, guest: bool, until: c.time, why: str(200) }),
 
   welcome: struct({ player: c.id, name: c.name, pos: spot, now: c.time, /** Game ms per real ms, 1 outside test mode */ scale: f32 }),
   clock: struct({ now: c.time, scale: f32 }),
@@ -100,7 +106,7 @@ export const SERVER_MESSAGES = {
   /** Active protections, for the HUD. */
   protection: struct({ beginnerUntil: c.time, invulnerableUntil: c.time, combatUntil: c.time }),
 
-  'shop.open': struct({ npc: c.id, merchant: c.def, /** Changes with the prices and the stock */ revision: u16, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods }), 64) }),
+  'shop.open': struct({ npc: c.id, merchant: c.def, /** Changes with the prices and the stock */ revision: u16, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods, /** Thousandths of it for one: what piles up is paid by the handful */ each: varint }), 64) }),
   'trade.asked': struct({ player: c.id, name: c.name }),
   'trade.state': struct({ player: c.id, name: c.name, revision: u16, mine: array(c.itemStack, 16), theirs: array(c.itemStack, 16), myLock: bool, theirLock: bool }),
   'trade.end': struct({ done: bool, text: optional(c.i18nText) }),
@@ -163,6 +169,8 @@ export const SERVER_MESSAGES = {
         /** Percent of the sales in the territory. */
         tax: u8,
         territory: array(c.zoneCell, 256),
+        /** He stands at their treasury: an empty one shows nothing else. */
+        atTreasury: bool,
       }),
     ),
   }),
@@ -173,11 +181,13 @@ export const SERVER_MESSAGES = {
   'clan.territories': struct({ list: array(struct({ clan: c.clanBadge, name: c.name, cells: array(c.zoneCell, 256) }), 512) }),
   'diplomacy.state': struct({
     relations: array(struct({ clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact']), until: optional(c.time) }), 64),
-    proposals: array(struct({ id: c.id, clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact', 'peace']), mine: bool }), 64),
+    proposals: array(struct({ id: c.id, clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact', 'peace']), mine: bool, /** Of a pact */ days: u8, /** They said no. Only its authors see it, until they withdraw it */ refused: bool }), 64),
     wars: array(
-      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(c.WAR_GOALS), tribute: optional(array(c.goods, 4)), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16 }),
+      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(c.WAR_GOALS), tribute: optional(array(c.goods, 4)), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16, /** Clan he fights for, when it is not his own any more: only its people may end it */ under: optional(c.name) }),
       16,
     ),
+    /** Tributes of lost wars. `ours`: his clan owes it. `ready`: set aside, told only to who stands at that treasury */
+    dues: array(struct({ clan: c.clanBadge, name: c.name, ours: bool, goods: array(c.goods, 4), ready: array(c.goods, 4), until: c.time }), 32),
   }),
   'diplomacy.log': struct({ entries: array(logEntry, 50), more: bool }),
 
@@ -230,11 +240,19 @@ export const SERVER_MESSAGES = {
 
   // Homes.
   /** The room where the player stands; absent outside. */
-  'home.room': struct({ room: optional(struct({ tiles: u16, comfort: u8, shelter: u8, celsius: i8 })) }),
+  'home.room': struct({ room: optional(struct({ tiles: u16, comfort: u8, shelter: u8, celsius: i8 })), /** What he may do on this land, bits of HOME_RIGHT */ rights: u8 }),
   'home.edit': struct({ on: bool, /** Steps that can be undone */ undo: u8 }),
   'home.rights': struct({ claim: c.id, list: array(struct({ who: c.grantee, name: c.name, rights: u8 }), 64) }),
   'home.plans': struct({ list: array(struct({ id: c.id, name: c.name, w: u8, h: u8, cost: array(c.goods, 64) }), 32) }),
   'home.notes': struct({ entity: c.id, notes: array(struct({ id: c.id, at: c.time, from: c.name, text: str(140) }), 50) }),
+  /** What this player may hang on his walls: bosses he brought down, sheets he walked. */
+  'home.memories': struct({ bosses: array(c.def, 64), sheets: array(c.zoneCell, 200) }),
+  /** A plan of this player, piece by piece, from its top left tile. */
+  'home.plan': struct({
+    plan: c.id,
+    pieces: array(struct({ def: c.def, x: u8, y: u8, level: u8, rot: c.rotation }), 4096),
+    floors: array(struct({ x: u8, y: u8, level: u8, item: c.def }), 4096),
+  }),
 
   // Underground. What the player feels where he stands, and what his tools tell.
   /** Never a map: a direction, its uncertainty, a richness. Empty: nothing around. */

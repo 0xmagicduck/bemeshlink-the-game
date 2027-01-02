@@ -19,6 +19,8 @@ export const FLAG = {
   inCombat: 64,
   transmitting: 128,
   sneaking: 256,
+  /** What he holds is raised across him. */
+  guarding: 512,
 } as const;
 
 /**

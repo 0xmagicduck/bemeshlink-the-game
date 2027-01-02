@@ -59,14 +59,16 @@ export const module: ServerModule = {
       filled.levels.push(level);
       ctx.touch(zone);
       const origin = zoneOrigin(zone.id);
-      const put = (key: string, x: number, y: number, rot: number, loot: string | undefined): void => {
+      const put = (key: string, x: number, y: number, rot: number, loot: string | undefined): boolean => {
         const def = content.structures.get(key);
         // The map may have changed since the draw.
-        if (!def || ctx.tiles.blocked(origin.x + x, origin.y + y, level) || terrain.ground[indexInZone(x, y)] === 0) return;
+        if (!def || ctx.tiles.blocked(origin.x + x, origin.y + y, level) || terrain.ground[indexInZone(x, y)] === 0) return false;
         const slots = def.slots ? rollLoot(loot, def.slots, ctx.rng) : undefined;
         ctx.entities.spawn({ kind: 'structure', def: def.id, pos: { x: origin.x + x + 0.5, y: origin.y + y + 0.5, level }, comps: { hp: { now: def.hp, max: def.hp }, build: { rot, tier: def.tier ?? 1, decay: 0, access: 'everyone' } }, ...(slots && { containers: [{ kind: 'chest', slots }] }) });
+        return true;
       };
-      for (const [l, x, y, loot] of hidden.crates) if (l === level) put('forgotten-crate', x, y, 0, loot);
+      // The plants came after the draw, and one may stand on the crate of a camp: it keeps its neighbours free.
+      for (const [l, x, y, loot] of hidden.crates) if (l === level && !put('forgotten-crate', x, y, 0, loot)) put('forgotten-crate', x, y + 1, 0, loot);
       for (const f of surface.furniture) if (f.level === level) put(f.key, f.x, f.y, f.rot, f.loot);
     };
     ctx.zones.onLevel((zone, level, terrain) => void fill(zone, level, terrain).catch((e: Error) => ctx.log('warn', 'zone not furnished', { error: e.message })));
@@ -91,7 +93,9 @@ export const module: ServerModule = {
           // Never into a closed room: it may be the base of somebody else.
           if (ctx.tiles.blocked(x, y, 0) || ctx.roomOf({ x, y, level: 0 })) return false;
           const ground = content.grounds.byId(ctx.tiles.get(x, y, 0)!.ground)!;
-          return !arrival.landing || (!ground.water && !ground.cover);
+          if (!arrival.landing) return true;
+          // Nor between houses that meet at the edge of two zones, with no way out. Asked once: on an islet, the best there is will do.
+          return !ground.water && !ground.cover && (n > 0 || leads({ x, y }, (x, y) => !ctx.tiles.blocked(x, y, 0)));
         };
         // Whoever returns to his own closed room stays there.
         const stands = (): boolean => {
@@ -204,6 +208,23 @@ const NEAR = 64;
 function nearest({ x, y }: Vec, reach: number, fits: (x: number, y: number) => boolean): Vec | undefined {
   for (let r = 0; r <= reach; r++) for (let k = -r; k <= r; k++) for (const [tx, ty] of [[x + k, y - r], [x + k, y + r], [x - r, y + k], [x + r, y + k]] as const) if (fits(tx, ty)) return { x: tx, y: ty };
   return undefined;
+}
+
+/** Tiles one must be able to walk on from where the game begins. */
+const ROOM_TO_WALK = 100;
+/** From here, one gets somewhere. */
+function leads(from: Vec, free: (x: number, y: number) => boolean): boolean {
+  const seen = new Set([`${from.x},${from.y}`]);
+  const queue = [from];
+  for (const { x, y } of queue) {
+    if (queue.length >= ROOM_TO_WALK) return true;
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+      if (seen.has(`${nx},${ny}`) || !free(nx, ny)) continue;
+      seen.add(`${nx},${ny}`);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return false;
 }
 
 /** Free tile closest to a place of the zone, its middle by default, with room around it and no roof above. */

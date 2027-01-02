@@ -27,6 +27,8 @@ export function joints(way: Way, pose: PoseName, slight: boolean): Joints {
   const wide = slight ? 5.6 : 6.8;
   // His right is on the left of the screen when he looks at us.
   const s = way === 'down' ? -1 : 1;
+  // Astride: a leg on each side of the back, both hands on the reins.
+  if (pose === 'sit') return { bob, wide, shoulder: [[s * wide, -24], [-s * wide, -24]], hand: [[s * 3, -17], [-s * 3, -17]], foot: [[s * 9.5, -3], [-s * 9.5, -3]], knee: [[s * 9, -11.5], [-s * 9, -11.5]] };
   const hand: XY = pose === 'raise' ? [s * (wide + 3.5), -33] : pose === 'hit' ? (way === 'down' ? [s * (wide - 2), -12] : [s * (wide - 1), -28]) : [s * (wide + 2), -14 + bob - step * 1.6];
   return {
     bob, wide, shoulder: [[s * wide, -24 + bob], [-s * wide, -24 + bob]], hand: [hand, [-s * (wide + 2), -14 + bob + step * 1.6]],

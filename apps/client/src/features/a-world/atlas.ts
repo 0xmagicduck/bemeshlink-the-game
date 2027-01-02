@@ -9,12 +9,12 @@ const TILE = 256;
 const REACH = { x: 360, y: 460 };
 
 /** Pictures that cover the sheet, and where they go from its centre. The map goes round the world, and stops at the poles. */
-export function tilesAround(centre: Vec, zoom: number): { key: string; src: string; x: number; y: number }[] {
+export function tilesAround(centre: Vec, zoom: number, reach: Vec = REACH): { key: string; src: string; x: number; y: number }[] {
   const side = 2 ** zoom;
   const [cx, cy] = [(centre.x / WORLD_TILES) * side * TILE, (centre.y / WORLD_TILES) * side * TILE];
   const out: ReturnType<typeof tilesAround> = [];
-  for (let y = Math.max(Math.floor((cy - REACH.y) / TILE), 0); y <= Math.min(Math.floor((cy + REACH.y) / TILE), side - 1); y++) {
-    for (let x = Math.floor((cx - REACH.x) / TILE); x <= Math.floor((cx + REACH.x) / TILE); x++) {
+  for (let y = Math.max(Math.floor((cy - reach.y) / TILE), 0); y <= Math.min(Math.floor((cy + reach.y) / TILE), side - 1); y++) {
+    for (let x = Math.floor((cx - reach.x) / TILE); x <= Math.floor((cx + reach.x) / TILE); x++) {
       out.push({ key: `${zoom}/${x}/${y}`, src: `/api/a-world/map/${zoom}/${((x % side) + side) % side}/${y}.png`, x: Math.round(x * TILE - cx), y: Math.round(y * TILE - cy) });
     }
   }

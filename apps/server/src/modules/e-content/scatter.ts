@@ -5,7 +5,7 @@ import { CHUNK_TILES, ZONE_CHUNKS, ZONE_TILES, type ZoneTerrain, hash, zoneOrigi
 /** Places tried for each object: roads, roofs and trees leave few in a town or a wood. */
 const TRIES = 64;
 /** One tile out of so many along the walls of a house holds a piece of furniture. */
-const FURNISHED = 30;
+const FURNISHED = 24;
 
 const mine = new Set(LOT_CONTENT['e-content'].objects?.map((o) => o.key));
 type Thing = { id: number; solid: boolean; /** In the water rather than on land */ wet: boolean; rank: number; /** The tiles it blocks, from its own */ body: readonly number[]; /** How many for each tile outside, and its weight among the others inside */ share: number };

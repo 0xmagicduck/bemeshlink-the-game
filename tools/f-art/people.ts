@@ -17,7 +17,7 @@ const figure = (way: (typeof WAYS)[number], paint: (g: Pic, way: Side) => void):
 /** What only goes up and down with the steps: once for each way. */
 const still = (key: string, paint: (g: Pic, way: Side) => void, only: readonly string[] = WAYS): Record<string, Pic> => Object.fromEntries(WAYS.filter((w) => only.includes(w)).map((way) => [`${key}.${way}`, figure(way, paint)]));
 const posed = (key: string, part: Part, builds: readonly boolean[]): Record<string, Pic> =>
-  Object.fromEntries(builds.flatMap((slight) => WAYS.flatMap((way) => POSES.filter((p) => p !== 'sit' || way === 'left' || way === 'right').map((pose) => [`${key}.${builds.length > 1 ? (slight ? 1 : 0) + '.' : ''}${way}.${pose}`, figure(way, (g, side) => part(g, side, joints(way, pose, slight), slight, pose))]))));
+  Object.fromEntries(builds.flatMap((slight) => WAYS.flatMap((way) => POSES.map((pose) => [`${key}.${builds.length > 1 ? (slight ? 1 : 0) + '.' : ''}${way}.${pose}`, figure(way, (g, side) => part(g, side, joints(way, pose, slight), slight, pose))]))));
 const BOTH = [false, true] as const;
 const ANY = [false] as const;
 
@@ -124,7 +124,7 @@ const legs = ({ ramp, tone = 3, wide = 0, skirt, belt, on, over }: Legs): Part =
   g.over((g) => g.b(way === 'right' ? -4 : -6, -16.5, way === 'right' ? 8 : 12, 4, ramp, tone));
   if (skirt !== undefined) {
     const [a, b] = [Math.min(low[0]![0], low[1]![0]), Math.max(low[0]![0], low[1]![0])];
-    g.over((g) => (pose === 'sit' ? g.p([[-4, -15], [4, -15], [10, -11], [9, -skirt], [0, -skirt], [-4, -11]], ramp, tone) : g.p([[way === 'right' ? -4 : -6, -16], [way === 'right' ? 4 : 6, -16], [Math.max(b + 3, 6), -skirt], [Math.min(a - 3, -6), -skirt]], ramp, tone).l(-1.6, -12, -2.6, -skirt, 1, ramp, tone - 1).l(2, -12, 3.4, -skirt, 1, ramp, tone - 1)));
+    g.over((g) => (pose === 'sit' && way === 'right' ? g.p([[-4, -15], [4, -15], [10, -11], [9, -skirt], [0, -skirt], [-4, -11]], ramp, tone) : g.p([[way === 'right' ? -4 : -6, -16], [way === 'right' ? 4 : 6, -16], [Math.max(b + 3, 6), -skirt], [Math.min(a - 3, -6), -skirt]], ramp, tone).l(-1.6, -12, -2.6, -skirt, 1, ramp, tone - 1).l(2, -12, 3.4, -skirt, 1, ramp, tone - 1)));
   }
   if (belt) g.f(way === 'right' ? -4 : -6, -16, way === 'right' ? 8 : 12, 2, ...belt);
   over?.(g, way);

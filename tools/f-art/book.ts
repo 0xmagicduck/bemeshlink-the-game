@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { content } from '@bml/content';
-import { ANIMALS, CARRIERS, MOBS, THE_FIVE } from './creatures.ts';
+import { CARRIERS, MOBS, THE_FIVE } from './creatures.ts';
 import { type Draw, Pic, draw } from './draw.ts';
 import { GEAR_ITEMS, clothes } from './gear.ts';
 import { GROUNDS } from './grounds.ts';
@@ -41,7 +41,6 @@ export async function book(): Promise<Record<string, Pic>> {
   put('mobs', MOBS);
   put('bosses', THE_FIVE);
   put('vehicles', CARRIERS);
-  put('animals', ANIMALS);
   put('fx', EFFECTS);
   for (const [key, p] of Object.entries(GROUNDS)) out[`grounds.${key}`] = built(`grounds.${key}`, p);
   for (const [key, paint] of Object.entries(ICONS)) out[key] = draw(24, 24, paint);
