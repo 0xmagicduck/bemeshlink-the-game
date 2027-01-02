@@ -305,3 +305,33 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un coup sans effet ne pousse pas et ne fait pas saigner** : les deux voyagent avec les dégâts (`h-combat.blow`). Un feu ne brûle pas à travers un mur.
 - **Une flèche qui passe une frontière entre deux processus retombe du côté d'où elle vient** : un objet ne se crée que chez soi.
 - **On vend par nombre rond de piles** : une flèche vaut moins d'une pile, le comptoir propose donc le plus petit lot qui en vaut une, et l'on ajoute. Le sac passe avant la ceinture, et ce que l'on tient en main est signalé. Après une vente plus rien n'est choisi : une tape de trop ne vend rien.
+
+## Lot I
+
+- **On ne parle pas à un nom sur une liste.** Proposer, répondre et déclarer la guerre demandent d'atteindre l'autre clan : un de ses membres à portée de voix (20 tuiles), ses terres sous les pieds, ou un chemin radio jusqu'à une de ses stations partagées. Rompre et se rendre ne demandent rien : on peut toujours se dédire ou s'arrêter.
+- **Le registre est au coffre.** Le journal du clan et le journal diplomatique se lisent devant la trésorerie, ou par un chemin radio vers une station du clan. Ailleurs, une page vide le dit. L'état du clan (gens, rôles, accords, guerres) reste connu partout, sans présence ni position ; une proposition n'est montrée qu'à ceux qui peuvent y répondre.
+- **Sécurité d'abord.** Une guerre déclarée, commencée ou finie est annoncée à tous ses participants, où qu'ils soient : savoir qui peut vous frapper n'est jamais caché derrière une radio.
+- **Invitation par radio** : le paquet ne porte qu'un numéro. L'invitation n'existe qu'une fois entendue, et le clan n'apprend rien de plus que « elle est partie ». Une invitation vaut un jour.
+- **Clé du canal** : elle change à chaque exclusion, départ ou retrait du droit « entendre le canal », ainsi que celle des canaux d'alliance. La liste est remise à la radio jusqu’à ce qu’elle l’ait, et toute entière à chaque nouvelle vie du service radio, qui répond avant d’avoir enregistré.
+- **Rôles** : le chef garde tous les droits et ne se modifie pas. Chacun n'agit que sous son rang et ne donne que les droits qu'il a. Un rôle porté ne se supprime pas.
+- **Chef** : il confie le clan avant de partir. Un chef absent n'est pas remplacé. S'il supprime son compte, le rang le plus haut puis le plus ancien hérite ; un clan vide laisse tomber son trésor sur place.
+- **Trésorerie** : 120 cases. Celle d'un membre devient celle du clan s'il n'y en a pas, à la construction ou quand il y revient. La part de qui part retourne au stock commun, au pied du coffre quand il est plein. La trésorerie et les bornes ne sont connues du service qu’une fois enregistrées avec leur zone, et leur chute voyage dans la même transaction : ni un coffre ni une terre ne survit à ce qui le portait.
+- **Terres** : une cellule de zoom 14 par borne d'un membre, 2 plus une par membre. La terre tombe avec la borne ou avec le départ de son propriétaire.
+- **Alliance rompue** : elle devient un pacte d'un jour. Le canal commun se tait aussitôt, les armes attendent. Un pacte rompu dure encore un jour au plus.
+- **Guerre** : préavis d'un jour, sept jours de raids, premier à 30 points, trois guerres par camp au plus. Un combattant abattu vaut 2 points, une fois par demi-heure ; une trésorerie 10, une borne 8, un atelier, un coffre, une radio ou une source d'énergie 3, le reste 1. Elle finit par les points, la reddition, la paix ou le temps, qui ne donne la victoire à personne. Sept jours de trêve suivent toute guerre commencée, et toute reddition de l’attaqué ; personne ne peut la rompre ni la raccourcir, pas même en signant un pacte plus court.
+- **But de guerre** : « terres » fait tomber celles du perdant, qui n'en reprend pas avant la fin de la trêve. « Tribut » met les biens de côté dans la trésorerie du perdant, sur ce qu'il a puis sur ce qui arrive ; le vainqueur vient les chercher là. Impayé à la fin de la trêve, c'est écrit dans les deux registres et rien d'autre : aucun bien ne se téléporte.
+- **Qui quitte son clan** garde la guerre en cours, et ne peut pas rejoindre le camp qu'il combat. Qui rejoint un clan en guerre y entre.
+- **Sur son propre sol**, on abat sans guerre ce qu'un étranger y a construit.
+- **Murs sans clan** : la base de quelqu'un sans clan n'est jamais attaquable, faute de guerre possible. Une ruine sans propriétaire l'est toujours.
+- **L'attaquant choisit l'heure des raids**, une à quatre heures par jour, affichée à l'heure de chacun. À revoir si des clans choisissent quatre heures du matin.
+- **Une trésorerie pleine répond pour son clan, pas pour qui l'a bâtie** : exclu, on ne la casse pas sans guerre, même chez soi. Vide, c'est un meuble comme un autre.
+- **Une même proposition ne s'écrit qu'une fois par demi-heure** dans les registres : la retirer et la refaire ne remplit pas celui de l'autre clan.
+- **Touche K pour le clan** : C sert déjà à fabriquer et à s'accroupir dans d'autres lots.
+- **Le bouton d'action n'invite personne tout seul** : devant un passant, il ouvre la feuille des invitations. Rendre une terre demande une confirmation.
+- **Retirer une déclaration** avant le premier jour n’est pas une reddition : pas de trêve, pas de vainqueur, et pas de nouvelle déclaration contre ce clan avant sept jours. Sinon un clan d’une personne s’achetait une semaine d’immunité d’un mot.
+- **Un tribut se voit.** Les deux camps lisent ce qui reste dû et jusqu’à quand ; ce qui est déjà mis de côté ne se lit que devant le coffre. Un coffre qui tombe n’efface pas la dette.
+- **Un refus reste écrit** chez ceux qui ont proposé, jusqu’à ce qu’ils le rangent. Pas de message : ils le lisent en ouvrant la feuille.
+- **Deux horloges.** Les raids suivent l’heure réelle, la montre suit celle du jeu : chaque heure de raid dit « heure de chez vous », et l’écran de jeu ne donne qu’une durée.
+- **Qui a changé de clan** suit la guerre de l’ancien jusqu’à sa fin sans pouvoir la finir.
+- **Cinq secondes** entre deux terres marquées, deux taxes, deux drapeaux ou deux clés d’un même clan ; la carte des terres part à tous au plus toutes les trois secondes. Entière à chaque fois, tant que les clans se comptent par centaines.
+- **Le registre d’un clan garde ses 2000 dernières lignes** et sa fondation. Le registre entre clans est gardé entier.

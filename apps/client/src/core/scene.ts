@@ -504,7 +504,7 @@ export class Scene {
       const z = Math.round(at.y + this.#base(e));
       if (z !== v.z) v.view.zIndex = v.z = z;
       v.renderer.update?.(v.view, e, ms);
-      const text = e.kind === 'player' ? e.comps.name : e.comps.label;
+      const text = e.kind === 'player' ? e.comps.name && (e.comps.clan ? `${e.comps.name} [${e.comps.clan.tag}]` : e.comps.name) : e.comps.label;
       if (!text || e.id === me) continue;
       const on = this.toScreen(e.shown);
       if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (tall + (e.comps.ride ? 0.45 : 0)), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });

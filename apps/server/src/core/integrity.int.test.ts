@@ -344,8 +344,8 @@ test('a process that was cut from the others forgets what is gone, and learns wh
   await c.until('seen', () => c.entities.has(horse.id));
   let publish: ((key: number, value: never) => void) | undefined;
   createContext(west, 'j-director').defineService('probe' as never, { methods: {}, stop: () => undefined, start: async (handle: ServiceHandle) => {
-    handle.reset('clan', []);
-    publish = (key, value) => handle.publish('clan', key, value);
+    handle.reset('probe' as 'clan', []);
+    publish = (key, value) => handle.publish('probe' as 'clan', key, value);
   } } as never);
   await c.until('elected', () => publish && west.services.held().includes('probe'));
   const { valkey } = west.bus;
@@ -355,10 +355,10 @@ test('a process that was cut from the others forgets what is gone, and learns wh
   publish!(7, { name: 'late' } as never);
   await pause(500);
   valkey.publish = send;
-  expect([c.entities.has(horse.id), east.services.topic('clan').has('7')]).toEqual([true, false]);
+  expect([c.entities.has(horse.id), east.services.topic('probe' as 'clan').has('7')]).toEqual([true, false]);
   await east.restart('messages lost');
   await c.until('gone', () => !c.entities.has(horse.id));
-  await c.until('known', () => east.services.topic('clan').has('7'));
+  await c.until('known', () => east.services.topic('probe' as 'clan').has('7'));
   await c.alive();
 });
 
@@ -430,11 +430,9 @@ test('a process says with its exit code whether all was saved', async () => {
     if (word === 'listening') {
       open.clients.push((c = await TestClient.guest((JSON.parse(line) as { port: number }).port, liege)));
       const from = c.pos;
-      // Somewhere in a town: one side at least is free.
-      for (const [dx, dy] of [[127, 0], [0, 127], [-127, 0], [0, -127]] as const) for (let n = 0; n < 5 && c.pos.x === from.x && c.pos.y === from.y; n++) {
-        c.step(dx, dy);
-        await c.alive();
-      }
+      // Somewhere in a town, sometimes in the gap of a ruin between three walls and a shut door: half a pace fits in any tile.
+      c.step(64, 0, false);
+      await c.alive();
       expect([c.pos.x, c.pos.y]).not.toEqual([from.x, from.y]);
     }
     // Twice the same: `node --watch` passes on the Ctrl+C that the terminal has already sent to everybody.
