@@ -125,7 +125,9 @@ export const feature: ClientFeature = {
       strike();
     };
     const release = (): void => void (pressed = false);
+    let parry = false;
     function guard(on: boolean): void {
+      parry = on;
       if (on === guarding.peek() || (on && (!able() || weapon().kind !== 'strike' || !weapon().item))) return;
       guarding.value = on;
       ctx.send('attack.block', { on });
@@ -180,7 +182,10 @@ export const feature: ClientFeature = {
       if (held.peek() !== (e.comps.held ?? 0)) {
         held.value = e.comps.held ?? 0;
         ready = Math.min(ready, at + 250);
+        // The key may already be down when the weapon comes to hand: the guard follows from one to the other.
+        const still = parry;
         guard(false);
+        if (still) guard(true);
         if (weapon().kind !== 'shoot') ammo.value = { loaded: 0, capacity: 0, reserve: 0, reloadUntil: 0 };
       }
       if (last && distance(last, e.shown) > 0.02) facing = dirOf(last, e.shown);
