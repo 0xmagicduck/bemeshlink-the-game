@@ -96,7 +96,12 @@ void main() {
       else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
     }
     /* Dug by hand, tile by tile: a hole of one tile must show, and a gallery be as wide as the one who walks in it. */
-    if (uSurface < .5) rock = 1. - (1. - rock) * 1.3;
+    if (uSurface < .5) {
+      rock = 1. - (1. - rock) * 1.3;
+      /* Alone in a wide place, a tile of rock still stops whoever walks into it: it shows, whatever is around. */
+      float lone = .95 - length(fract(p) - .5 + (q - p + .5) * .3);
+      if (k == ${LOOK.rock} && lone > rock) { rock = lone; rockColor = own.rgb * lone; }
+    }
     if ((near & ${BY_ROAD}) != 0) {
       road = 0.;
       /* Nature wanders, a road was drawn with a ruler: its own outline, from the point itself: see road.ts. */
