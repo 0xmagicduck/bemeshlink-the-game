@@ -67,12 +67,13 @@ export async function boot(): Promise<void> {
     const at = { x: x + 0.5, y: y + 0.5, level: world.centre.level };
     return content.objects.byId(world.tile(x, y)?.object ?? 0)?.toggles ? doorInView(world.centre, at, world.opaque) : lineClear(world.centre, at, world.blocked);
   };
+  const byHand = (e: ClientEntity | undefined): boolean => e?.kind === 'vehicle' && !!content.vehicles.byId(e.def)?.hands;
   /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
   let chosen = '';
   const nearest = (): Target | undefined => {
     const me = world.me.peek();
     if (!me || (me.comps.flags ?? 0) & FLAG.dead) return undefined;
-    if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
+    if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: byHand(world.entities.get(me.comps.ride.carrier)) ? 'act.release' : 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
     const here = world.centre;
     const { heading } = world;
     const weigh = (at: Vec, key: string): number => {
@@ -97,7 +98,7 @@ export async function boot(): Promise<void> {
   // What the core handles itself on the server.
   providers.push((e) => {
     const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
-    return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
+    return seats ? [{ label: byHand(e) ? 'act.pull' : 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
   tileProviders.push(({ x, y }, { object }) => {
     const def = content.objects.byId(object);
