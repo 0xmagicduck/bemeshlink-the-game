@@ -45,7 +45,8 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   const o = { x: Math.floor(open.x), y: Math.floor(open.y) };
   await ada.command('weather', 'clear', 0);
   for (const p of [ada, bob]) {
-    await p.teleport(open);
+    // Each at his own place: side by side, the button would offer to trade.
+    await p.teleport(p === ada ? open : { x: open.x - 4, y: open.y });
     for (const key of ['steel-pickaxe', 'headlamp', 'safety-lamp']) await p.command('give', item(key), 1);
     await expect.poll(() => holds(p, 'safety-lamp')).toBe(1);
   }
