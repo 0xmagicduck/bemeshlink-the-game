@@ -137,7 +137,12 @@ export const module: ServerModule = {
     ctx.guard('structure.remove', (_p, e) => (category(e) === 'treasury' && [...clan.values()].some((c) => c.treasury?.entity === e.id && !c.treasury.empty) ? 'clan.no.full' : undefined));
 
     // ---- War ------------------------------------------------------------------------------------------------------------
-    const tieOf = (a: number | undefined, b: number | undefined): Tie => (a === undefined || b === undefined ? undefined : a === b ? 'clan' : pact.get(`${Math.min(a, b)}:${Math.max(a, b)}`)?.kind);
+    const tieOf = (a: number | undefined, b: number | undefined): Tie => {
+      if (a === undefined || b === undefined) return undefined;
+      if (a === b) return 'clan';
+      const tie = pact.get(`${Math.min(a, b)}:${Math.max(a, b)}`);
+      return tie && (tie.until ?? Infinity) > now() ? tie.kind : undefined;
+    };
     const front = (a: number, b: number | undefined): ReturnType<typeof opposed> => {
       const [x, y] = [warSide.get(a), b === undefined ? undefined : warSide.get(b)];
       return x && y && opposed(war.values(), x, y, now());
