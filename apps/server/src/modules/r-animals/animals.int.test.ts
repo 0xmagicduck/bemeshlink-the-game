@@ -682,7 +682,7 @@ test('a dog follows a scent to its end, and mice leave a store alone when a cat 
     const far = Math.hypot(dx, dy);
     if (far > 2) c.step(Math.round((dx / far) * 127), Math.round((dy / far) * 127));
   }, 50);
-  await c.until('found', () => c.log.some((m) => m.name === 'toast' && /^animals\.found\./.test((m.data as { text: { key: string } }).text.key)), 30_000).finally(() => clearInterval(walk));
+  await c.until('found', () => c.log.some((m) => m.name === 'toast' && (m.data as { text: { key: string } }).text.key.startsWith('animals.found.')), 30_000).finally(() => clearInterval(walk));
 
   const store = core.spawn({ kind: 'structure', def: content.structures.need('plank-chest').id, pos: { ...c.pos, x: c.pos.x + 2 }, containers: [{ kind: 'chest', slots: [{ item: item('hazelnut'), qty: 40 }] }] }, 'g-survival')!;
   const nuts = (): number => store.containers[0]!.slots[0]!.qty;
