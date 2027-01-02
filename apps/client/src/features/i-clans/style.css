@@ -1,0 +1,74 @@
+/* A clan is a flag, a chest and a ledger. Its cloth is the only colour it brings. */
+.pennant { width: 3.5rem; height: 2.0625rem; flex: none; text-shadow: none; }
+.pennant text { font: 700 13.5px var(--faces); fill: var(--deep); }
+.pennant-large { width: 6.5rem; height: 3.8125rem; }
+.clan-head { display: flex; align-items: center; gap: 1rem; }
+.clan-head > div { min-width: 0; overflow-wrap: anywhere; }
+.clan-head p { font: italic 1.0625rem/1.3 var(--names); color: var(--muted); }
+.clan-name { font: 500 1.25rem/1.2 var(--names); color: var(--text); overflow-wrap: anywhere; }
+.clan-quiet { color: var(--muted); max-width: 52ch; }
+.clan-after { margin-top: 0.5rem; }
+.clan-rank { color: var(--muted); font-size: 0.8125rem; }
+.clan-line { display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: var(--muted); }
+.clan-choice { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.clan-part, .clan-form, .clan-goods { display: grid; gap: 0.875rem; }
+.clan-form > .btn { justify-self: start; }
+.clan-form input[type='range'], .clan-hand input[type='range'] { min-height: 2.75rem; padding: 0; background: none; border: 0; accent-color: var(--text); }
+.clan-over { display: grid; justify-items: start; margin-top: -0.75rem; }
+.clan-back { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.clan-offer { display: grid; gap: 0.5rem; justify-items: start; margin: 0 -1rem; padding: 0.875rem 1rem; background: var(--ink); }
+.clan-proof { display: flex; align-items: center; gap: 1rem; min-height: 5.5rem; margin: 0 -1rem; padding: 0.75rem 1rem; background: var(--ink); }
+.clan-sigle { max-width: 9rem; text-transform: uppercase; }
+.clan-transmit, .clan-transmit:hover { background: var(--radio); color: #fff; }
+
+.clan-cloths, .clan-rights { margin: 0; padding: 0; border: 0; min-width: 0; }
+.clan-cloths legend, .clan-rights legend { padding: 0 0 0.25rem; color: var(--muted); font-size: 0.8125rem; }
+.clan-cloths { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.25rem; max-width: 22rem; }
+.clan-cloths legend { grid-column: 1 / -1; }
+.clan-cloths label { display: block; }
+.clan-cloths input { appearance: none; display: block; width: 100%; height: 2.75rem; min-height: 0; margin: 0; padding: 0; border: 0; background: var(--cloth); cursor: pointer; }
+.clan-cloths input:checked { box-shadow: inset 0 0 0 3px var(--sheet), 0 0 0 3px var(--lamp); }
+.clan-check { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; cursor: pointer; }
+.clan-check input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; accent-color: var(--lamp); }
+.clan-check:has(:disabled) { color: var(--muted); cursor: default; }
+
+.clan-hand { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--ink); }
+.clan-weights { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.clan-weights li { display: grid; grid-template-columns: 1fr 2.75rem 2rem 2.75rem; align-items: center; gap: 0.25rem; }
+.clan-weights .btn { padding: 0; }
+.clan-weights output { text-align: center; font-variant-numeric: tabular-nums; }
+.clan-goods > p { display: flex; align-items: center; justify-content: space-between; }
+.clan-add { display: grid; grid-template-columns: 8rem auto; gap: 0.625rem; align-items: end; justify-content: start; }
+
+/* War: two lines pulling at one rope, and a day one can read like the dial. */
+.clan-war { display: grid; gap: 0.625rem; margin: 0 -1rem; padding: 0.875rem 1rem 1rem; background: var(--ink); }
+.clan-war header { display: flex; align-items: center; gap: 0.75rem; }
+.clan-open { color: var(--hurt); font-weight: 700; }
+.clan-day { display: block; width: 100%; overflow: visible; }
+.clan-day text { font: 13.5px var(--faces); fill: var(--muted); }
+.clan-score { display: grid; gap: 0.375rem; }
+.clan-score > div { position: relative; display: flex; justify-content: space-between; height: 0.625rem; background: var(--deep); }
+.clan-score > div::after { content: ''; position: absolute; left: calc(50% - 1px); top: -0.1875rem; bottom: -0.1875rem; width: 2px; background: var(--text); }
+.clan-score i { background: var(--text); }
+.clan-score i + i { background: repeating-linear-gradient(-45deg, var(--hurt) 0 3px, transparent 3px 6px); }
+.clan-map { display: block; width: calc(100% + 2rem); height: 13rem; margin: 0 -1rem; }
+.clan-tie { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.75rem; align-items: center; }
+.clan-tie small { display: block; color: var(--muted); font-size: 0.8125rem; }
+.clan-tie .clan-choice { grid-column: 2; }
+.list-picture:has(.pennant) { width: 3.5rem; }
+
+/* The ledger is read, not scanned. */
+.clan-books { display: flex; gap: 0.25rem; }
+.clan-books button { min-height: 2.75rem; padding: 0 0.75rem; border: 0; border-radius: 2px; background: none; color: var(--muted); cursor: pointer; }
+.clan-books button[aria-pressed='true'] { background: var(--raise); color: var(--text); font-weight: 700; }
+.clan-day-page h3::first-letter { text-transform: uppercase; }
+.clan-day-page ol { list-style: none; margin: 0.375rem 0 0; padding: 0; display: grid; gap: 0.875rem; }
+.clan-day-page li { display: grid; grid-template-columns: 3rem 1fr; align-items: baseline; }
+.clan-day-page time { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.clan-day-page p { font: 1.125rem/1.4 var(--names); max-width: 46ch; overflow-wrap: anywhere; }
+
+.clan-notice { display: grid; gap: 0.375rem; max-width: min(18rem, calc(100vw - 9rem)); }
+.clan-notice:empty { display: none; }
+.clan-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.clan-land { display: flex; align-items: center; gap: 0.5rem; font: 1.1875rem/1.2 var(--names); }
+.crease > h3:has(+ .clan-quiet, + .clan-form) { margin-bottom: 0.375rem; }

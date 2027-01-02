@@ -273,7 +273,7 @@ export interface Mail {
    */
   spill: { at: Pos; stacks: ItemStack[] };
   /** To the `clans` service: into the treasury of a clan, from a player who stands at it. */
-  treasury: { clan: number; stacks: ItemStack[]; player: number };
+  treasury: { clan: number; stacks: ItemStack[]; player: number; /** Treasury structure he stood at: if it has fallen meanwhile, the deposit falls there */ entity?: number };
   /** To the zone of a loft, by lot R at the departure of the pigeon. It may be delivered before `dueAt`: the zone then keeps it in its data. */
   letter: { letter: number; loft: number; dueAt: number };
   /** To the `economy` service: into the escrow of a contract, from a player who stands at its stall. */
