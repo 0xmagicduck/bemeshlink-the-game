@@ -201,9 +201,12 @@ export class Scene {
     let nearest: ClientEntity | undefined;
     let best = TAP_TILES;
     for (const entity of this.#world.entities.values()) {
+      const def = entity.kind === 'structure' ? content.structures.byId(entity.def) : undefined;
+      // Lifted or not, a roof is over everything one may mean: nobody touches it, its owner arranges it with the crate.
+      if (def?.roof) continue;
       // A body stands above its feet.
-      // What hangs on a wall is meant, not the wall.
-      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 }) + (entity.kind === 'structure' && content.structures.byId(entity.def)?.encloses ? 0.01 : 0);
+      // What hangs on a wall is meant, not the wall; what stands on a rug, not the rug.
+      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 }) + (def?.encloses ? 0.01 : def?.category === 'floor' ? 0.02 : 0);
       if (gap < best && entity.id !== this.#world.me.peek()?.id) [nearest, best] = [entity, gap];
     }
     return nearest;
