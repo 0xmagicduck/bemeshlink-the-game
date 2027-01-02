@@ -46,7 +46,8 @@ export const secret = async (name: string): Promise<{ key: string; members: numb
 export const ids = (...c: TestClient[]): number[] => c.map((x) => x.id).toSorted((a, b) => a - b);
 export async function person(name: string, at: Vec, ...items: [string, number][]): Promise<TestClient> {
   const c = await TestClient.guest(game.ports[1]!, at, name);
-  for (const [key, qty] of items) await c.command('give', item(key), qty);
+  // Nobody begins with a receiver, and a channel is heard with one.
+  for (const [key, qty] of [['crystal-receiver', 1], ...items] as [string, number][]) await c.command('give', item(key), qty);
   return c;
 }
 export async function build(c: TestClient, key: string, dx = 1, dy = 0): Promise<number> {
@@ -73,7 +74,8 @@ export function gather(name: string, adaBrings: [string, number][] = [], caraBri
     game = await startGame(name, 2, { BML_LINGER_MS: '0' });
     both = game.cores.map((core) => createContext(core, 'l-accounts'));
     ctx = both[1]!;
-    for (const c of both) c.answer('claim', () => (ground.of === undefined ? undefined : { entity: 0, owner: ground.of }));
+    // In the place of the claims of lot G: these tests say themselves whose land it is.
+    for (const core of game.cores) core.hooks.answers.set('claim', () => (ground.of === undefined ? undefined : { entity: 0, owner: ground.of }));
     who.ada = await person('Ada', ford, ...adaBrings);
     await who.ada.command('weather', 'clear', 0);
     who.bob = await person('Bob', { x: ford.x + 2, y: ford.y });
