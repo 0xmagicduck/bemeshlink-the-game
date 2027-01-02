@@ -67,7 +67,9 @@ export function rights(s: Survival) {
     if (owner === undefined) return what === 'demolish' && e.kind === 'structure' && claimAt(e.pos)?.comps.build?.owner === player;
     if (owner === player) return true;
     const member = ctx.replica('member').get(player);
-    return member !== undefined && member.clan === clanOf(owner) && can(member.permissions, what);
+    if (member !== undefined && member.clan === clanOf(owner) && can(member.permissions, what)) return true;
+    // Who arranges the house of his host: never the post that makes it one, nor what a third person built there.
+    return e.kind === 'structure' && !s.defOf(e)?.claim && claimAt(e.pos)?.comps.build?.owner === owner && granted(player, e.pos, HOME_RIGHT.decorate);
   }
   const no = (ok: boolean): Veto => (ok ? undefined : 'build.notYours');
   const right = (e: Entity): number => {

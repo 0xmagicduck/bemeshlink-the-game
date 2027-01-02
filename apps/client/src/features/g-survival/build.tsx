@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { type Pos, type StructureDef, type VehicleDef, type Vec, distance, footprint, seasonAt, tileKey, wrapX } from '@bml/shared';
 import { BUILD_REACH, type Refusal, placement } from '@bml/shared/rules/g-survival/index';
+import { ofHouse, placing } from '@bml/shared/rules/q-homes/placing';
 import { signal } from '@preact/signals';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
@@ -10,13 +11,14 @@ import type { Catalogue, Group } from './catalogue.tsx';
 import type { Model } from './model.ts';
 
 const ART = 32;
+const TAKEN = new Set(['build.no.taken', 'home.no.taken']);
 const GOOD = 0xe0eee6;
 const BAD = 0xe9805a;
 const LIMIT = 0xf2b65c;
 /** With the mouse still for so long, one aims by walking. */
 const STILL_MS = 2000;
 const FAMILIES: [key: string, of: readonly string[]][] = [
-  ['work', ['workshop']], ['shelter', ['wall', 'door', 'window', 'roof']], ['ground', ['claim']], ['home', ['storage', 'bed', 'light', 'decor', 'furniture']],
+  ['work', ['workshop']], ['shelter', ['wall', 'door', 'window', 'roof', 'stair']], ['ground', ['claim']], ['home', ['storage', 'bed', 'light', 'decor', 'furniture']],
   ['radio', ['radio']], ['energy', ['power']], ['farm', ['farm']], ['defence', ['trap']],
 ];
 /** To one of the four sides: slantwise, the shape would be out of reach of the hand that just put it down. */
@@ -50,7 +52,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   // ---- The list --------------------------------------------------------------------------------------------------------
   const List = () => {
     const sign = (def: StructureDef | VehicleDef) => ({ id: def.id, sprite: spriteOf(def), name: ctx.name(def), ready: m.times(costOf(def)) > 0 });
-    const usable = content.structures.list.filter((d) => d.category !== 'stair' && costOf(d).length);
+    const usable = content.structures.list.filter((d) => costOf(d).length);
     const groups: Group[] = [
       ...FAMILIES.map(([key, of]) => ({ key, title: t(`build.${key}`), signs: usable.filter((d) => of.includes(d.category)).map(sign) })),
       { key: 'wheels', title: t('build.wheels'), signs: content.vehicles.list.filter((v) => !v.rail && costOf(v).length).map(sign) },
@@ -112,7 +114,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   let last: { x: number; y: number; at: number } | undefined;
   const placed = signal(false);
   /** What already stands there, when it is in the way. */
-  const inTheWay = (): ClientEntity | undefined => (refused.peek()?.key !== 'build.no.taken' ? undefined : [...ctx.state.entities.values()].find((e) => {
+  const inTheWay = (): ClientEntity | undefined => (!TAKEN.has(refused.peek()?.key ?? '') ? undefined : [...ctx.state.entities.values()].find((e) => {
     const def = e.kind === 'structure' && e.comps.build?.owner !== undefined ? content.structures.byId(e.def) : undefined;
     return def && footprint(Math.floor(e.shown.x), Math.floor(e.shown.y), def.size, e.comps.build?.rot ?? 0).some((c) => c.x === at.x && c.y === at.y);
   }));
@@ -193,15 +195,18 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     if (land?.info && !land.info.builds) return { key: 'build.no.claim', params: { name: land.info.owner } };
     const { claim } = def;
     if (claim && claimsIn().some((c) => distance(c.at, middle) < c.radius + claim.radius)) return { key: 'claim.tooClose' };
-    return placement(def, at.x, at.y, rot, {
-      tile: (x, y) => {
-        const tile = ctx.state.tile(wrapX(x), y);
+    const site = {
+      tile: (x: number, y: number, on = level) => {
+        const tile = on === level ? ctx.state.tile(wrapX(x), y) : undefined;
         return tile && { ground: content.grounds.byId(tile.ground), object: content.objects.byId(tile.object) };
       },
-      structures: (x, y) => structuresAt(x, y, level),
-      occupied: (x, y) => [...ctx.state.entities.values()].some((e) => BREATHES.has(e.kind) && e.shown.level === level && Math.abs(e.shown.x - x - 0.5) < 0.8 && Math.abs(e.shown.y - y - 0.5) < 0.8),
-      level, season: seasonAt(ctx.state.now(), at.y),
-    });
+      structures: (x: number, y: number, on = level) => structuresAt(x, y, on),
+      occupied: (x: number, y: number) => [...ctx.state.entities.values()].some((e) => BREATHES.has(e.kind) && e.shown.level === level && Math.abs(e.shown.x - x - 0.5) < 0.8 && Math.abs(e.shown.y - y - 0.5) < 0.8),
+    };
+    // A cart is no part of a house.
+    if (def === CART || !ofHouse(def)) return placement(def, at.x, at.y, rot, { ...site, level, season: seasonAt(ctx.state.now(), at.y) });
+    const key = placing(def, wrapX(at.x), at.y, rot, level, site);
+    return key ? { key } : undefined;
   }
   const claimsIn = (): { at: Vec; radius: number }[] => [...ctx.state.entities.values()].flatMap((e) => {
     const radius = e.kind === 'structure' ? content.structures.byId(e.def)?.claim?.radius : undefined;
@@ -249,7 +254,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     else if (aimed === 'walk') ahead(here);
     const why = judge(what, g.rot, view.centre);
     // Until the server has answered, then as long as it stands there.
-    const done = !!last && last.x === at.x && last.y === at.y && (performance.now() - last.at < 1000 || why?.key === 'build.no.taken');
+    const done = !!last && last.x === at.x && last.y === at.y && (performance.now() - last.at < 1000 || TAKEN.has(why?.key ?? ''));
     if (!done) last = undefined;
     if (placed.peek() !== done) placed.value = done;
     if (why?.key !== refused.peek()?.key) refused.value = why;

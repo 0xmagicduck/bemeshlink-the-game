@@ -6,7 +6,6 @@ import { levels } from './levels.ts';
 import { notes } from './notes.ts';
 import { rights } from './rights.ts';
 import { rooms } from './rooms.ts';
-import { standIn } from './standin.ts';
 
 /** Homes: what stands where, floors above and below, comfort, furniture that lives, rights of the guests, plans and notes. */
 export const module: ServerModule = {
@@ -18,6 +17,5 @@ export const module: ServerModule = {
     rooms(h);
     rights(h);
     notes(h);
-    standIn(h);
   },
 };

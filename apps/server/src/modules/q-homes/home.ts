@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
-import { CLAN_PERMISSION, HOME_RIGHT, type ItemDef, type Pos, type StructureDef, footprint, reaches, tileKey, wrapX, zoneIdAt } from '@bml/shared';
-import { type Site, placing } from '@bml/shared/rules/q-homes/placing';
+import { CLAN_PERMISSION, HOME_RIGHT, type ItemDef, type Pos, type StructureDef, footprint, reaches, seasonAt, tileKey, wrapX, zoneIdAt } from '@bml/shared';
+import { placement } from '@bml/shared/rules/g-survival/index';
+import { type Site, ofHouse, placing } from '@bml/shared/rules/q-homes/placing';
 import type { Entity, Player, ServerContext, TextParams, Zone } from '../../core/api.ts';
 import './contracts.ts';
 
@@ -69,7 +70,7 @@ export function home(ctx: ServerContext) {
       const his = (level: number): boolean => ctx.entities.structuresAt(Math.floor(at.x), Math.floor(at.y), level).some((e) => defOf(e)?.roof && e.comps.build?.owner === p.id);
       return ctx.canPerceive(p, at) || h.decorates(p, at) || his(at.level) || his(at.level - 1);
     },
-    /** Why it may not stand there: whoever owns the ground first, then the house. */
+    /** Why it may not stand there: whoever owns the ground first, then the house, or the rule of lot G for the rest. */
     refusal(p: Player, def: StructureDef, at: Pos, rot: number, without?: Entity): string | undefined {
       const tiles = footprint(at.x, at.y, def.size, rot);
       if (!tiles.every((t) => ground(t))) return 'error.acrossBorder';
@@ -79,7 +80,10 @@ export function home(ctx: ServerContext) {
         const veto = !def.roof && !h.sees(p, centre) ? 'home.no.unseen' : ctx.allowed('tile.change', p, centre);
         if (veto) return veto;
       }
-      return placing(def, at.x, at.y, rot, at.level, h.site(at.level, without));
+      const { level } = at;
+      const site = h.site(level, without);
+      if (ofHouse(def)) return placing(def, at.x, at.y, rot, level, site);
+      return placement(def, at.x, at.y, rot, { tile: (x, y) => site.tile(x, y, level), structures: (x, y) => site.structures(x, y, level), occupied: site.occupied, level, season: seasonAt(ctx.clock.now(), at.y) })?.key;
     },
     claimAt: (at: Pos) => ctx.ask('claim', at),
     /** He may change what stands there although somebody else put it: his house, or he was given the right. */
@@ -110,13 +114,11 @@ export function home(ctx: ServerContext) {
     },
     short: (p: Player, item: ItemDef, n: number): void => h.warn(p, 'home.no.short', { item: { t: 'item', v: item.id }, n }),
   };
-  ctx.answer('placing', ({ structure, at, rot }) => {
-    const def = content.structures.byId(structure);
-    if (!def || !OURS.has(def.category) || def.power?.source === 'solar' || def.power?.source === 'wind') return undefined;
-    const why = placing(def, at.x, at.y, rot, at.level, h.site(at.level));
+  ctx.answer('placing', ({ player, structure, at, rot }) => {
+    const [p, def] = [ctx.players.get(player), content.structures.byId(structure)];
+    if (!p || !def || !ofHouse(def)) return undefined;
+    const why = h.refusal(p, def, at, rot);
     return why ? { why } : {};
   });
   return h;
 }
-/** What makes a house. Claims, crops, antennas, traps and machines of the outside keep the rule of lot G. */
-const OURS = new Set<StructureDef['category']>(['wall', 'door', 'window', 'roof', 'stair', 'floor', 'furniture', 'decor', 'light', 'storage', 'bed', 'workshop']);

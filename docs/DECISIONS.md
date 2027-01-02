@@ -243,7 +243,9 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un seul bouton « Sac », quatre onglets** (sac, fabriquer, bâtir, vous) : quatre boutons permanents prendraient la carte. Au clavier, I, C, B et H mènent droit à chacun.
 - **Un ouvrage a une seule fiche**, qui porte son nom : ce qu'il fait d'abord, puis son courant, son terrain et son état. Un mur, une fenêtre ou un toit ne propose rien quand on passe devant : on le touche, ou on le vise en bâtissant.
 - **Le fantôme et le serveur lisent la même règle** (`rules/g-survival/place.ts`) ; le serveur ajoute ce que lui seul sait : les droits, le prix, les territoires voisins. Le refus est barré, pas seulement rouge, et se lit près du pouce.
-- **On ne bâtit ni échelle ni escalier** : sans étage, ils ne mèneraient nulle part. Le lot Q les ouvrira.
+- **Ce qui fait une maison se pose selon la règle du lot Q**, échelles et escaliers compris, à la main comme depuis la caisse. Bornes, cultures, antennes, pièges et machines gardent celle du lot G, même dans un plan ou quand on défait.
+- **Le droit d'aménager permet aussi de démonter, réparer et améliorer** ce que l'hôte a bâti chez lui, jamais sa borne, ni ce qu'un tiers y a posé.
+- **Un appareil branché que l'on déplace trop loin perd son câble**, des deux côtés.
 - **Dans une maison de la carte, on pose des meubles et un atelier**, mais ni toit, ni borne, ni panneau solaire, ni culture.
 - **`build.place` pose aussi les véhicules et les semis**, payés par l'objet à poser ou la graine.
 - **Démonter rend le prix multiplié par l'état**, une culture ne rend rien, et rien ne se démonte tant qu'il reste quelque chose dedans. Améliorer est un remplacement : l'ancien est rendu, le nouveau est payé, le contenu passe de l'un à l'autre.
@@ -495,7 +497,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un refus se dit en une phrase avant de poser**, avec la case barrée. Le navigateur applique la même règle que le serveur (`placing`), et le serveur a le dernier mot.
 - **Rien ne se pose qui fermerait le passage** : ni devant une porte, ni de façon à isoler un coin ou quelqu'un. C'est la seule règle qui refuse une place libre.
 - **Un mur ne se déplace pas, il se démonte** : il rend ses matériaux. Un meuble se déplace avec ce qu'il contient, sans passer par le sac.
-- **Défaire repasse par les mêmes portes que faire** : chaque pas reprend ou repaie ce que l'action avait pris. Cinquante pas, oubliés quand on ferme la caisse. Ce qu'un pillage a détruit ne revient pas.
+- **Défaire repasse par les mêmes portes que faire** : chaque pas reprend ou repaie ce que l'action avait pris. Cinquante pas, oubliés quand on ferme la caisse. Une borne démontée se replante à la main : le lot G recompte alors les territoires. Ce qu'un pillage a détruit ne revient pas.
 - **Une teinture sèche n'est pas rendue** quand on reprend un meuble peint ; elle l'est quand on défait.
 - **Un plan copie ce qu'on a le droit de refaire là**, quatre niveaux, 24 cases de côté, et reste à son auteur. Il se paie comme le reste : ce qui manque au sac reste à faire, et on revient avec le reste des planches.
 - **Le confort est une somme de douze envies plafonnées** (dormir, se chauffer, s'éclairer, une table, de la compagnie…), cent au plus : une petite pièce où rien ne manque vaut un palais, et dix lits n'en valent qu'un. Une pièce de moins de quatre cases compte pour moitié.

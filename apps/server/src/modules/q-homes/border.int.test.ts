@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Vec, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { type Pos, type Vec, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 
@@ -38,6 +38,7 @@ test('a key given on one side of a border opens a door on the other, and is take
     host.send('build.place', { structure: content.structures.need(key).id, x: at.x, y: at.y, rot: 0 });
     return host.until(key, () => world!.structuresAt(at.x, at.y, 0).find((e) => e.def === content.structures.need(key).id && !e.ghost));
   };
+  host.send('claim.acknowledge', {});
   host.send('home.edit', { on: true });
   await host.next('home.edit', (d) => d.on);
   const claim = await put('claim-post', { x: x - 3, y: y + 1 }, west);
@@ -51,10 +52,12 @@ test('a key given on one side of a border opens a door on the other, and is take
 
   await go(guest, { x: x + 2, y });
   await go(stranger, { x: x + 2, y: y + 1 });
-  // Carried there at once, they are ahead of what the neighbour tells of his side.
-  await guest.until('the claim seen from here', () => east!.entities.get(claim.id)?.ghost);
+  // Carried there at once, they are ahead of what the neighbour tells of his side, and lot G looks for new claims there once a second.
+  const land = game.cores[1]!.hooks.answers.get('claim') as (at: Pos) => { entity: number } | undefined;
+  await guest.until('the claim known from here', () => land(door.pos)?.entity === claim.id);
+  expect(east!.entities.get(claim.id)?.ghost).toBe(true);
   stranger.send('build.toggle', { entity: door.id, on: true });
-  expect((await stranger.next('toast', (d) => d.text.key.startsWith('home.no'))).text.key).toBe('home.no.right');
+  expect((await stranger.next('toast', (d) => d.level === 'warning')).text.key).toBe('build.notYours');
   guest.send('build.toggle', { entity: door.id, on: true });
   await guest.until('open', () => door.comps.open);
   host.send('home.rights', { claim: claim.id, who: { t: 'player', id: guest.id }, rights: 0 });
@@ -64,7 +67,7 @@ test('a key given on one side of a border opens a door on the other, and is take
   for (const read of game.cores[1]!.hooks.zonePreload) await read(zoneIdAt(x - 3, y + 1));
   expect(key.rowCount).toBe(1);
   // The news takes a moment to reach the other process: until then he still has his key.
-  const refused = (): boolean => guest.log.some((m) => m.name === 'toast' && (m.data as { text: { key: string } }).text.key === 'home.no.right');
+  const refused = (): boolean => guest.log.some((m) => m.name === 'toast' && (m.data as { text: { key: string } }).text.key === 'build.notYours');
   for (let on = false; !refused(); on = !on) {
     guest.send('build.toggle', { entity: door.id, on });
     await guest.until('moved or refused', () => door.comps.open === on || refused());

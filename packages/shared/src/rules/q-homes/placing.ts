@@ -17,6 +17,9 @@ export type Site = {
   /** Somebody, or something that breathes, stands there. */
   occupied(x: number, y: number): boolean;
 };
+/** What makes a house, and stands where `placing` says. Claims, crops, antennas, traps and machines keep the rule of lot G. */
+const HOUSE = new Set<StructureDef['category']>(['wall', 'door', 'window', 'roof', 'stair', 'floor', 'furniture', 'decor', 'light', 'storage', 'bed', 'workshop']);
+export const ofHouse = (def: StructureDef): boolean => HOUSE.has(def.category);
 export type Layer = 'rug' | 'body' | 'wall' | 'roof';
 /** Four things share a tile: what lies on it, what stands on it, what hangs on its wall, and its roof. */
 export const layerOf = (def: StructureDef): Layer => (def.roof ? 'roof' : def.category === 'floor' ? 'rug' : def.category === 'decor' && def.furniture && !def.solid ? 'wall' : 'body');
