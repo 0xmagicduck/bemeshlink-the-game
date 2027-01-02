@@ -404,9 +404,7 @@ test('a vein that gives its last ore opens another one elsewhere in the region',
   // From the surface nobody knows what was dug there: it is opened when its level wakes.
   expect(await veins()).toBe(0);
   await at(ada, { x: c.x + 200.5, y: c.y + 200.5, level: -5 });
-  await wait(500);
-  await Promise.all(game.cores.map((g) => g.persistence.flush()));
-  expect(await veins()).toBeGreaterThan(0);
+  await expect.poll(async () => (await Promise.all(game.cores.map((g) => g.persistence.flush())), veins()), { timeout: 10_000 }).toBeGreaterThan(0);
   expect(await letters()).not.toContain(there);
 });
 

@@ -21,6 +21,7 @@ export default defineConfig({
     baseURL,
     // Filming every frame, and copying the page at each action, cost more than the game itself where the graphics card is software.
     trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
+    screenshot: 'only-on-failure',
     locale: 'fr-BE',
     viewport: { width: 800, height: 600 },
   },
