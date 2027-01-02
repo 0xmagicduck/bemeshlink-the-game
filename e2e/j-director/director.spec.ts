@@ -12,7 +12,7 @@ async function beside(page: Page, city: string): Promise<Player> {
   await p.enter(city);
   await p.command('weather', 'clear', 60);
   await p.command('director', 'station');
-  await expect(page.getByRole('button', { name: 'Lire la station' })).toBeVisible({ timeout: 20_000 });
+  await p.offered('Lire la station');
   return p;
 }
 
