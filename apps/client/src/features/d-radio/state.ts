@@ -18,6 +18,13 @@ export type Radio = ReturnType<typeof createRadio>;
 /** 0 to 1, from the noise floor to a perfect copy. */
 export const quality = (snr: number): number => Math.min(Math.max((snr + 10) / 40, 0), 1);
 export const strength = (snr: number): 'good' | 'fair' | 'weak' => (snr >= 12 ? 'good' : snr >= 0 ? 'fair' : 'weak');
+/** Characters have a callsign in each language (`callsign.<as it is sent>`); everybody else is called what he is called. */
+export const named = (t: ClientContext['t'], callsign: string): string => {
+  const key = `callsign.${callsign}`;
+  const name = t(key);
+  return name === key ? callsign : name;
+};
+
 /** Something heard: a bearing can be taken on it, whatever it was and whoever could read it. */
 export type Caught = { id: number; at: number; band: RadioBand; freq: number; kind: ServerMessages['radio.heard']['kind'] };
 
