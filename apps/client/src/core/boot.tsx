@@ -10,7 +10,7 @@ import { Net } from './net.ts';
 import { Scene } from './scene.ts';
 import { createSound } from './sound.ts';
 import { Sprites } from './sprites.ts';
-import { App, Ui } from './ui.tsx';
+import { App, Ui, granted } from './ui.tsx';
 import { keepShell } from './update.ts';
 import { ClientWorld } from './world.ts';
 import * as coreTexts from './texts.ts';
@@ -150,7 +150,7 @@ export async function boot(): Promise<void> {
       },
       panel(panel) {
         ui.panels.value = [...ui.panels.peek(), panel].toSorted((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && (!panel.needs || world.readouts.peek().has(panel.needs)) && ui.toggle(panel.id));
+        if (panel.key) input.bind(panel.key, panel.title, () => world.playing.peek() && granted(world.readouts, panel) && ui.toggle(panel.id));
       },
       open: (id) => void (ui.opened.value = id),
       close: () => void (ui.opened.value = undefined),

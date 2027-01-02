@@ -7,6 +7,9 @@ import { Fenced } from './persist.ts';
 import { type Game, TestClient, startGame } from './testing.ts';
 import type { Ent } from './world.ts';
 
+/** A service of this test alone: the real ones belong to their lots. */
+const SPARE = 'spare' as 'economy';
+
 /** Arrivals, departures and deaths of players, services and processes, each at its worst moment. */
 const stone = content.items.need('stone').id;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -255,14 +258,14 @@ test('giving a lease back slowly does not look like losing it', async () => {
     await pause(700);
   };
   let failures = 2;
-  west.services.define('economy', { methods: {}, stop: () => undefined, start: () => (failures-- > 0 ? Promise.reject(new Error('not yet')) : undefined) });
+  west.services.define(SPARE, { methods: {}, stop: () => undefined, start: () => (failures-- > 0 ? Promise.reject(new Error('not yet')) : undefined) });
   const c = await join(game, 0, off(-20));
   const zone = zoneIdAt(border.x - 20, border.y);
   await c.close();
   await c.until('unloaded', () => given.includes(`zone:${zone}`));
-  await c.until('service started at last', () => west.services.running().some((s) => s.name === 'economy'));
+  await c.until('service started at last', () => west.services.running().some((s) => s.name === SPARE));
   await pause(1000);
-  expect([given.filter((n) => n === 'service:economy').length, dropped.count]).toEqual([2, 0]);
+  expect([given.filter((n) => n === `service:${SPARE}`).length, dropped.count]).toEqual([2, 0]);
   await west.zones.ensure(zone);
   expect(west.world.zones.has(zone)).toBe(true);
   await game.stop();
@@ -274,21 +277,21 @@ test('a service that stops answers nothing it will not save', async () => {
   let saved = 0;
   for (const at of [west, east]) {
     let n = 0;
-    at.services.define('economy', {
+    at.services.define(SPARE, {
       start: () => void (n = saved),
       stop: () => void (n = 0),
       methods: { add: () => ({ by: at.config.id, n: ++n }), slow: async () => (await pause(500), ++n) },
       persist: { copy: () => n, write: async (_tx: unknown, copy: number) => void (saved = copy) },
     });
-    await vi.waitFor(() => expect(west.services.running().map((s) => s.name)).toContain('economy'), 5000);
+    await vi.waitFor(() => expect(west.services.running().map((s) => s.name)).toContain(SPARE), 5000);
   }
-  expect(await east.services.call('economy', 'add', null)).toEqual({ by: west.config.id, n: 1 });
+  expect(await east.services.call(SPARE, 'add', null)).toEqual({ by: west.config.id, n: 1 });
   slowDown(west, 1000);
-  const slow = east.services.call('economy', 'slow', null);
+  const slow = east.services.call(SPARE, 'slow', null);
   await pause(200);
   const stopped = west.stop();
   await expect(slow).rejects.toThrow('stopped during the call');
-  expect(await east.services.call('economy', 'add', null)).toEqual({ by: east.config.id, n: 2 });
+  expect(await east.services.call(SPARE, 'add', null)).toEqual({ by: east.config.id, n: 2 });
   await stopped;
   await east.stop();
 });

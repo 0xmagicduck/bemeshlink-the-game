@@ -193,8 +193,8 @@ export interface RadioMethods {
   /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
   'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
   'channel.remove': [{ id: number }, void];
-  /** Sends a notice of lot N from a node, like a message of `bytes` bytes. Each player who receives it: `economy.notice.heard`. */
-  'notice.send': [{ notice: number; node: number; player: number; to: { channel: number } | { room: number }; bytes: number; until: number }, void];
+  /** Sends a notice of lot N from a node, like a message of `bytes` bytes. Each player who receives it: `economy.notice.heard`. False when it cannot leave; he has then been told why. */
+  'notice.send': [{ notice: number; node: number; player: number; to: { channel: number } | { room: number }; bytes: number; until: number }, boolean];
   /** The account is being deleted. */
   forget: [{ player: number }, void];
 }
@@ -216,8 +216,8 @@ export interface DirectorMethods {
 }
 /** Notices, contracts and their escrow: they outlive the presence of both parties. */
 export interface EconomyMethods {
-  /** `snr` and `rssi` as given by `shownSignal`, never raw. */
-  'notice.heard': [{ notice: number; player: number; snr: number; rssi: number }, void];
+  /** `snr` and `rssi` as given by `shownSignal`, never raw. `from`: callsign of the set it left from. */
+  'notice.heard': [{ notice: number; player: number; snr: number; rssi: number; from?: string }, void];
   /** A fact that may keep a contract: the service knows which one it concerns. */
   fact: [{ kind: 'delivered'; player: number; to: number; goods: Goods[] } | { kind: 'supplied'; player: number; to: number; wh: number } | { kind: 'relaying'; node: number; hours: number } | { kind: 'arrived'; player: number; with: number[]; zone: number }, void];
   forget: [{ player: number }, void];
