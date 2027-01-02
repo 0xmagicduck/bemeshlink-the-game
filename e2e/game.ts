@@ -50,7 +50,11 @@ export class Player {
   async offered(name: string): Promise<void> {
     const button = this.page.getByRole('button', { name });
     for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']) {
-      if (await button.waitFor({ timeout: 1500 }).then(() => true, () => false)) return;
+      if (await button.waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+        // He may still be ending his step, and find something else before the click.
+        await this.page.waitForTimeout(300);
+        if (await button.isVisible()) return;
+      }
       await this.page.keyboard.press(key, { delay: 80 });
     }
     await button.waitFor();

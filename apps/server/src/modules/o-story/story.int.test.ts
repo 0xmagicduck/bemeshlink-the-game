@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
+import { CITIES } from '../j-director/service.ts';
 import type { Life } from './engine.ts';
 
 let game: Game;
@@ -38,6 +39,36 @@ const goTo = async (c: TestClient, at: Vec): Promise<void> => {
 };
 const placed = (c: TestClient, story: string): Promise<Pos> => c.until('a place', () => (life(c).run[story]?.placed === life(c).run[story]?.step ? life(c).run[story]?.at : undefined), 30_000);
 
+/** The first receiver as the notebook tells it: a workbench, and what the poles and the stones of the roadside give. */
+async function makeReceiver(c: TestClient): Promise<void> {
+  const cost = Object.entries({ wood: 9, stone: 4, cord: 3, stick: 1, 'flint-knife': 1, 'old-cable': 5, handset: 1, galena: 1, 'scrap-iron': 1 });
+  for (const [key, qty] of cost) await c.command('give', item(key), qty);
+  await c.until('the materials', () => cost.every(([key, qty]) => c.count(item(key)) >= qty));
+  const craft = async (key: string, made: string, times = 1, station?: number): Promise<void> => {
+    const had = c.count(item(made));
+    c.send('craft.queue', { recipe: content.recipes.need(key).id, times, ...(station !== undefined && { station }) });
+    if (station !== undefined) {
+      await c.until('made at the bench', () => last(c, 'craft.state')?.station === station && last(c, 'craft.state')!.done.length > 0);
+      c.send('craft.collect', { station });
+    }
+    await c.until(made, () => c.count(item(made)) > had && (station !== undefined || !last(c, 'craft.state')?.jobs.length));
+  };
+  await c.command('clock', 30);
+  await craft('copper-wire', 'copper-wire', 5);
+  for (const [key, made] of [['earphone', 'earphone'], ['wooden-coil', 'tuning-coil'], ['crystal-detector', 'crystal-detector'], ['long-wire-antenna', 'long-wire-antenna'], ['split-planks', 'plank']] as const) await craft(key, made);
+  const bench = content.structures.need('workbench').id;
+  const placed = (): number | undefined => sees(c, 'workbench');
+  for (const [dx, dy] of [[2, 0], [-3, 0], [0, 2], [0, -2]] as const) {
+    if (placed() !== undefined) break;
+    c.send('build.place', { structure: bench, x: Math.floor(c.pos.x) + dx, y: Math.floor(c.pos.y) + dy, rot: 0 });
+    await wait(1000);
+  }
+  const station = await c.until('the workbench', placed);
+  c.send('container.open', { entity: station });
+  await craft('crystal-receiver', 'crystal-receiver', 1, station);
+  await c.command('clock', 1);
+}
+
 beforeAll(async () => {
   game = await startGame('story', 2, { BML_ZONE_IDLE_MS: '2000' });
   ctx = [createContext(game.cores[0]!, 'o-story'), createContext(game.cores[1]!, 'o-story')];
@@ -49,10 +80,9 @@ afterAll(async () => {
 test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', async () => {
   const ada = await TestClient.guest(game.ports[0]!, middle(8400), 'Ada');
   await ada.command('weather', 'clear', 0);
-  // The stand-in of the survival lot gives a receiver: this is somebody who has nothing.
-  const [bagId, bag] = await ada.until('the bag', () => [...ada.containers].find(([, c]) => c.slots.some((s) => s?.item === item('vhf-receiver'))));
-  ada.send('inv.drop', { container: bagId, slot: bag.slots.findIndex((s) => s?.item === item('vhf-receiver')), qty: 1 });
-  await ada.until('nothing', () => ada.count(item('vhf-receiver')) === 0);
+  // Nobody begins with a receiver.
+  await ada.until('the bag', () => ada.count(item('wood')) > 0);
+  expect([...ada.containers.values()].flatMap((c) => c.slots).filter((s) => s && content.items.byId(s.item)?.readouts?.includes('dial'))).toEqual([]);
   // Morning, whatever the hour the world began.
   await ada.command('clock', 1, Math.ceil(((1.4 - dayFraction(ctx[0].clock.now(), ada.pos.x)) % 1) * 120));
   await wait(500);
@@ -63,7 +93,7 @@ test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', a
   await noted(ada, 'story.first-night.night');
   await ada.command('clock', 1, 60);
   await noted(ada, 'story.first-night.wire');
-  await ada.command('give', item('crystal-receiver'), 1);
+  await makeReceiver(ada);
   await noted(ada, 'story.first-night.carrier');
   const set = async (band: string, speaks = false): Promise<number> => (await ada.until('the set', () => last(ada, 'radio.nodes')?.nodes.find((n) => n.band === band && n.txPower > 0 === speaks))).id;
   const crystal = await set('crystal');
@@ -329,6 +359,7 @@ test('the notebook is read in the order of the days, whatever the process that w
 
 test('on his own land, one clears what a story left; a passer-by does not', async () => {
   const uma = await TestClient.guest(game.ports[0]!, middle(8660), 'Uma');
+  const vic = await TestClient.guest(game.ports[0]!, { x: uma.pos.x + 1, y: uma.pos.y + 2 }, 'Vic');
   await settled(uma);
   const at = ctx.find((c) => c.players.get(uma.id))!;
   const p = at.players.get(uma.id)!;
@@ -336,13 +367,25 @@ test('on his own land, one clears what a story left; a passer-by does not', asyn
   const cairn = at.entities.spawn({ kind: 'structure', def: content.structures.need('cairn').id, pos: spot, comps: { hp: { now: 200, max: 200 }, build: { rot: 0, tier: 1, decay: 0, access: 'everyone' } } })!;
   const box = at.entities.spawn({ kind: 'structure', def: content.structures.need('watch-relay').id, pos: { ...spot, y: spot.y + 2 }, comps: { hp: { now: 200, max: 200 } } })!;
   expect(at.allowed('structure.remove', p, cairn)).toBe('story.notYours');
-  let owner = uma.id;
-  at.answer('claim', () => ({ entity: 1, owner }));
-  expect(at.allowed('structure.remove', p, cairn)).toBeUndefined();
-  expect(at.allowed('structure.remove', p, box)).toBe('story.notYours');
-  owner = 1;
-  expect(at.allowed('structure.remove', p, cairn)).toBe('story.notYours');
-  await uma.close();
+  const refused = async (c: TestClient, entity: number, why: string): Promise<void> => {
+    c.log = c.log.filter((m) => m.name !== 'toast');
+    c.send('build.remove', { entity });
+    expect((await c.next('toast')).text.key).toBe(why);
+    expect(at.entities.get(entity)).toBeDefined();
+  };
+  await refused(uma, cairn.id, 'build.notYours');
+  const post = at.entities.spawn({ kind: 'structure', def: content.structures.need('claim-post').id, pos: { ...p.pos, x: p.pos.x - 3 }, comps: { hp: { now: 200, max: 200 }, build: { rot: 0, tier: 1, decay: 0, access: 'owner', owner: vic.id } } })!;
+  await uma.until('the claim', () => at.ask('claim', cairn.pos)?.owner === vic.id);
+  await refused(uma, cairn.id, 'build.notYours');
+  at.entities.set(post, { build: { ...post.comps.build!, owner: uma.id } });
+  await refused(vic, cairn.id, 'build.notYours');
+  await refused(uma, box.id, 'story.notYours');
+  // Nobody paid for it: it gives nothing back.
+  const before = uma.count(item('stone'));
+  uma.send('build.remove', { entity: cairn.id });
+  await uma.until('cleared', () => at.entities.get(cairn.id) === undefined);
+  expect(uma.count(item('stone'))).toBe(before);
+  await Promise.all([uma.close(), vic.close()]);
 }, 60_000);
 
 test('a character lives in his town from the day somebody comes near it', async () => {
@@ -469,7 +512,16 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   const host = keeps();
   const jon = await TestClient.guest(game.ports[1 - host]!, home, 'Jon');
   await jon.until('the first chapter', () => last(jon, 'chapter.state')?.chapters[0]?.state === 'open');
-  await jon.command('story', 'cities', 1);
+  // Two towns of lot J speak again, and somebody lays a cable between them.
+  const towns = ['Bruxelles', 'Namur'].map((name) => CITIES.find((c) => c.name === name)!);
+  for (const { pos: at } of towns) ctx[0].service('director').cast('director.test', { what: 'repair', args: [], at });
+  await jon.until('both repaired', () => towns.every((c) => ctx[0].replica('j-director.station').get(c.id)?.on));
+  await ctx[0].flush();
+  await ctx[1].flush();
+  const cityNodes = (await game.cores[0]!.db.query<{ node_id: string }>('SELECT node_id FROM cities WHERE id = ANY($1)', [towns.map((c) => c.id)])).rows.map((r) => Number(r.node_id));
+  const cable = (a: number, b: number): void => ctx[0].service('radio').cast('cable.set', { id: ctx[0].newId(), a, b });
+  cable(cityNodes[0]!, cityNodes[1]!);
+  await jon.until('both linked', () => towns.every((c) => ctx[0].replica('city').get(c.id)?.connected), 40_000);
   await noted(jon, 'story.chapter.opened');
   await jon.until('the second chapter', () => last(jon, 'chapter.state')?.chapters.slice(0, 3).map((c) => c.state).join() === 'done,open,closed');
   await jon.until('both processes', () => heard.every((h) => h.includes('carrier')));
@@ -478,6 +530,14 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   // The last one waits for a whole day and night.
   await wait(2500);
   expect(last(jon, 'chapter.state')!.chapters[5]!.state).toBe('closed');
+  // And for a storm of the sky of lot J.
+  await jon.command('director', 'event', 'solar-storm');
+  const stormy = async (): Promise<unknown> => {
+    await Promise.all(game.cores.map((c) => c.persistence.flush()));
+    return (await game.cores[0]!.db.query("SELECT held_storm FROM story_chapters WHERE key = 'choice'")).rows[0]?.held_storm;
+  };
+  await expect.poll(stormy, { timeout: 15_000 }).toBe(true);
+  await jon.command('director', 'end', 'solar-storm');
   await jon.command('clock', 1, 60);
   await wait(1500);
   // Half-way through, whoever keeps the chapters changes: the night is not begun again.
@@ -508,6 +568,11 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   await kim.next('toast', (t) => t.text.key === 'story.noStation');
   jon.send('chapter.vote', { chapter: chapter.id, option: 'burn', node: one });
   await jon.next('toast', (t) => t.text.key === 'story.voteRefused');
+  // A station counts once it is part of the network of the towns.
+  jon.log = jon.log.filter((m) => m.name !== 'toast');
+  jon.send('chapter.vote', { chapter: chapter.id, option: 'keep', node: await build(jon, 3) });
+  await jon.next('toast', (t) => t.text.key === 'story.voteRefused');
+  for (const node of [one, two]) cable(node, cityNodes[0]!);
   const read = ctx.map((c) => vi.spyOn(c.db, 'query'));
   for (const node of [one, two]) {
     jon.send('chapter.vote', { chapter: chapter.id, option: 'keep', node });

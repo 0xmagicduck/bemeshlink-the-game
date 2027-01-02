@@ -235,7 +235,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const why = !e || (e.kind !== 'structure' && e.kind !== 'vehicle') ? 'error.gone'
       : e.ghost ? 'error.acrossBorder'
       : !reaches(p.pos, e.pos, REACH + 1) ? 'error.tooFar'
-      : !s.built(e) || !rights.mayChange(p.id, e, what) ? 'build.notYours' : undefined;
+      : (!s.built(e) && e.comps.build?.owner !== undefined) || !rights.mayChange(p.id, e, what) ? 'build.notYours' : undefined;
     if (why) return s.warn(p, why), undefined;
     return e;
   }
@@ -256,8 +256,10 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const def = s.defOf(e) ?? s.vehicleOf(e)!;
     // What was sown is lost: one digs up a field, not a seed.
     const sown = 'crop' in def && def.crop;
-    const gone = sown ? [] : remains(e, def);
-    if (!sown) unlearn(p, e, def);
+    // He paid nothing for what nobody owns.
+    const paid = !sown && e.comps.build?.owner !== undefined;
+    const gone = paid ? remains(e, def) : [];
+    if (paid) unlearn(p, e, def);
     s.act(p, 'build');
     fall(e, { by: p.id, destroyed: false });
     s.hand(p, gone);
