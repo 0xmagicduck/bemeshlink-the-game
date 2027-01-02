@@ -1,10 +1,10 @@
 import { content } from '@bml/content';
-import { FLAG, type Pos, type Vec, distance } from '@bml/shared';
-import { TELLS, TELL_STEP_MS, THROWN, type Tell, ahead, dirOf, unit } from '@bml/shared/rules/h-combat/index';
+import { FLAG, type MobDef, type Pos, type Vec, distance } from '@bml/shared';
+import { RUN, RUN_TILES, TELLS, TELL_STEP_MS, THROWN, type Tell, ahead, dirOf, unit, windupOf } from '@bml/shared/rules/h-combat/index';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import { still } from '../../core/motion.ts';
-import { type Body, CELL, RUN, ground, touched } from './aim.ts';
+import { type Body, CELL, ground, touched } from './aim.ts';
 
 const COLOR = { text: 0xe0eee6, deep: 0x08212a, hurt: 0xe9805a, lamp: 0xf2b65c, contour: 0x4f8f88, steel: 0x9dbdb4, dust: 0x9a8f7a };
 /** Art pixels per tile. */
@@ -41,9 +41,10 @@ export function effects(ctx: ClientContext) {
   const layer = scene.layer(310);
   const floor = scene.layer(60);
   const rulers = new Graphics();
+  const reeling = new Graphics();
   const name = new Text({ text: '', resolution: 2, style: { fontFamily: 'B612, sans-serif', fontSize: 13, fill: COLOR.text, stroke: { color: COLOR.deep, width: 3 } } });
   name.anchor.set(0.5, 0);
-  layer.addChild(rulers, name);
+  layer.addChild(rulers, reeling, name);
   let marks: Mark[] = [];
   let shots: Shot[] = [];
   let fires: Fire[] = [];
@@ -144,7 +145,7 @@ export function effects(ctx: ClientContext) {
     debris(e.shown, color, lethal ? 12 : critical ? 9 : 5, lethal ? 60 : 42);
     push(dir, lethal || critical ? 3 : 1.6);
     wounded.set(id, performance.now() + RULER_MS);
-    sound.cue('combat.hit', { at, intensity: Math.min(amount / 40, 1), material, variant: critical ? 'surprise' : lethal ? 'last' : 'plain' });
+    sound.cue('combat.hit', { at, intensity: lethal ? 1 : Math.min(amount / 40, 1), material, variant: critical ? 'surprise' : lethal ? 'last' : 'plain' });
   }
   /** One is hit. */
   function suffered(amount: number, kind: string): void {
@@ -303,7 +304,7 @@ export function effects(ctx: ClientContext) {
       const aims = mood === 'winding' && mobOf(e)?.behavior === 'charge';
       if (aims && !charging.has(e.id)) {
         charging.add(e.id);
-        warn(RUN, e.shown, e.comps.dir ?? 0, 9, 750, e.id);
+        warn(RUN, e.shown, e.comps.dir ?? 0, RUN_TILES, windupOf({ behavior: 'charge' } as MobDef), e.id);
         sound.cue('mob.warn', { at: e.shown, variant: mobOf(e)!.key });
       } else if (!aims) charging.delete(e.id);
     }
@@ -331,6 +332,19 @@ export function effects(ctx: ClientContext) {
       s.view.visible = still() || Math.floor(s.left / 140) % 3 !== 1;
       return true;
     });
+
+    // ---- Who reels: as long as it lasts, this is the moment to strike ---------------------------------------------------
+    reeling.clear();
+    for (const e of state.entities.values()) {
+      if (!((e.comps.flags ?? 0) & FLAG.stunned) || e.comps.hp?.now === 0) continue;
+      const at = scene.toScreen(e.shown);
+      const [x0, y0, r] = [Math.round(at.x), Math.round(at.y - view.scale * (1.05 + radiusOf(e))), 9 + radiusOf(e) * 10];
+      for (let i = 0; i < 3; i++) {
+        const a = (still() ? 0 : performance.now() / 260) + (i * 2 * Math.PI) / 3;
+        const [x, y] = [Math.round(x0 + Math.cos(a) * r), Math.round(y0 + Math.sin(a) * r * 0.4)];
+        reeling.rect(x - 3, y - 3, 7, 7).fill(COLOR.deep).rect(x - 1, y - 2, 3, 5).rect(x - 2, y - 1, 5, 3).fill(COLOR.lamp);
+      }
+    }
 
     // ---- How one holds: a graduated ruler under the feet, only in a fight ----------------------------------------------
     rulers.clear();

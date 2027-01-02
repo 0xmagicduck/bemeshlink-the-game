@@ -3,16 +3,16 @@ import { damageTaken } from '@bml/content/e-content/balance';
 import { MODULE_EFFECTS } from '@bml/content/e-content/gear';
 import { type Effects, type I18nText, type Shield, type Vec, type War, FLAG, MOVE_STEP_MS, afterAttack, deltaX, playerProtection, stepMovement } from '@bml/shared';
 import { BEGINNER_MS, COMBAT_LOGOUT_MS, COMBAT_MS, RESPAWN_INVULNERABLE_MS } from '@bml/shared';
-import { ARMOUR_SLOTS, BLOCK, LIMP, SURPRISE, WOUNDS, type Wound, armourShares, dirOf, raidProtection, resisted, turnBetween, woundOf } from '@bml/shared/rules/h-combat/index';
+import { ARMOUR_SLOTS, BLOCK, LIMP, SURPRISE, WOUNDS, type Wound, armourShares, dirOf, raidProtection, resisted, sneaks, turnBetween, woundOf } from '@bml/shared/rules/h-combat/index';
 import type { Entity, Player, ServerContext } from '../../core/api.ts';
 
 /** Saved with the player. */
-export type Fighter = Shield & { combatUntil: number; /** Next blow allowed */ ready: number; wounds: Partial<Record<Wound, { until: number; next: number }>> };
+export type Fighter = Shield & { combatUntil: number; /** Next blow allowed */ ready: number; /** Next guard that may parry */ parry: number; wounds: Partial<Record<Wound, { until: number; next: number }>> };
 /** Kept in memory: what a hand does right now. */
-export type Stance = { blocking?: number; sneaking?: boolean; reload?: { until: number; slot: number; item: number }; held?: number; told?: string; seq: number; /** Parts of a point of experience */ xp: number; last?: 'melee' | 'ranged' };
+export type Stance = { /** Since when his guard is up; 0 when it came too soon after another to parry */ blocking?: number; reload?: { until: number; slot: number; item: number }; held?: number; told?: string; seq: number; /** Parts of a point of experience */ xp: number; last?: 'melee' | 'ranged' };
 export type Damage = Effects['damage'];
 /** What the creatures do with a blow: they live in another file. */
-export type Creature = { calm(e: Entity): boolean; hurt(e: Entity, d: Damage, amount: number): void; died(e: Entity, d: Damage): void; weak(e: Entity): number; push(e: Entity): boolean };
+export type Creature = { calm(e: Entity): boolean; hurt(e: Entity, d: Damage, amount: number): void; died(e: Entity, d: Damage): void; weak(e: Entity): number; push(e: Entity): boolean; /** Too far from its lair for a boss to care, or to be hurt */ beyond(e: Entity, player: number): boolean };
 
 const text = (key: string, params: I18nText['params'] = []): I18nText => ({ key, params });
 
@@ -24,7 +24,7 @@ export function fighting(ctx: ServerContext, creature: Creature) {
   const stances = new Map<number, Stance>();
   ctx.onReset(() => stances.clear());
   const stance = (p: Entity): Stance => stances.get(p.id) ?? stances.set(p.id, { seq: p.comps.act?.seq ?? 0, xp: 0 }).get(p.id)!;
-  const fighter = (p: Entity): Fighter => ctx.data<Fighter>(p, () => ({ beginnerUntil: 0, invulnerableUntil: 0, combatUntil: 0, ready: 0, wounds: {} }));
+  const fighter = (p: Entity): Fighter => ctx.data<Fighter>(p, () => ({ beginnerUntil: 0, invulnerableUntil: 0, combatUntil: 0, ready: 0, parry: 0, wounds: {} }));
 
   // ---- Protections ------------------------------------------------------------------------------------------------
   const clanOf = (player: number | undefined): number | undefined => (player === undefined ? undefined : members.get(player)?.clan);
@@ -76,7 +76,8 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     };
     let why: string | undefined;
     if (e.kind === 'player') why = person(e);
-    else if (d.player !== undefined && e.kind !== 'mob') {
+    else if (e.kind === 'mob') why = d.player !== undefined && creature.beyond(e, d.player) ? 'combat.beyond' : undefined;
+    else if (d.player !== undefined) {
       const aboard = (e.comps.carrier?.riders ?? []).flatMap((id) => ctx.players.get(id) ?? []);
       if (aboard.length) why = aboard.map(person).find((w) => w);
       else if (e.kind !== 'animal' || e.comps.animal?.keeper !== undefined) why = building(d.player, e);
@@ -110,11 +111,21 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     const max = MAXIMA[e.kind as keyof typeof MAXIMA]?.byId(e.def)?.hp;
     return max === undefined ? undefined : { now: max, max };
   }
-  ctx.onEffect('damage', (e, d) => {
+  ctx.onEffect('damage', (e, d) => void take(e, d));
+  // What comes with a blow comes only if it has landed: nobody is pushed who cannot be hurt.
+  ctx.onEffect('h-combat.blow', (e, { damage, push, wound }) => {
+    if (!take(e, damage)) return;
+    const p = wound && ctx.players.get(e.id);
+    if (p && p.comps.hp?.now) hurt(p, wound);
+    if (push) shove(e, push);
+  });
+  /** True when something went through. */
+  function take(e: Entity, d: Damage): boolean {
     const hp = health(e);
-    if (!hp || hp.now <= 0 || (e.comps.flags ?? 0) & FLAG.dead || !(d.amount > 0)) return;
-    const answer = (amount: number, more: { critical?: boolean; lethal?: boolean; refused?: I18nText } = {}): void => {
+    if (!hp || hp.now <= 0 || (e.comps.flags ?? 0) & FLAG.dead || !(d.amount > 0)) return false;
+    const answer = (amount: number, more: { critical?: boolean; lethal?: boolean; refused?: I18nText } = {}): false => {
       if (d.player !== undefined && d.player !== e.id) ctx.effect(d.player, 'attack.result', { target: e.id, amount, kind: d.kind, critical: !!more.critical, lethal: !!more.lethal, ...(more.refused && { refused: more.refused }) });
+      return false;
     };
     const why = refusal(e, d);
     if (why) return answer(0, { refused: text(why) });
@@ -123,7 +134,7 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     let amount = d.amount;
     let critical = !!d.critical;
     // Nobody saw him come: a creature at rest, a player who turns his back.
-    if (from && !d.direct && !critical && (from.comps.flags ?? 0) & FLAG.sneaking && (e.kind === 'mob' ? creature.calm(e) : e.kind === 'player' && turnBetween(e.comps.dir ?? 0, dirOf(e.pos, from.pos)) > 96)) critical = true;
+    if (from && !d.direct && !critical && sneaks(from.comps) && (e.kind === 'mob' ? creature.calm(e) : e.kind === 'player' && turnBetween(e.comps.dir ?? 0, dirOf(e.pos, from.pos)) > 96)) critical = true;
     if (critical) amount *= SURPRISE;
     if (e.kind === 'mob') amount *= creature.weak(e);
     const guardUp = e.kind === 'player' ? stances.get(e.id)?.blocking : undefined;
@@ -143,7 +154,8 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     const left = Math.max(hp.now - amount, 0);
     ctx.entities.set(e, { hp: { now: left, max: hp.max } });
     if (e.persistent || e.kind === 'player') ctx.touch(e);
-    answer(amount, { critical, lethal: left === 0 });
+    // What it had left, not what the blow was worth.
+    answer(Math.min(amount, hp.now), { critical, lethal: left === 0 });
     if (d.source !== undefined) ctx.events.emit('attack.made', { attacker: d.source, target: e.id });
 
     if (e.kind === 'player') {
@@ -155,7 +167,8 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     }
     if (e.kind === 'mob') creature.hurt(e, d, amount);
     if (left === 0) end(e, d);
-  });
+    return true;
+  }
 
   const killerName = (d: Damage): I18nText => {
     const from = d.source === undefined ? undefined : ctx.entities.get(d.source);
@@ -168,7 +181,7 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     if (e.kind === 'player') {
       fighter(e).wounds = {};
       ctx.entities.speed(e, 'wound', 1);
-      stance(e).blocking = undefined;
+      api.lower(e as Player);
       ctx.events.emit('player.died', { player: e.id, ...(killer || (d.source !== undefined && { killer: d.source })), cause: killerName(d) });
       if (d.player !== undefined && d.player !== e.id) score(d.player, fightsFor(e.id), 5, 'kill');
     } else if (e.kind === 'mob') creature.died(e, d);
@@ -192,10 +205,6 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     if (wound !== 'lame') ctx.effect(p.id, 'buff', { key: wound, seconds: ms / 1000, level: 1 });
   }
   const limp = (p: Entity): void => ctx.entities.speed(p, 'wound', fighter(p).wounds.fracture || fighter(p).wounds.lame ? LIMP : 1);
-  ctx.onEffect('h-combat.wound', (e, { wound }) => {
-    const p = ctx.players.get(e.id);
-    if (p && p.comps.hp?.now) hurt(p, wound);
-  });
   ctx.onEffect('heal', (e, { cures }) => {
     if (e.kind !== 'player' || !cures) return;
     const f = fighter(e);
@@ -216,14 +225,15 @@ export function fighting(ctx: ServerContext, creature: Creature) {
     }
   }
 
-  ctx.onEffect('knockback', (e, v) => {
+  ctx.onEffect('knockback', shove);
+  function shove(e: Entity, v: Vec): void {
     if (e.comps.ride || (e.kind === 'mob' && !creature.push(e)) || !['player', 'mob', 'animal'].includes(e.kind)) return;
     // By steps of a third of a tile: nobody goes through a wall.
     const far = Math.min(Math.hypot(v.x, v.y), 10);
     let to = e.pos;
     for (let gone = 0; gone < far; gone += 1 / 3) to = stepMovement(to, { dx: (v.x / Math.hypot(v.x, v.y)) * 127, dy: (v.y / Math.hypot(v.x, v.y)) * 127, run: false }, 1000 / MOVE_STEP_MS / 3, (x, y) => ctx.tiles.blocked(x, y, e.pos.level));
     ctx.entities.move(e, to);
-  });
+  }
 
   // ---- The answer to the one who struck ----------------------------------------------------------------------------
   ctx.onEffect('attack.result', (e, r) => {
@@ -285,7 +295,8 @@ export function fighting(ctx: ServerContext, creature: Creature) {
   ctx.events.on('player.left', gone);
   ctx.events.on('player.departed', gone);
 
-  return { now, stance, fighter, tell, show, inCombat, bleed, building, hp: health };
+  const api = { now, stance, fighter, tell, show, inCombat, bleed, building, hp: health, /** His guard goes down. By `attacks`, which raises it */ lower: (_p: Player): void => undefined };
+  return api;
 }
 export const towards = (from: Vec, to: Vec, tiles: number): Vec => {
   const [x, y] = [deltaX(from.x, to.x), to.y - from.y];
@@ -296,6 +307,7 @@ declare module '@bml/shared/registry' {
   interface Effects {
     /** Parried, or run into a wall: open to blows for a moment. */
     'h-combat.stagger': { ms: number };
-    'h-combat.wound': { wound: Wound };
+    /** A blow, and what comes with it if it lands. */
+    'h-combat.blow': { damage: Damage; push?: Vec; wound?: Wound };
   }
 }

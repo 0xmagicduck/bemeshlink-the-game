@@ -33,8 +33,10 @@ export const feature: ClientFeature = {
     /** The last blow: it empties the button, which fills again. */
     const blow = signal({ n: 0, ms: 0 });
     const held = signal(0);
+    /** Shown at once, then as the server says: both outlive a page, and a blow lowers a guard. */
     const low = signal(false);
     const guarding = signal(false);
+    let told = 0;
     const boss = signal<{ id: number; def: number; share: number; phase: number } | undefined>(undefined);
     /** Once a second. */
     const clock = signal(0);
@@ -108,6 +110,7 @@ export const feature: ClientFeature = {
         ctx.send('inv.useAt', { container: box.id, slot, x: Math.floor(to.x), y: Math.floor(to.y) });
       } else ctx.send(kind === 'shoot' ? 'attack.ranged' : 'attack.melee', { dir });
       ready = t0 + use.cooldownMs;
+      guarding.value = false;
       blow.value = { n: blow.peek().n + 1, ms: use.cooldownMs };
       // The arm goes up before the server has answered: it will give the same number to this blow.
       const e = me()!;
@@ -173,6 +176,8 @@ export const feature: ClientFeature = {
       const e = me();
       const at = performance.now();
       if (!e) return;
+      const flags = (e.comps.flags ?? 0) & (FLAG.sneaking | FLAG.guarding);
+      if (flags !== told) [told, low.value, guarding.value] = [flags, !!(flags & FLAG.sneaking), !!(flags & FLAG.guarding)];
       if (held.peek() !== (e.comps.held ?? 0)) {
         held.value = e.comps.held ?? 0;
         ready = Math.min(ready, at + 250);

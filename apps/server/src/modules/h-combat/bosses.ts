@@ -1,9 +1,9 @@
 import { content } from '@bml/content';
 import { BOSSES } from '@bml/content/e-content/creatures';
 import { type BossDef, type Poi, type Pos, type Vec, distance, hash } from '@bml/shared';
-import { TELLS, TELL_STEP_MS, type Tell, ahead, dirOf, phaseAt, struck } from '@bml/shared/rules/h-combat/index';
+import { ARENA_EDGE, TELLS, TELL_STEP_MS, type Tell, ahead, dirOf, phaseAt, struck } from '@bml/shared/rules/h-combat/index';
 import type { Entity, ServerContext, Zone } from '../../core/api.ts';
-import type { Brain, Creatures } from './creatures.ts';
+import { type Brain, type Creatures, SIGNAL_MS } from './creatures.ts';
 import { towards } from './damage.ts';
 
 type Attack = BossDef['phases'][number]['attacks'][number];
@@ -23,7 +23,15 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
   const { rng } = ctx;
   const fightOf = (b: Brain): Fight => fights.get(b.e.id) ?? fights.set(b.e.id, { phase: 0, ready: {}, rest: 0, summoned: new Set(), helpers: [], boredAt: 0, armoured: 0 }).get(b.e.id)!;
   const arena = (b: Brain): number => (b.def as BossDef).arena.radius;
-  const inside = (b: Brain): Entity[] => ctx.entities.near(b.home, arena(b), 'player').filter((p) => beasts.alive(p));
+  const around = (b: Brain, tiles: number): Entity[] => ctx.entities.near(b.home, tiles, 'player').filter((p) => beasts.alive(p));
+  /** Those who are in its arena, and whoever has just hurt it from the edge. */
+  function inside(b: Brain): Entity[] {
+    const all = around(b, arena(b));
+    const foe = ctx.clock.now() < b.lost && b.target !== undefined ? ctx.entities.get(b.target) : undefined;
+    return foe && foe.pos.level === b.home.level && beasts.alive(foe) && !all.includes(foe) ? [...all, foe] : all;
+  }
+  /** It does not go far from its lair, even for him. */
+  const keep = (b: Brain, to: Vec): Vec => (distance(b.home, to) > arena(b) + 4 ? ahead(b.home, dirOf(b.home, to), arena(b) + 4) : to);
 
   /** Whom it goes for. */
   function choose(b: Brain, all: Entity[]): Entity | undefined {
@@ -31,7 +39,11 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
     if (b.def.key === BLIND) return near(all.filter((p) => distance(b.e.pos, p.pos) < b.def.sight + b.radius));
     return near(all.filter((p) => p.id === b.target)) ?? near(all);
   }
-  const signal = (b: Brain): Vec | undefined => beasts.air.filter((a) => a.at.level === b.e.pos.level && distance(a.at, b.home) <= arena(b)).at(-1)?.at;
+  /** What it goes for without seeing: whoever talks, for as long as the words hang; then the one who hurts it; then the last place where somebody spoke. */
+  function signal(b: Brain, t: number): Vec | undefined {
+    const said = beasts.air.filter((a) => a.at.level === b.e.pos.level && distance(a.at, b.home) <= arena(b)).at(-1);
+    return said && t < said.until - SIGNAL_MS + 8000 ? said.at : t < b.lost ? b.lastPrey : said?.at;
+  }
 
   function announce(b: Brain, f: Fight, attack: Attack, aim: Vec, all: Entity[], t: number, again = 0): void {
     const tell = TELLS[attack.key]!;
@@ -74,9 +86,7 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
       return;
     }
     if (attack.key === 'howl') damage = 1;
-    ctx.effect(p.id, 'damage', { amount: damage, kind: attack.kind, source: b.e.id });
-    if (attack.key === 'hamstring') ctx.effect(p.id, 'h-combat.wound', { wound: 'lame' });
-    if (tell.push > 0) ctx.effect(p.id, 'knockback', towards(from, p.pos, tell.push));
+    ctx.effect(p.id, 'h-combat.blow', { damage: { amount: damage, kind: attack.kind, source: b.e.id }, ...(attack.key === 'hamstring' && { wound: 'lame' }), ...(tell.push > 0 && { push: towards(from, p.pos, tell.push) }) });
   }
   function strike(b: Brain, f: Fight, blow: Blow, t: number): void {
     const { attack, tell, marks } = blow;
@@ -107,7 +117,7 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
     const before = b.e.pos;
     const moved = beasts.step(b, ahead(before, d.dir, 4), b.def.speed * 2, dt);
     d.left -= distance(before, b.e.pos);
-    for (const p of ctx.entities.near(b.e.pos, b.radius + 1.6, 'player')) if (!d.hit.has(p.id) && beasts.alive(p) && struck(d.blow.tell, before, d.dir, distance(before, b.e.pos) + b.radius, p.pos)) {
+    for (const p of ctx.entities.near(b.e.pos, b.radius + 1.6, 'player')) if (!d.hit.has(p.id) && beasts.alive(p) && struck(d.blow.tell, before, d.dir, distance(before, b.e.pos) + b.radius, p.pos) && ctx.canPerceive(b.e, p)) {
       d.hit.add(p.id);
       hit(b, d.blow, p, b.e.pos);
     }
@@ -150,20 +160,26 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
     if (f.dash) return dash(b, f, t, dt);
     if (f.blow) return void (t >= f.blow.at && strike(b, f, f.blow, t));
     const all = inside(b);
+    // As soon as everybody has gone, it mends: nobody wears it down by coming and going.
+    if (around(b, arena(b) + ARENA_EDGE).length) f.boredAt = 0;
+    else if (!f.boredAt) f.boredAt = t + 3000;
+    else if (t > f.boredAt) {
+      f.boredAt = t + 1000;
+      const { now } = b.e.comps.hp!;
+      if (now < def.hp) ctx.entities.set(b.e, { hp: { now: Math.min(now + Math.ceil(def.hp / 20), def.hp), max: def.hp } });
+      else if (f.summoned.size) {
+        for (const m of helpers(f)) leave(m);
+        Object.assign(f, { phase: 0, summoned: new Set(), helpers: [], ready: {} });
+        ctx.entities.set(b.e, { level: 0 });
+      }
+    }
     if (!all.length) {
       // Alone again: it goes back, and forgets.
       b.target = undefined;
-      if (!f.boredAt) f.boredAt = t + 15_000;
-      if (t > f.boredAt && (b.e.comps.hp!.now < def.hp || f.helpers.length)) {
-        for (const m of helpers(f)) leave(m);
-        Object.assign(f, { phase: 0, summoned: new Set(), helpers: [], ready: {} });
-        ctx.entities.set(b.e, { hp: { now: def.hp, max: def.hp }, level: 0 });
-      }
       if (distance(b.e.pos, b.home) > 2 && def.speed) [b.go, b.pace] = [b.home, 0.5];
       else beasts.mood(b, 'sleeping');
       return beasts.travel(b, t, dt);
     }
-    f.boredAt = 0;
     const phase = phaseAt(def.phases, b.e.comps.hp!.now / def.hp);
     if (phase !== f.phase) {
       f.phase = phase;
@@ -186,7 +202,7 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
     }
     if (t < f.rest) return;
     const target = choose(b, all);
-    const voice = def.key === BLIND ? signal(b) : undefined;
+    const voice = def.key === BLIND ? signal(b, t) : undefined;
     const aim = voice ?? target?.pos;
     if (!aim) {
       // It turns its dish, slowly.
@@ -203,7 +219,7 @@ export function bosses(ctx: ServerContext, beasts: Creatures) {
     if (!def.speed) return;
     // She stays behind the others.
     const hold = def.key === PACK && helpers(f).length ? 8 : 0;
-    [b.go, b.pace] = hold ? [ahead(aim, dirOf(aim, b.e.pos) + 10 * b.side, hold), 0.8] : [aim, 0.75];
+    [b.go, b.pace] = hold ? [keep(b, ahead(aim, dirOf(aim, b.e.pos) + 10 * b.side, hold)), 0.8] : [keep(b, aim), 0.75];
     if (!hold && d < b.radius + 1) b.go = undefined;
     beasts.mood(b, b.e.comps.hp!.now < def.hp * 0.3 ? 'enraged' : 'chasing');
     beasts.travel(b, t, dt);

@@ -1,6 +1,5 @@
 import { content } from '@bml/content';
-import { type Poi, type Pos, hash } from '@bml/shared';
-import { ahead } from '@bml/shared/rules/h-combat/index';
+import { FLAG, type Poi, type Pos, distance, hash } from '@bml/shared';
 import { PHASE, type ServerModule, type Zone } from '../../core/api.ts';
 import { type Attacks, attacks } from './attacks.ts';
 import { bosses } from './bosses.ts';
@@ -41,27 +40,36 @@ export const module: ServerModule = {
       quiet.set(p.id, t + 2500);
       return undefined;
     });
+    /** Until when they are seen talking. */
     const quiet = new Map<number, number>();
     ctx.onReset(() => quiet.clear());
+    // The flag travels and is saved, its end is not.
+    for (const back of ['player.arrived', 'player.entered'] as const) ctx.events.on(back, ({ player }) => {
+      if ((ctx.players.get(player)?.comps.flags ?? 0) & FLAG.transmitting) quiet.set(player, ctx.clock.now() + 2500);
+    });
 
     // ---- Places ------------------------------------------------------------------------------------------------------
     const keyOf = (p: Poi): string => `${Math.floor(p.x)},${Math.floor(p.y)},${p.level}`;
     const garrison = new Map<number, { zone: Zone; key: string; left: number }>();
     ctx.onReset(() => garrison.clear());
-    function man(zone: Zone, pois: readonly Poi[]): void {
-      const t = ctx.clock.now();
-      const camps = (ctx.zones.data<Posts>(zone, () => ({})).camps ??= {});
-      for (const p of pois) {
+    /** Puts them back in the places that are empty and whose time has come: never in front of somebody, nor in his home. */
+    function man(t: number): void {
+      for (const id of garrison.keys()) if (!beasts.brains.has(id)) garrison.delete(id);
+      const there = new Set([...garrison.values()].map((g) => g.key));
+      for (const zone of ctx.zones.list()) for (const p of zone.pois) {
         const choices = GARRISONS[p.kind];
-        if (!choices || (camps[keyOf(p)] ?? 0) > t) continue;
+        if (!choices || there.has(keyOf(p)) || (ctx.zones.data<Posts>(zone, () => ({})).camps?.[keyOf(p)] ?? 0) > t || ctx.ask('claim', p) || !beasts.unseen(p, 40)) continue;
         const all = choices[hash(ctx.config.seed, Math.floor(p.x), Math.floor(p.y)) % choices.length]!;
-        let left = 0;
-        const post = { zone, key: keyOf(p), left };
-        for (const [mob, count] of all) for (const b of beasts.band(content.mobs.need(mob), { ...ahead(p, left * 40, Math.min(p.radius / 3, 5)), level: p.level }, count, true)) {
-          garrison.set(b.e.id, post);
-          left++;
+        const post = { zone, key: keyOf(p), left: 0 };
+        // Underground the place is the foot of the stair: one comes down before one is bitten.
+        const aside = (at: Pos): boolean => beasts.nobodys(at) && (p.level >= 0 || distance(at, p) > 7);
+        for (const [mob, count] of all) {
+          const at = beasts.freeNear(p, p.level < 0 ? 9 : 4, false, aside);
+          for (const b of at ? beasts.band(content.mobs.need(mob), at, count, true, aside) : []) {
+            garrison.set(b.e.id, post);
+            post.left++;
+          }
         }
-        post.left = left;
       }
     }
     beasts.onDeath.push((b) => {
@@ -72,9 +80,9 @@ export const module: ServerModule = {
     });
     const inhabit = (zone: Zone, level: number): void => {
       if (!wild) return;
-      const here = zone.pois.filter((p) => p.level === level);
-      shops.settle(zone, here);
-      man(zone, here);
+      shops.settle(zone, zone.pois.filter((p) => p.level === level));
+      // A level that has just been dug: nobody is there yet.
+      if (level !== 0) man(ctx.clock.now());
     };
     ctx.zones.onLoad((zone) => inhabit(zone, 0));
     ctx.zones.onLevel((zone, level) => void (level !== 0 && inhabit(zone, level)));
@@ -96,7 +104,10 @@ export const module: ServerModule = {
         }
       }
       if (n % 10 === 0) for (const p of ctx.players.list()) fight.show(p);
-      if (wild && n % 50 === 3) lairs.settle(t);
+      if (wild && n % 50 === 3) {
+        lairs.settle(t);
+        man(t);
+      }
       if (t > reportAt) {
         reportAt = t + 60_000;
         beasts.report();
@@ -118,12 +129,12 @@ export const module: ServerModule = {
       if (what === 'spawn') {
         const boss = content.bosses.get(a);
         if (boss) beasts.spawn(boss, near(c, d), { post: true });
-        else beasts.band(content.mobs.need(a), near(c, d), Number(b || 1), true);
+        else beasts.band(content.mobs.need(a), near(c, d), Number(b || 1), true, () => true);
       } else if (what === 'crowd') {
         const kinds = content.mobs.list;
         for (let i = 0; i < Number(a); i++) {
           const at = beasts.freeNear(p.pos, Number(b));
-          if (at) beasts.band(kinds[i % kinds.length]!, at, 1, true);
+          if (at) beasts.band(kinds[i % kinds.length]!, at, 1, true, () => true);
         }
       } else if (what === 'merchant') {
         const zone = [...ctx.zones.list()].find((z) => [...ctx.zones.entities(z)].some((x) => x.id === p.id));

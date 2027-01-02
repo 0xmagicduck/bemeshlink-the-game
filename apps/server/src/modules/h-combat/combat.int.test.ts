@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { FLAG, type Poi, type Pos, type ServerEvents, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, distance, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
-import { dirOf } from '@bml/shared/rules/h-combat/index';
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { dirOf, paid } from '@bml/shared/rules/h-combat/index';
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { createContext } from '../../core/context.ts';
 import type { Core } from '../../core/core.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
@@ -64,6 +64,7 @@ const answers = (name: string, reply: (about: never) => unknown): void => game.c
 const publish = (topic: string, key: string | number, value: unknown): void => core().bus.broadcast('replica', { topic, key: String(key), value } as never);
 
 beforeAll(async () => {
+  vi.spyOn(console, 'error').mockImplementation((line: string) => void failures.push(line));
   game = await startGame('combat', 2, { BML_LINGER_MS: '300' });
   const brussels = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
   const { x, y } = zoneOf(zoneIdAt(brussels.x, brussels.y));
@@ -73,7 +74,8 @@ beforeAll(async () => {
     for (const name of ['player.died', 'mob.killed', 'structure.destroyed', 'item.gained', 'goods.moved', 'attack.made'] satisfies (keyof ServerEvents)[]) ctx.events.on(name, (data) => void heard.push({ name, data }));
   }
 });
-beforeEach(() => void (heard.length = 0));
+const failures: string[] = [];
+beforeEach(() => void (heard.length = failures.length = 0));
 afterAll(async () => {
   await Promise.all(clients.map((c) => c.close()));
   await game.stop();
@@ -181,6 +183,53 @@ test('nothing goes through a wall: neither a blade, nor an arrow, nor a blast', 
   expect(sheep!.comps.hp!.now).toBe(sheep!.comps.hp!.max);
   // On this side, the one who threw it is hurt.
   expect(all(c, 'combat.hit').filter((h) => h.target === c.id && h.kind === 'explosion')).toHaveLength(1);
+});
+
+test('fire stays on its side of a wall, and says nothing of who is behind', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const x = Math.floor(at.x) + 2;
+  for (let y = -3; y <= 3; y++) core().world.applyTile({ x, y: Math.floor(at.y) + y, level: -1, ground: content.grounds.need('bedrock').id });
+  const [sheep] = await spawn(c, 'feral-sheep', 1, 4);
+  const keep = setInterval(() => core().world.place(sheep!, { x: x + 1.2, y: at.y, level: -1 }), 20);
+  await give(c, 'fire-bottle', 1);
+  const [box, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item('fire-bottle') ? [[id, i] as const] : [])))[0]!;
+  c.send('inv.useAt', { container: box, slot, x: x - 1, y: Math.floor(at.y) });
+  await c.until('burns', () => all(c, 'combat.hit').filter((h) => h.target === c.id && h.kind === 'fire').length >= 2).finally(() => clearInterval(keep));
+  expect(sheep!.comps.hp!.now).toBe(sheep!.comps.hp!.max);
+  expect(all(c, 'combat.hit').filter((h) => h.target === sheep!.id)).toEqual([]);
+});
+
+test('a blast does not push those it cannot hurt', async () => {
+  const at = fresh();
+  const [a, b] = [await join(at), await join({ x: at.x + 5, y: at.y })];
+  await give(a, 'nail-bomb', 1);
+  const [box, slot] = [...a.containers].flatMap(([id, c]) => c.slots.flatMap((s, i) => (s?.item === item('nail-bomb') ? [[id, i] as const] : [])))[0]!;
+  const before = { ...real(b).pos };
+  a.send('inv.useAt', { container: box, slot, x: Math.floor(at.x) + 4, y: Math.floor(at.y) });
+  expect((await a.next('combat.refused')).text.key).toBe('protection.beginner');
+  await wait(300);
+  expect(real(b).pos).toEqual(before);
+});
+
+test('a strong blow teaches what the beast was worth; a rifle that breaks gives its rounds back', async () => {
+  const c = await join(fresh());
+  await wield(c, 'titanium-halberd');
+  let learnt = 0;
+  createContext(core(), 'g-survival').onEffect('xp', (e, { amount }) => void (learnt += e.id === c.id ? amount : 0));
+  const [hare] = await spawn(c, 'hare', 1, 1.2);
+  core().world.place(hare!, { x: real(c).pos.x + 1, y: real(c).pos.y, level: -1 });
+  c.send('attack.melee', { dir: 0 });
+  await c.until('dead', () => !core().world.entities.has(hare!.id));
+  expect(learnt).toBe(content.mobs.need('hare').xp);
+
+  await wield(c, 'air-rifle');
+  const belt = real(c).containers.find((b) => b.kind === 'hotbar')!;
+  createContext(core(), 'h-combat').inventory.patch(belt, belt.slots.findIndex((s) => s?.item === item('air-rifle')), { wear: 1, load: 5, ref: item('lead-pellet') });
+  await wait(1200);
+  c.send('attack.ranged', { dir: 64 });
+  await c.until('broken', () => c.count(item('air-rifle')) === 0);
+  await c.until('four left', () => c.count(item('lead-pellet')) === 4);
 });
 
 test('a beginner cannot be hurt by a player, and loses it with his first blow; nor can one who has just come back', async () => {
@@ -322,7 +371,8 @@ test('leaving a fight leaves the avatar for a minute; leaving in peace does not'
 });
 
 test('a shot and a blow cross the border between two processes, and so do their rules', async () => {
-  const [w, e] = [await join({ x: border.x - 2.5, y: border.y }), await join({ x: border.x + 2.5, y: border.y }, 1)];
+  // Close enough for the worst aim of a crossbow.
+  const [w, e] = [await join({ x: border.x - 1.5, y: border.y }), await join({ x: border.x + 1.5, y: border.y }, 1)];
   await w.until('see him', () => w.entities.has(e.id));
   await wield(w, 'crossbow');
   await give(w, 'crossbow-bolt', 5);
@@ -339,6 +389,19 @@ test('a shot and a blow cross the border between two processes, and so do their 
   expect(core(1).world.players.get(e.id)!.comps.hp!.now).toBe(100 - hit.amount);
   expect(core().world.players.get(w.id)!.comps.flags! & FLAG.protected).toBeFalsy();
   expect(heard.filter((h) => h.name === 'attack.made')).toMatchObject([{ data: { attacker: w.id, target: e.id } }]);
+  await e.close();
+
+  // What falls on the other side is found on this one, and the other shots go on.
+  await wield(w, 'hunting-bow');
+  await give(w, 'flint-arrow', 6);
+  const lucky = vi.spyOn(core().rng, 'chance').mockReturnValue(true);
+  const fell = (): number => core().world.near(real(w).pos, 4, 'item').filter((i) => i.comps.stack?.item === item('flint-arrow')).reduce((n, i) => n + i.comps.stack!.qty, 0);
+  for (let n = 1; n <= 3; n++) {
+    w.send('attack.ranged', { dir: 0 });
+    await w.until('shot', () => all(w, 'effect').filter((s) => s.key === 'shot.flint-arrow').length === n || void w.send('attack.ranged', { dir: 0 }));
+  }
+  await w.until('found again', () => fell() === 3).finally(() => lucky.mockRestore());
+  expect(failures).toEqual([]);
 });
 
 test('armour takes its share and wears; a weapon held across stops what comes from the front', async () => {
@@ -377,12 +440,65 @@ test('armour takes its share and wears; a weapon held across stops what comes fr
   expect(await bitten(true)).toBeLessThan(open / 2);
   // Raised just as the blow comes: nothing goes through, and the other one reels.
   c.send('attack.block', { on: false });
-  await wait(300);
+  await wait(600);
   c.log.length = 0;
   c.send('attack.block', { on: true });
   const blows = setInterval(() => ctx.effect(c.id, 'damage', { amount: 1, kind: 'blunt', source: dog!.id }), 30);
   await c.until('parried', () => all(c, 'effect').some((e) => e.key === 'parry')).finally(() => clearInterval(blows));
   await c.until('reeling', () => (dog!.comps.flags ?? 0) & FLAG.stunned);
+});
+
+test('one does not parry by drumming, nor by saying again that the guard is up', async () => {
+  const c = await join(fresh());
+  const [dog] = await spawn(c, 'street-sweeper', 1, 1.2);
+  const ctx = createContext(core(), 'h-combat');
+  await wield(c, 'sabre');
+  const parries = async (ask: (n: number) => void): Promise<number> => {
+    c.send('attack.block', { on: false });
+    await wait(1200);
+    c.log.length = 0;
+    for (let n = 0; n < 30; n++) {
+      ask(n);
+      await wait(100);
+      core().world.place(dog!, { x: real(c).pos.x + 1.1, y: real(c).pos.y, level: -1 });
+      core().world.set(real(c), { dir: 0, hp: { now: 100, max: 100 } });
+      ctx.effect(c.id, 'damage', { amount: 10, kind: 'blunt', source: dog!.id });
+    }
+    expect(all(c, 'effect').filter((e) => e.key === 'block').length).toBeGreaterThan(5);
+    return all(c, 'effect').filter((e) => e.key === 'parry').length;
+  };
+  // Two blows may fall in the same quarter of a second.
+  expect(await parries(() => c.send('attack.block', { on: true }))).toBeLessThan(4);
+  expect(real(c).comps.flags! & FLAG.guarding).toBeTruthy();
+  expect(await parries((n) => c.send('attack.block', { on: n % 2 === 0 }))).toBeLessThan(4);
+  // One's own blow lowers it, for everybody to see.
+  c.send('attack.block', { on: true });
+  await c.until('up', () => real(c).comps.flags! & FLAG.guarding);
+  await wait(400);
+  c.send('attack.melee', { dir: 128 });
+  await c.until('down', () => !(real(c).comps.flags! & FLAG.guarding));
+});
+
+test('whoever comes back bent down is still slow, and no longer talks; nor after a border', async () => {
+  const c = await join({ x: border.x - 3, y: border.y });
+  const pace = (process = 0): number => real(c, process).speedFactor;
+  c.send('sneak', { on: true });
+  await c.until('slow', () => pace() === 0.5);
+  const says = (process = 0): unknown => createContext(core(process), 'd-radio').allowed('radio.send', real(c, process), 'allo', 'clear');
+  says();
+  await c.close();
+  await c.until('gone', () => !core().world.players.has(c.id));
+  const back = await TestClient.resume(game.ports[0]!, c.token);
+  clients.push(back);
+  await back.until('here', () => core().world.players.has(c.id));
+  expect([real(c).comps.flags! & FLAG.sneaking, pace()]).toEqual([FLAG.sneaking, 0.5]);
+  await back.until('silent', () => !(real(c).comps.flags! & FLAG.transmitting), 5000);
+  back.send('sneak', { on: false });
+  await back.until('quick', () => pace() === 1);
+  says();
+  await back.walk({ x: border.x + 2, y: border.y });
+  await back.until('across', () => core(1).world.players.has(c.id));
+  await back.until('silent', () => !(real(c, 1).comps.flags! & FLAG.transmitting), 5000);
 });
 
 test('a deep cut bleeds until it is dressed', async () => {
@@ -461,18 +577,24 @@ test('each creature has its manners: one runs, one waits, one circles, one charg
 test('a pack surrounds: nobody stands on anybody', async () => {
   const c = await join(fresh());
   const pack = await spawn(c, 'wolf', 4, 4);
-  const body = setInterval(() => void (real(c).comps.hp!.now = 100), 50);
-  // The gallery is five tiles high: room for one on each side. Once they are on him, wherever he turns there is soon one behind him.
-  await c.until('on him', () => pack.every((w) => distance(w.pos, c.pos) < 2.2), 20_000);
+  const at = { ...real(c).pos };
+  // The gallery is five tiles high: room for one on each side, as long as their blows do not push him against the rock.
+  const body = setInterval(() => {
+    const me = real(c);
+    me.comps.hp!.now = 100;
+    core().world.place(me, at);
+  }, 50);
+  // Once they are on him, wherever he turns there is soon one behind him.
+  await c.until('on him', () => pack.every((w) => distance(w.pos, at) < 2.2), 20_000);
   let [round, n] = [0, 0];
   for (; n < 60; n++) {
     await wait(100);
-    const turns = pack.map((w) => dirOf(c.pos, w.pos)).toSorted((a, b) => a - b);
+    const turns = pack.map((w) => dirOf(at, w.pos)).toSorted((a, b) => a - b);
     const apart = pack.every((w) => pack.every((o) => o === w || distance(o.pos, w.pos) > 0.8));
     round += apart && Math.max(...turns.map((d, i) => (turns[(i + 1) % 4]! - d + 256) % 256)) < 110 ? 1 : 0;
   }
   clearInterval(body);
-  expect(round / n).toBeGreaterThan(0.25);
+  expect(round / n).toBeGreaterThan(0.5);
 });
 
 test('a boar that misses runs into the rock, and pays for it', async () => {
@@ -492,6 +614,46 @@ test('a boar that misses runs into the rock, and pays for it', async () => {
   createContext(core(), 'h-combat').effect(boar!.id, 'damage', { amount: 20, kind: 'blade', source: c.id, player: c.id });
   expect(boar!.comps.hp!.max - boar!.comps.hp!.now).toBe(30);
 });
+
+test('a boar strikes in the lane that is drawn, and nowhere else', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const beside = async (off: number): Promise<number> => {
+    await c.command('combat.test', 'clear');
+    await c.command('combat.test', 'hp', 100);
+    core().world.place(real(c), { ...at, level: -1 });
+    const [boar] = await spawn(c, 'boar', 1, 5);
+    await c.until('it lowers its head', () => boar!.comps.mood === 'winding');
+    const from = { ...boar!.pos };
+    const u = { x: Math.cos((boar!.comps.dir! / 128) * Math.PI), y: Math.sin((boar!.comps.dir! / 128) * Math.PI) };
+    core().world.place(real(c), { x: from.x + u.x * 5 - u.y * off, y: from.y + u.y * 5 + u.x * off, level: -1 });
+    await c.until('it runs', () => boar!.comps.mood === 'attacking');
+    await c.until('it stops', () => boar!.comps.mood !== 'attacking');
+    expect(distance(from, boar!.pos)).toBeLessThanOrEqual(9.1);
+    return real(c).comps.hp!.now;
+  };
+  expect(await beside(1.1)).toBe(100);
+  expect(await beside(0.6)).toBeLessThan(100);
+  await c.command('combat.test', 'clear');
+});
+
+test('no creature climbs on the one it fights', async () => {
+  const c = await join(fresh());
+  const body = setInterval(() => void (real(c).comps.hp!.now = 100), 50);
+  for (const key of ['toll-keeper', 'watch-unit', 'brown-bear', 'parcel-drone']) {
+    const [foe] = await spawn(c, key, 1, 4);
+    c.log.length = 0;
+    await c.until(`${key} strikes`, () => all(c, 'combat.hit').some((h) => h.target === c.id), 20_000);
+    let nearest = Infinity;
+    for (let n = 0; n < 50; n++) {
+      await wait(50);
+      nearest = Math.min(nearest, distance(foe!.pos, real(c).pos));
+    }
+    expect(nearest, key).toBeGreaterThan(0.6);
+    await c.command('combat.test', 'clear');
+  }
+  clearInterval(body);
+}, 90_000);
 
 test('those who hunt the waves come to whoever talks on the air', async () => {
   const c = await join(fresh());
@@ -559,6 +721,44 @@ test('a boss says where it will strike, strikes there, changes at each phase and
   await c.until('the boars', () => mobs(c, 'boar').length === 2);
   createContext(core(), 'h-combat').effect(boss!.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
   expect(heard.filter((h) => h.name === 'mob.killed')).toMatchObject([{ data: { mob: 'old-tusker', boss: true, killer: c.id } }]);
+  await c.command('combat.test', 'clear');
+});
+
+test('a boss is not worn down from afar: nothing from beyond its ground, it comes for who strikes from the edge, and mends when left alone', async () => {
+  const at = fresh();
+  const c = await join(at);
+  const ctx = createContext(core(), 'h-combat');
+  const [boss] = await spawn(c, 'old-tusker', 1, 25);
+  const home = { ...boss!.pos };
+  const shoot = (): number => {
+    const before = boss!.comps.hp!.now;
+    ctx.effect(boss!.id, 'damage', { amount: 50, kind: 'pierce', source: c.id, player: c.id });
+    return before - boss!.comps.hp!.now;
+  };
+  const stand = (tiles: number): void => core().world.place(real(c), { x: home.x - tiles, y: at.y, level: -1 });
+  c.send('sneak', { on: true });
+  await c.until('bent down', () => real(c).comps.flags! & FLAG.sneaking);
+  stand(25);
+  await c.until('asleep', () => boss!.comps.mood === 'sleeping');
+  expect(shoot()).toBe(0);
+  expect((await c.next('combat.refused')).text.key).toBe('combat.beyond');
+  stand(20);
+  // Once, it did not see that coming.
+  expect([shoot(), shoot()]).toEqual([100, 50]);
+  await c.until('it comes', () => distance(boss!.pos, real(c).pos) < 13);
+  await c.until('it strikes', () => all(c, 'effect').some((e) => e.key.startsWith('tell.')));
+  stand(45);
+  await c.until('whole again', () => boss!.comps.hp!.now === boss!.comps.hp!.max, 15_000);
+  await c.command('combat.test', 'clear');
+});
+
+test('the Ear feels where a blow comes from: silence alone does not make one safe', async () => {
+  const c = await join(fresh());
+  const [ear] = await spawn(c, 'the-listener', 1, 14);
+  await wait(1000);
+  expect(all(c, 'effect').filter((e) => e.key === 'tell.home-on-signal')).toEqual([]);
+  createContext(core(), 'h-combat').effect(ear!.id, 'damage', { amount: 50, kind: 'pierce', source: c.id, player: c.id });
+  await c.next('effect', (e) => e.key === 'tell.home-on-signal');
   await c.command('combat.test', 'clear');
 });
 
@@ -633,21 +833,30 @@ test('a merchant sells what he has at the price he shows, and no intent does bet
   const mine = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === cell ? [[id, i] as const] : [])))[0]!;
   await refused('shop.notMine', () => c.send('shop.sell', { npc, container: mine[0], slot: mine[1], qty: 1, revision: sheet.revision }));
 
-  // A worn blade is sold for what is left of it, and that is the price shown. The one of the belt goes first.
+  // Some of a pile, and keep the rest: the price is the one both sides count.
+  await give(c, 'honey', 8);
+  c.send('shop.open', { npc });
+  const some = await c.next('shop.open', (s) => s.buys.some((b) => b.item === item('honey')));
+  const { each } = some.buys.find((b) => b.item === item('honey'))!;
+  const [jar, at3, purse] = [...[...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item('honey') ? [[id, i] as const] : [])))[0]!, c.count(cell)];
+  c.send('shop.sell', { npc, container: jar, slot: at3, qty: 3, revision: some.revision });
+  await c.until('three sold', () => c.count(item('honey')) === 5 && c.count(cell) === purse + paid(each, 3));
+
+  // A worn blade is sold for what is left of it, and that is the price shown. The one in hand goes last.
   await c.command('combat.test', 'merchant', 'gunsmith', -1);
   const smith = await c.until('the gunsmith', () => [...c.entities].find(([, e]) => e.kind === 'npc' && e.comps.pos && e.comps.pos.x < c.pos.x)?.[0]);
   await wield(c, 'sabre');
   await give(c, 'sabre', 1);
-  const belt = real(c).containers.find((b) => b.kind === 'hotbar')!;
-  const worn = belt.slots.findIndex((s) => s?.item === item('sabre'));
-  createContext(core(), 'h-combat').inventory.patch(belt, worn, { wear: Math.round(content.items.need('sabre').weapon!.durability / 3) });
+  const bag = real(c).containers.find((b) => b.kind === 'bag')!;
+  const worn = bag.slots.findIndex((s) => s?.item === item('sabre'));
+  createContext(core(), 'h-combat').inventory.patch(bag, worn, { wear: Math.round(content.items.need('sabre').weapon!.durability / 3) });
   const [had, whole] = [c.count(cell), Math.floor(content.items.need('sabre').value! * content.merchants.need('gunsmith').buys.rate)];
   c.log.length = 0;
   c.send('shop.open', { npc: smith });
   const his = await c.next('shop.open');
   const shown = his.buys.find((b) => b.item === item('sabre'))!.price.qty;
   expect(shown).toBeLessThan(whole / 2);
-  c.send('shop.sell', { npc: smith, container: belt.id, slot: worn, qty: 1, revision: his.revision });
+  c.send('shop.sell', { npc: smith, container: bag.id, slot: worn, qty: 1, revision: his.revision });
   await c.until('paid', () => c.count(cell) === had + shown);
   await c.command('tp', at.x - 12, at.y, -1);
   await c.until('far', () => distance(c.pos, at) > 10);
@@ -687,4 +896,41 @@ test('a city has its counters and the country its beasts, none born in sight; in
   // Asked twice, nobody stands there twice.
   await c.command('combat.test', 'wild');
   expect(counters()).toHaveLength(trades.length);
+});
+
+test('a place is kept by its people: not at somebody\'s home, nor in a room, nor under his eyes; and again three hours after it was emptied', async () => {
+  const c = await TestClient.guest(game.ports[0]!, { x: border.x - 200, y: border.y });
+  clients.push(c);
+  const zone = core().world.zones.get(zoneIdAt(c.pos.x, c.pos.y))!;
+  const [x0, y0] = [Math.floor(border.x) - ZONE_TILES, Math.floor(border.y / ZONE_TILES) * ZONE_TILES];
+  const open = (x: number): Vec => {
+    for (let y = 40; y < 200; y++) if (core().world.tile(x0 + x, y0 + y, 0)?.object === 0 && !core().world.blocked(x0 + x, y0 + y, 0)) return { x: x0 + x + 0.5, y: y0 + y + 0.5 };
+    throw new Error('no free ground');
+  };
+  const post = (at: Vec): void => void (zone.pois as Poi[]).push({ kind: 'camp', ...at, level: 0, radius: 10 });
+  const people = (at: Vec) => core().world.near({ ...at, level: 0 }, 22, 'mob').filter((m) => content.mobs.byId(m.def)?.faction !== 'wild' && content.mobs.byId(m.def)?.faction !== 'machine');
+  const go = async (at: Vec): Promise<void> => {
+    await c.command('tp', at.x, at.y, 0);
+    await c.until('there', () => distance(c.pos, at) < 2);
+  };
+  // In the house of the middle.
+  const inside = Array.from({ length: 36 }, (_, n) => ({ x: x0 + ZONE_TILES / 2 - 3 + (n % 6) + 0.5, y: y0 + ZONE_TILES / 2 - 3 + Math.floor(n / 6) + 0.5 })).find((at) => core().world.roomOf({ ...at, level: 0 }) && !core().world.blocked(Math.floor(at.x), Math.floor(at.y), 0))!;
+  const [mine, seen, home, free] = [open(60), open(140), inside, open(330)];
+  answers('claim', (at: Vec) => (distance(at, mine) < 12 ? { entity: 1, owner: c.id } : undefined));
+  await c.command('combat.test', 'wild');
+  await go(seen);
+  for (const at of [mine, seen, home, free]) post(at);
+  await c.until('the free one', () => people(free).length > 1, 20_000);
+  expect([people(mine).length, people(seen).length]).toEqual([0, 0]);
+  expect(people(home).every((m) => !core().world.roomOf(m.pos))).toBe(true);
+  await go({ x: seen.x + 60, y: seen.y });
+  await c.until('behind his back', () => people(seen).length > 1, 20_000);
+
+  const ctx = createContext(core(), 'h-combat');
+  for (const m of people(free)) ctx.effect(m.id, 'damage', { amount: 9999, kind: 'blade', source: c.id, player: c.id });
+  await wait(6000);
+  expect(people(free)).toEqual([]);
+  for (const k of game.cores) k.clock.set({ game: k.clock.now() + 4 * 3_600_000, real: Date.now(), scale: 1 });
+  await c.until('back', () => people(free).length > 1, 20_000);
+  answers('claim', () => undefined);
 });

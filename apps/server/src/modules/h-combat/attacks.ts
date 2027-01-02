@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
-import { type DamageKind, FLAG, type ItemDef, type Pos, type Vec, type WeaponDef, clampY, deltaX, distance, lineClear, reaches, wrapX } from '@bml/shared';
-import { BLOCK, SHOT_CHARGE, SNEAK_SPEED, THROWN, ahead, blast, capacityOf, dirOf, inCone, loadedIn, nextBlow, offLane, unit, weaponOf } from '@bml/shared/rules/h-combat/index';
+import { type DamageKind, FLAG, type ItemDef, type Pos, type Vec, type WeaponDef, clampY, deltaX, distance, lineClear, reaches, wrapX, zoneIdAt } from '@bml/shared';
+import { BLOCK, SHOT_CHARGE, SNEAK_SPEED, THROWN, ahead, blast, capacityOf, dirOf, inCone, loadedIn, nextBlow, offLane, roundsIn, sneaks, unit, weaponOf } from '@bml/shared/rules/h-combat/index';
 import type { Container, Entity, Player, ServerContext } from '../../core/api.ts';
 import type { Fighting } from './damage.ts';
 
@@ -43,7 +43,11 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
     if (!h || !full || ctx.rng.chance(0.02 * skill(p, key))) return;
     const left = (h.wear ?? full) - 1;
     if (left > 0) return ctx.inventory.patch(h.container, h.slot, { wear: left });
-    ctx.inventory.takeSlot(h.container, h.slot, 1);
+    const broken = ctx.inventory.takeSlot(h.container, h.slot, 1)!;
+    for (const rounds of roundsIn(h.def, broken)) {
+      const over = ctx.inventory.give(p, rounds);
+      if (over) ctx.inventory.drop(p.pos, [{ ...rounds, qty: over }]);
+    }
     ctx.toast(p.id, 'warning', 'combat.broken', { item: { t: 'item', v: h.def.id } });
   }
   /** Cooldown, state: false when the blow must be forgotten. */
@@ -84,26 +88,35 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
   });
   function strike(e: Entity, damage: Parameters<typeof ctx.effect<'damage'>>[2], push: number, from: Vec): void {
     const u = unit(dirOf(from, e.pos));
-    // First: whoever dies of it falls where he was sent. Not someone who cannot be touched.
-    ctx.effect(e.id, 'damage', damage);
-    if (push && (e.kind === 'mob' || e.kind === 'animal' || (e.kind === 'player' && damage.player === undefined))) ctx.effect(e.id, 'knockback', { x: u.x * push, y: u.y * push });
+    // Between players, only a blast pushes: one would strike somebody out of one's own reach.
+    const moves = push && (e.kind === 'mob' || e.kind === 'animal' || (e.kind === 'player' && damage.player === undefined));
+    ctx.effect(e.id, 'h-combat.blow', { damage, ...(moves && { push: { x: u.x * push, y: u.y * push } }) });
   }
   function block(p: Player, on: boolean): void {
-    const s = stance(p);
-    const h = held(p);
-    if (on && (!able(p) || !(h?.def.weapon || h?.def.tool) || h.def.weapon?.ranged || now() < fighter(p).ready - 300)) return;
-    s.blocking = on ? now() : undefined;
+    const [s, f, t] = [stance(p), fighter(p), now()];
+    if (on) {
+      const h = held(p);
+      // Said again while it is up, it changes nothing.
+      if (s.blocking !== undefined || !able(p) || !(h?.def.weapon || h?.def.tool) || h.def.weapon?.ranged || t < f.ready - 300) return;
+      s.blocking = t >= f.parry ? t : 0;
+      f.parry = t + BLOCK.againMs;
+    } else s.blocking = undefined;
+    ctx.entities.flag(p, 'guarding', on);
     ctx.entities.speed(p, 'block', on ? BLOCK.speed : 1);
   }
+  fight.lower = (p) => block(p, false);
   ctx.intent('attack.block', (p, { on }) => block(p, on));
+  const bend = (p: Player): void => ctx.entities.speed(p, 'sneak', (p.comps.flags ?? 0) & FLAG.sneaking ? SNEAK_SPEED : 1);
   ctx.intent('sneak', (p, { on }) => {
     ctx.entities.flag(p, 'sneaking', on);
-    ctx.entities.speed(p, 'sneak', on ? SNEAK_SPEED : 1);
+    bend(p);
   });
-  // What the hands did stays behind: only the flags travel.
-  ctx.events.on('player.arrived', ({ player }) => {
+  // The flags are saved and travel; what the hands did stays behind, and so does the pace after a disconnection.
+  for (const back of ['player.arrived', 'player.entered'] as const) ctx.events.on(back, ({ player }) => {
     const p = ctx.players.get(player);
-    if (p) ctx.entities.speed(p, 'block', 1);
+    if (!p) return;
+    block(p, false);
+    bend(p);
   });
 
   // ---- From afar -----------------------------------------------------------------------------------------------------
@@ -209,7 +222,7 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
     s.last = 'ranged';
     play(p, 'shoot', dir);
     const level = skill(p, 'ranged');
-    const spread = ranged.spread * (1 - 0.02 * level) * (p.comps.flags! & FLAG.sneaking ? 0.6 : 1);
+    const spread = ranged.spread * (1 - 0.02 * level) * (sneaks(p.comps) ? 0.6 : 1);
     const damage = (h.def.weapon!.damage + (bullet.ammo?.damage ?? 0)) * (1 + 0.01 * level);
     for (let n = ranged.pellets ?? 1; n > 0; n--) fire({ at: p.pos, dir: dir + (ctx.rng.next() * 2 - 1) * spread, left: h.def.weapon!.range, speed: ranged.speed, damage, kind: h.def.weapon!.kind, source: p.id, player: p.id, push: ranged.pellets ? 0.3 : 0.5, ...(['arrow', 'bolt'].includes(ranged.ammo) && { item: bullet.id }) }, bullet.key);
     wear(p, 'ranged');
@@ -223,6 +236,7 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
     shots.push(shot);
     ctx.sendNear(shot.at, 48, 'effect', { key: `shot.${looks}`.slice(0, 32), pos: shot.at, dir: Math.round(shot.dir) & 255, power: Math.min(Math.round(shot.left * 4), 255) });
   }
+  const ours = (at: Vec): boolean => [...ctx.zones.list()].some((z) => z.id === zoneIdAt(at.x, at.y));
   function fly(s: Shot, dt: number): boolean {
     const go = Math.min((s.speed * dt) / 1000, s.left);
     let end = s.at;
@@ -245,7 +259,13 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
     s.at = end;
     s.left -= gone;
     if (!hit && !wall && s.left > 0.01) return true;
-    if (s.item && ctx.rng.chance(0.5)) ctx.inventory.drop(hit ? hit.pos : { ...ahead(end, s.dir + 128, wall ? 0.6 : 0), level: end.level }, [{ item: s.item, qty: 1 }]);
+    if (s.item && ctx.rng.chance(0.5)) {
+      // shortcut: nothing can be put down in the ground of another process, it is found on this side of the border; a message to the owner if that is ever noticed.
+      let back = wall && !hit ? 0.6 : 0;
+      const fell = (): Pos => ({ ...ahead(hit ? hit.pos : end, s.dir + 128, back), level: end.level });
+      while (!ours(fell()) && back < 40) back += 0.5;
+      if (ours(fell())) ctx.inventory.drop(fell(), [{ item: s.item, qty: 1 }]);
+    }
     if (wall) ctx.sendNear(end, 24, 'effect', { key: 'impact', pos: end, dir: Math.round(s.dir) & 255, power: 90 });
     return false;
   }
@@ -300,8 +320,8 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
       if (!amount) continue;
       if ((LIVING as readonly string[]).includes(near.kind)) {
         if (!ctx.canPerceive(b.to, near) || !ctx.tiles.sight(b.to, near.pos)) continue;
-        ctx.effect(near.id, 'damage', { amount, kind, ...by });
-        if (!how.burnMs) ctx.effect(near.id, 'knockback', { x: unit(dirOf(b.to, near.pos)).x * 2, y: unit(dirOf(b.to, near.pos)).y * 2 });
+        const u = unit(dirOf(b.to, near.pos));
+        ctx.effect(near.id, 'h-combat.blow', { damage: { amount, kind, ...by }, ...(!how.burnMs && { push: { x: u.x * 2, y: u.y * 2 } }) });
       } else if ((near.kind === 'vehicle' || (near.kind === 'structure' && near.comps.build?.owner !== undefined)) && ctx.tiles.sight(b.to, near.pos)) ctx.effect(near.id, 'damage', { amount: amount * how.breaks, kind, ...by });
     }
     if (how.burnMs) fires.push({ at: b.to, radius: how.radius, until: t + how.burnMs, next: t + 1000, player: b.player });
@@ -312,19 +332,29 @@ export function attacks(ctx: ServerContext, fight: Fighting, noise: (at: Pos, ti
   function burn(f: Fire, t: number): boolean {
     if (t >= f.next) {
       f.next += 1000;
-      for (const e of ctx.entities.near(f.at, f.radius + 1)) if ((LIVING as readonly string[]).includes(e.kind) && distance(f.at, e.pos) <= f.radius) ctx.effect(e.id, 'damage', { amount: 5, kind: 'fire', source: f.player, player: f.player });
+      for (const e of ctx.entities.near(f.at, f.radius + 1)) if ((LIVING as readonly string[]).includes(e.kind) && distance(f.at, e.pos) <= f.radius && ctx.canPerceive(f.at, e) && ctx.tiles.sight(f.at, e.pos)) ctx.effect(e.id, 'damage', { amount: 5, kind: 'fire', source: f.player, player: f.player });
     }
     return t < f.until;
+  }
+
+  /** One at a time: a shot that fails does not take the others with it. What it sets off waits for the next tick. */
+  function each<T>(list: T[], goesOn: (x: T) => boolean): void {
+    for (const x of list.splice(0)) {
+      try {
+        if (goesOn(x)) list.push(x);
+      } catch (error) {
+        ctx.log('error', 'a shot failed', { error: String(error) });
+      }
+    }
   }
 
   return {
     fire,
     opaque,
     tick(t: number, dt: number): void {
-      // What a shot sets off may fire again: it joins the list for the next tick.
-      shots.push(...shots.splice(0).filter((x) => fly(x, dt)));
-      bombs.push(...bombs.splice(0).filter((x) => bomb(x, t)));
-      fires.push(...fires.splice(0).filter((x) => burn(x, t)));
+      each(shots, (x) => fly(x, dt));
+      each(bombs, (x) => bomb(x, t));
+      each(fires, (x) => burn(x, t));
       for (const p of ctx.players.list()) {
         const st = stance(p);
         const h = ctx.inventory.held(p);

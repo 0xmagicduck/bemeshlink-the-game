@@ -46,8 +46,6 @@ export function ground(tell: Tell, dir: number, range: number): Cell[] {
   }
   return out;
 }
-/** A boar that has lowered its head: same mark as the bosses, without a name. */
-export const RUN: Tell = { shape: 'lane', wide: 0.6, push: 0 };
 
 /** Where a shot stops being drawn: on the first body it touches. */
 export const touched = (at: Vec, dir: number, step: number, bodies: Iterable<Body>, except: number | undefined): Body | undefined => {

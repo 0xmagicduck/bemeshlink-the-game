@@ -1,7 +1,7 @@
 import { content, stackSize } from '@bml/content';
 import { BEHAVIORS } from '@bml/content/e-content/creatures';
 import { type BossDef, FLAG, type ItemStack, MOVE_STEP_MS, type MobDef, type PartialComponents, type Pos, type Rng, type Vec, clampY, distance, isNight, lineClear, regionOf, stepMovement, wrapX, zoneIdAt } from '@bml/shared';
-import { SPAWN_RING, ahead, dirOf, inCone, turnBetween, windupOf } from '@bml/shared/rules/h-combat/index';
+import { ARENA_EDGE, RUN, RUN_TILES, SPAWN_RING, SPAWN_UNDER, ahead, dirOf, inCone, sneaks, struck, turnBetween, windupOf } from '@bml/shared/rules/h-combat/index';
 import type { Entity, Player, ServerContext } from '../../core/api.ts';
 import type { Attacks } from './attacks.ts';
 import { type Creature, type Damage, towards } from './damage.ts';
@@ -18,7 +18,7 @@ export type Brain = {
   mode: string; until: number;
   strike: { at: number; dir: number; amount: number } | undefined; cool: number; stun: number;
   calmAt: number; stuck: number; detour: { dir: number; until: number } | undefined;
-  carries: number | undefined; shots: number; asleep: number; seq: number; post: boolean; lastPrey: Vec | undefined;
+  carries: number | undefined; shots: number; /** Of its run, in tiles */ left: number; asleep: number; seq: number; post: boolean; lastPrey: Vec | undefined;
 };
 /** They go over what stands on the ground. */
 const FLIES = new Set(['pheasant', 'duck', 'crow', 'parcel-drone', 'cave-bat']);
@@ -70,29 +70,29 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     if (!e) return undefined;
     const b: Brain = {
       e, def, radius: def.radius ?? 0.35, home: more.home ?? at, group: more.group ?? e.id, size: more.size ?? 1, side: rng.chance(0.5) ? 1 : -1, go: undefined, pace: 1, next: now() + rng.int(0, 500), target: undefined, lost: 0, mode: '', until: 0,
-      strike: undefined, cool: 0, stun: 0, calmAt: 0, stuck: 0, detour: undefined, carries: undefined, shots: 0, asleep: 0, seq: 0, post: !!more.post, lastPrey: undefined,
+      strike: undefined, cool: 0, stun: 0, calmAt: 0, stuck: 0, detour: undefined, carries: undefined, shots: 0, left: 0, asleep: 0, seq: 0, post: !!more.post, lastPrey: undefined,
     };
     brains.set(e.id, b);
     (groups.get(b.group) ?? groups.set(b.group, new Set()).get(b.group)!).add(e.id);
     return b;
   }
   /** A group around a place, each where he can stand. */
-  function band(def: MobDef, at: Pos, count: number, post = false): Brain[] {
+  function band(def: MobDef, at: Pos, count: number, post = false, fits = nobodys): Brain[] {
     const group = ctx.newId();
     const out: Brain[] = [];
     for (let i = 0; i < count; i++) {
-      const spot = freeNear(at, i ? 3 : 1.5, FLIES.has(def.key));
+      const spot = freeNear(at, i ? 3 : 1.5, FLIES.has(def.key), fits);
       const b = spot && spawn(def, spot, { group, size: count, home: at, post });
       if (b) out.push(b);
     }
     return out;
   }
-  function freeNear(at: Pos, spread: number, flies = false): Pos | undefined {
+  function freeNear(at: Pos, spread: number, flies = false, fits: (at: Pos) => boolean = () => true): Pos | undefined {
     for (let n = 0; n < 24; n++) {
       const r = n < 2 ? 0 : spread * (1 + n / 8) * Math.sqrt(rng.next());
       const a = rng.int(0, 255);
       const to = { ...ahead(at, a, r), level: at.level };
-      if (!blocked(Math.floor(to.x), Math.floor(to.y), at.level) || (flies && open(Math.floor(to.x), Math.floor(to.y), at.level))) return to;
+      if ((!blocked(Math.floor(to.x), Math.floor(to.y), at.level) || (flies && open(Math.floor(to.x), Math.floor(to.y), at.level))) && fits(to)) return to;
     }
     return undefined;
   }
@@ -133,7 +133,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
 
   // ---- Senses ---------------------------------------------------------------------------------------------------------
   const alive = (p: Entity | undefined): p is Entity => !!p && p.comps.hp?.now !== 0 && !((p.comps.flags ?? 0) & (FLAG.dead | FLAG.invulnerable));
-  const awareness = (p: Entity, sight: number): number => sight * ((p.comps.flags ?? 0) & FLAG.sneaking ? 0.45 : 1);
+  const awareness = (p: Entity, sight: number): number => sight * (sneaks(p.comps) ? 0.45 : 1);
   /** People it knows are there, the nearest first. */
   function people(b: Brain, sight = b.def.sight): Entity[] {
     return ctx.entities.near(b.e.pos, sight, 'player')
@@ -219,8 +219,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   function sweep(b: Brain, dir: number, range: number, arc: number, amount: number, kind: Damage['kind'], push: number): Entity[] {
     const hit = ctx.entities.near(b.e.pos, range + 1, 'player').filter((p) => alive(p) && inCone(b.e.pos, dir, p.pos, range, arc) && ctx.canPerceive(b.e, p) && clear(b.e.pos, p.pos));
     for (const p of hit) {
-      ctx.effect(p.id, 'damage', { amount, kind, source: b.e.id });
-      if (push) ctx.effect(p.id, 'knockback', towards(b.e.pos, p.pos, push));
+      ctx.effect(p.id, 'h-combat.blow', { damage: { amount, kind, source: b.e.id }, ...(push && { push: towards(b.e.pos, p.pos, push) }) });
     }
     return hit;
   }
@@ -230,13 +229,16 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   function chase(b: Brain, p: Entity, t: number, pace = 1, share = 1): void {
     b.pace = pace;
     b.lastPrey = p.pos;
-    if (distance(b.e.pos, p.pos) <= reach(b, p) - 0.25 && clear(b.e.pos, p.pos)) {
-      // Here is close enough: it does not climb on him.
-      b.go = undefined;
+    const way = clear(b.e.pos, p.pos);
+    // At arm's length, on its own side: it does not climb on him, nor hide him. One stops a third of a tile before a place.
+    const side = (off: number): Vec => ahead(p.pos, dirOf(p.pos, b.e.pos), reach(b, p) - off);
+    const d = distance(b.e.pos, p.pos);
+    if (d <= reach(b, p) - 0.25 && way) {
+      b.go = d < b.radius + 0.6 ? side(0) : undefined;
       return windup(b, p.pos, t, share);
     }
     mood(b, 'chasing');
-    b.go = p.pos;
+    b.go = way ? side(0.6) : p.pos;
   }
   /** Keeps the one it has as long as it can follow him. */
   function prey(b: Brain, seen: Entity[], t: number, leash = 40): Entity | undefined {
@@ -374,13 +376,18 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
         }
         return;
       }
-      chase(b, p, t, 1.1);
-      if (b.strike || b.go) return;
-      // Between two bites each goes round to his own side: nobody keeps four of them in front of him.
+      // Each has his own side: nobody keeps four of them in front of him.
       const mine = dirOf(p.pos, b.e.pos);
       const turn = ((dirOf(p.pos, all[0]!.e.pos) + (at * 256) / all.length - mine + 384) % 256) - 128;
       const off = reach(b, p) - 0.35;
-      if (Math.abs(turn) > 12 || distance(b.e.pos, p.pos) < off - 0.4) b.go = ahead(p.pos, mine + Math.min(Math.max(turn, -40), 40), off);
+      const round = ahead(p.pos, mine + Math.min(Math.max(turn, -40), 40), off);
+      // One is there already: to his own side first. Otherwise he bites, and goes round between two bites.
+      if (Math.abs(turn) > 12 && distance(b.e.pos, p.pos) < off + 1 && all.slice(0, at).some((m) => distance(m.e.pos, b.e.pos) < 0.8)) {
+        [b.go, b.pace] = [round, 1.1];
+        return mood(b, 'chasing');
+      }
+      chase(b, p, t, 1.1);
+      if (!b.strike && !b.go && Math.abs(turn) > 12) b.go = round;
     },
     ambush(b, seen, t) {
       const p = seen[0];
@@ -491,8 +498,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
       if (moved) [b.lastPrey, b.until] = [p.pos, t + 1800];
       // He stands still: that must be the address.
       if (!moved && t > b.until && t > b.cool) {
-        if (distance(b.e.pos, p.pos) > reach(b, p)) return void ((b.go = p.pos), (b.pace = 1.5), mood(b, 'chasing'));
-        return windup(b, p.pos, t);
+        return chase(b, p, t, 1.5);
       }
       [b.go, b.pace] = [ahead(p.pos, (t / 50 + b.e.id * 40) % 256, 5), 0.6];
       mood(b, 'alert');
@@ -636,7 +642,12 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     b.calmAt = t + 20_000;
     const from = d.source === undefined ? undefined : ctx.entities.get(d.source);
     b.carries = undefined;
-    if (!from || from.id === e.id || isBoss(b)) return void (d.source !== undefined && from?.kind === 'player' && (b.target ??= from.id));
+    if (!from || from.id === e.id) return;
+    if (isBoss(b)) {
+      // Whoever hurts it is in the fight, wherever he stands. Even blind, it feels where that came from.
+      if (from.kind === 'player') [b.target, b.lost, b.lastPrey] = [b.target ?? from.id, t + 6000, from.pos];
+      return;
+    }
     if (['flee', 'graze', 'burrow', 'flock'].includes(b.def.behavior)) for (const m of mates(b)) flee(m, from.pos, t, 5000);
     else if (b.def.key === 'crow') flee(b, from.pos, t, 5000);
     else if (b.def.behavior !== 'mow' && b.def.behavior !== 'patrol' && from.kind === 'player') {
@@ -648,7 +659,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   const creature: Creature = {
     calm: (e) => {
       const b = brains.get(e.id);
-      return !!b && b.target === undefined && ['calm', 'sleeping'].includes(e.comps.mood ?? 'calm');
+      return !!b && b.target === undefined && ['calm', 'sleeping'].includes(e.comps.mood ?? 'calm') && !(isBoss(b) && e.comps.hp!.now < b.def.hp);
     },
     hurt,
     died,
@@ -657,6 +668,10 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     push: (e) => {
       const b = brains.get(e.id);
       return !!b && b.radius < 0.75 && !isBoss(b);
+    },
+    beyond: (e, player) => {
+      const [b, p] = [brains.get(e.id), ctx.entities.get(player)];
+      return !!b && 'arena' in b.def && (!p || p.pos.level !== b.home.level || distance(p.pos, b.home) > b.def.arena.radius + ARENA_EDGE);
     },
   };
   ctx.onEffect('h-combat.stagger', (e, { ms }) => {
@@ -715,9 +730,16 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   /** Straight on, until something stops it. */
   function rush(b: Brain, t: number, dt: number): void {
     const dir = b.e.comps.dir ?? 0;
-    const hit = sweep(b, dir, 1 + b.radius, 40, (b.def as MobDef).attack.damage, (b.def as MobDef).attack.kind, 2.5);
-    if (hit.length || t > b.until) return void ([b.mode, b.go] = ['', undefined]);
-    if (step(b, ahead(b.e.pos, dir, 3), b.def.speed * 1.7, dt)) return;
+    const { damage, kind } = (b.def as MobDef).attack;
+    const from = b.e.pos;
+    const moved = step(b, ahead(from, dir, Math.min(3, b.left)), b.def.speed * 1.7, dt);
+    const gone = distance(from, b.e.pos);
+    b.left -= gone;
+    // By the very rule that drew the lane: whoever is out of it is out of reach.
+    const hit = ctx.entities.near(b.e.pos, 2, 'player').filter((p) => alive(p) && struck(RUN, from, dir, gone + b.radius, p.pos) && ctx.canPerceive(b.e, p) && clear(b.e.pos, p.pos));
+    for (const p of hit) ctx.effect(p.id, 'h-combat.blow', { damage: { amount: damage, kind, source: b.e.id }, push: towards(b.e.pos, p.pos, RUN.push) });
+    if (hit.length || t > b.until || (moved && b.left < 0.1)) return void ([b.mode, b.go] = ['', undefined]);
+    if (moved) return;
     stagger(b, 1800);
     ctx.sendNear(b.e.pos, 24, 'effect', { key: 'crash', pos: { ...ahead(b.e.pos, dir, 0.6), level: b.e.pos.level }, dir, power: 180 });
   }
@@ -737,7 +759,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
       }
       if (b.strike && t >= b.strike.at) {
         if (b.mode === 'aim') {
-          [b.strike, b.mode, b.until] = [undefined, 'run', t + 1100];
+          [b.strike, b.mode, b.until, b.left] = [undefined, 'run', t + 1500, RUN_TILES - b.radius];
           mood(b, 'attacking');
         } else land(b);
       }
@@ -761,6 +783,10 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
   // ---- Who lives where -----------------------------------------------------------------------------------------------
   /** Around a counter, people can breathe. */
   const safe = (at: Pos): boolean => ctx.entities.near(at, 22, 'npc').some((n) => content.merchants.byId(n.def));
+  /** In no room, at nobody's place, far from a counter: something wild may be there. */
+  const nobodys = (at: Pos): boolean => !(at.level >= 0 && ctx.roomOf(at)) && !ctx.ask('claim', at) && !safe(at);
+  /** Nobody there to see it come: so many tiles away, or behind the rock. */
+  const unseen = (at: Pos, tiles: number): boolean => ctx.entities.near(at, tiles, 'player').every((p) => at.level < 0 && distance(p.pos, at) > SPAWN_UNDER[0] && !ctx.tiles.sight(p.pos, at));
   function weights(p: Player, at: Pos, t: number): Record<string, number> {
     const biome = content.biomes.get(at.level < 0 ? 'underground' : (ctx.ask('biome', at) ?? ''));
     const table = (isNight(t, at.x) ? biome?.night : biome?.day) ?? {};
@@ -786,11 +812,11 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
     const around = ctx.entities.near(p.pos, 48, 'mob').length;
     const wildlife = ctx.replica('region').get(regionOf(zoneIdAt(p.pos.x, p.pos.y)))?.wildlife ?? 1;
     if (around >= CROWD * Math.min(Math.max(wildlife, 0.3), 2) || brains.size >= ZONE_MAX * 4) return;
-    const [near, far] = level < 0 ? [14, 30] : SPAWN_RING;
+    const [near, far] = level < 0 ? SPAWN_UNDER : SPAWN_RING;
     const at = { ...ahead(p.pos, rng.int(0, 255), rng.int(near, far)), level };
     const [x, y] = [Math.floor(at.x), Math.floor(at.y)];
     const ground = content.grounds.byId(ctx.tiles.get(x, y, level)?.ground ?? 0);
-    if (!ground || (level >= 0 && ground.cover) || blocked(x, y, level) || (level >= 0 && ctx.roomOf(at)) || ctx.ask('claim', at) || safe(at)) return;
+    if (!ground || (level >= 0 && ground.cover) || blocked(x, y, level) || !nobodys(at)) return;
     if (ctx.entities.near(at, near - 4, 'player').length || (level < 0 && ctx.tiles.sight(p.pos, at))) return;
     const table = weights(p, at, t);
     if (!Object.keys(table).length) return;
@@ -849,6 +875,7 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
 
   return {
     creature, brains, bosses, onDeath, air, spawn, band, freeNear, noise, tick, census, mates, people, mood, act, step, travel, wander, sweep, clear, alive, stagger, away, safe,
+    nobodys, unseen,
     report(): void {
       for (const [zone, counts] of killed) ctx.service('director').cast('report', { zone, counts });
       killed.clear();

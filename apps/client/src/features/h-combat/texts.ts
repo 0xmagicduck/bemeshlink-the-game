@@ -15,6 +15,7 @@ export const fr: Dictionary = {
   'protection.beginner': 'Cette personne débute. Personne ne peut la blesser.',
   'protection.clan': 'Vous êtes du même clan.',
   'protection.ally': 'Vos clans sont alliés.',
+  'combat.beyond': 'De si loin, rien ne l’atteint. Approchez.',
   'combat.own': 'C’est à vous. Démontez-le plutôt.',
   'combat.broken': 'Hors d’usage : {item}.',
   'combat.protectionLost': 'Vous avez attaqué quelqu’un. Désormais, les joueurs peuvent vous blesser.',
@@ -25,7 +26,7 @@ export const fr: Dictionary = {
   'combat.bossDown': '{name} a fait tomber {boss}.',
 
   'shop.title': 'Comptoir', 'shop.trade': 'Commercer', 'shop.buy': 'À vendre', 'shop.sell': 'Reprise', 'shop.what': 'Acheter ou vendre',
-  'shop.purse': 'Piles chargées dans votre sac', 'shop.left': 'il en reste {left}', 'shop.none': 'épuisé', 'shop.pay': 'Acheter pour {price}', 'shop.short': 'Il vous manque {missing} piles', 'shop.soldFor': 'Vendre pour {price}', 'shop.noPrice': 'N’en vaut pas une pile', 'shop.pick': 'Choisissez. Le prix est en piles chargées.', 'shop.fewer': 'Un lot de moins', 'shop.more': 'Un lot de plus',
+  'shop.purse': 'Piles chargées dans votre sac', 'shop.left': 'il en reste {left}', 'shop.none': 'épuisé', 'shop.pay': 'Acheter pour {price}', 'shop.short': 'Piles manquantes : {missing}', 'shop.soldFor': 'Vendre pour {price}', 'shop.noPrice': 'N’en vaut pas une pile', 'shop.pick': 'Choisissez. Le prix est en piles chargées.', 'shop.fewer': 'Un lot de moins', 'shop.more': 'Un lot de plus', 'shop.all': 'Tout', 'shop.fewerSold': 'En vendre moins', 'shop.moreSold': 'En vendre plus', 'shop.inHand': 'dans votre main',
   'shop.nothing': 'Rien dans votre sac pour ce comptoir', 
   'shop.wants.baker': 'Ici, on reprend ce qui se mange.', 'shop.wants.tinker': 'Ici, on reprend le métal, les outils et ce qui peut resservir.', 'shop.wants.tuner': 'Ici, on reprend les pièces de radio, les antennes et les câbles.', 'shop.wants.gleaner': 'Ici, on reprend les trouvailles des ruines et les plans.', 'shop.wants.herbalist': 'Ici, on reprend les plantes, les remèdes et les graines.', 'shop.wants.outfitter': 'Ici, on reprend les tissus, le cuir et les vêtements.', 'shop.wants.gunsmith': 'Ici, on reprend les armes, les munitions et le minerai.', 'shop.wants.fuel-seller': 'Ici, on reprend le bois, le carburant et les batteries.',
   'shop.changed': 'Le prix vient de changer. Voici le nouveau.', 'shop.soldOut': 'Il n’en reste pas assez.', 'shop.tooDear': 'Pas assez de piles chargées.', 'shop.notMine': 'Ce n’est pas son affaire. Essayez un autre comptoir.', 'shop.worthless': 'Cela ne vaut pas une pile. Revenez avec davantage.',
@@ -48,6 +49,7 @@ export const en: Dictionary = {
   'protection.beginner': 'They are new here. Nobody can hurt them.',
   'protection.clan': 'You belong to the same clan.',
   'protection.ally': 'Your clans are allies.',
+  'combat.beyond': 'Nothing reaches it from so far. Go closer.',
   'combat.own': 'This is yours. Take it down instead.',
   'combat.broken': 'Worn out: {item}.',
   'combat.protectionLost': 'You attacked somebody. From now on, players can hurt you.',
@@ -58,7 +60,7 @@ export const en: Dictionary = {
   'combat.bossDown': '{name} brought down {boss}.',
 
   'shop.title': 'Counter', 'shop.trade': 'Trade', 'shop.buy': 'For sale', 'shop.sell': 'Buys', 'shop.what': 'Buy or sell',
-  'shop.purse': 'Charged cells in your bag', 'shop.left': '{left} left', 'shop.none': 'sold out', 'shop.pay': 'Buy for {price}', 'shop.short': 'You are {missing} cells short', 'shop.soldFor': 'Sell for {price}', 'shop.noPrice': 'Not worth one cell', 'shop.pick': 'Choose something. Prices are in charged cells.', 'shop.fewer': 'One lot fewer', 'shop.more': 'One lot more',
+  'shop.purse': 'Charged cells in your bag', 'shop.left': '{left} left', 'shop.none': 'sold out', 'shop.pay': 'Buy for {price}', 'shop.short': 'Cells missing: {missing}', 'shop.soldFor': 'Sell for {price}', 'shop.noPrice': 'Not worth one cell', 'shop.pick': 'Choose something. Prices are in charged cells.', 'shop.fewer': 'One lot fewer', 'shop.more': 'One lot more', 'shop.all': 'All', 'shop.fewerSold': 'Sell fewer', 'shop.moreSold': 'Sell more', 'shop.inHand': 'in your hand',
   'shop.nothing': 'Nothing in your bag for this counter', 
   'shop.wants.baker': 'This counter buys food.', 'shop.wants.tinker': 'This counter buys metal, tools and whatever can be used again.', 'shop.wants.tuner': 'This counter buys radio parts, antennas and cables.', 'shop.wants.gleaner': 'This counter buys finds from the ruins, and plans.', 'shop.wants.herbalist': 'This counter buys plants, remedies and seeds.', 'shop.wants.outfitter': 'This counter buys cloth, leather and clothes.', 'shop.wants.gunsmith': 'This counter buys weapons, ammunition and ore.', 'shop.wants.fuel-seller': 'This counter buys wood, fuel and batteries.',
   'shop.changed': 'The price has just changed. Here is the new one.', 'shop.soldOut': 'There are not enough left.', 'shop.tooDear': 'Not enough charged cells.', 'shop.notMine': 'Not their trade. Try another counter.', 'shop.worthless': 'That is not worth one cell. Come back with more.',

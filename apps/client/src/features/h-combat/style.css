@@ -1,8 +1,9 @@
 /* Hands. They keep the corner: in a fight, the thumb must not look for them. */
 .hud-hand > .hud-bottomRight:has(.fight) { order: 1; }
 .fight { position: relative; display: grid; gap: 0.5rem; justify-items: end; }
-.fight-side { display: none; gap: 0.5rem; }
-@media (any-pointer: coarse) { .fight-side { display: flex; } }
+.fight-side { display: flex; gap: 0.5rem; }
+/* With a keyboard, only what is under way: one must know why one is slow. */
+@media not (any-pointer: coarse) { .fight-side > :not([aria-pressed='true']) { display: none; } }
 .fight-button { position: relative; width: 3.5rem; height: 3.5rem; padding: 0; border: 0; border-radius: 3px; display: grid; place-content: center; justify-items: center; background: color-mix(in srgb, var(--ink) 92%, transparent); box-shadow: inset 0 -2px var(--contour); cursor: pointer; touch-action: none; user-select: none; -webkit-touch-callout: none; pointer-events: auto; }
 .fight-button span { position: relative; font-size: 0.8125rem; line-height: 1.1; }
 .fight-button[aria-pressed='true'] { background: var(--raise); box-shadow: inset 0 -3px var(--text); }
