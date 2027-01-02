@@ -48,6 +48,7 @@ export const PERSONAL: readonly Personal[] = [
   { table: 'clan_invites', column: 'player_id', take: 'expires_at, (SELECT name FROM clans c WHERE c.id = clan_id) AS clan', gone: 'delete' },
   { table: 'clan_invites', column: 'invited_by', gone: 'delete' },
   { table: 'war_participants', column: 'player_id', take: 'war_id', gone: 'delete' },
+  { table: 'stall_sales', column: 'owner_id', take: 'at, give, price', gone: { set: 'owner_id = 0' } },
   { table: 'stall_sales', column: 'buyer_id', take: 'at, give, price', gone: { set: "buyer = ''" } },
   { table: 'notices', column: 'author_id', take: 'kind, goods, price, place, published_at, expires_at', gone: 'delete' },
   { table: 'notice_receptions', column: 'player_id', take: 'heard_at', gone: 'delete' },
