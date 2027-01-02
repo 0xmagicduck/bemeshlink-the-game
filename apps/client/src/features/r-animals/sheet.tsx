@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { ANIMAL_GEAR, type AnimalDef, DAY_MS, isNight } from '@bml/shared';
-import { KEEPS } from '@bml/shared/rules/r-animals/index';
+import { KEEPS, nextTrust } from '@bml/shared/rules/r-animals/index';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { ClientEntity } from '../../core/api.ts';
@@ -44,6 +44,7 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
   const cure = s.carried((i) => !!content.items.byId(i)?.tags?.includes('medicine'));
   const hurt = !!info && (info.needs.health < 60 || (!!hp && hp.now < hp.max));
   const held = s.carried(() => true);
+  const next = info && nextTrust(def, info);
   const scent = def.talent === 'guard' && held && !s.feeds(def, held.stack.item) && !content.items.byId(held.stack.item)?.tags?.includes('medicine') ? held : undefined;
   const pigeon = def.talent === 'pigeon' && !young && !!info?.loft;
   // One lamp on the sheet: care first, then what there is to take.
@@ -68,12 +69,15 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
           {carrier && <Progress label={t('animals.need.breath')} value={carrier.energy} max={100} low={carrier.energy < 20} reading={t(word('breath', carrier.energy))} />}
         </div>
       )}
+      {next && !young && <p class="beast-note">{t('animals.nextMeals', { left: next.meals, minutes: def.taming.everyMinutes, goal: t(`animals.opens.${next.opens}`) })}</p>}
       <div class="beast-acts">
         {hurt && cure && <Button tone={tone('cure')} onClick={() => send('inv.useOn', { container: cure.container, slot: cure.slot, entity: e.id })}>{t('animals.cure', { item: item(cure.stack.item) })}</Button>}
         {ready.length > 0 && <Button tone={tone('harvest')} onClick={() => send('animal.harvest', { entity: e.id })}>{t('animals.harvest')}</Button>}
         {pigeon && <Button tone={tone('write')} onClick={() => ctx.ui.open('r-animals.write')}>{t('animals.write')}</Button>}
-        {!theirs && <Button tone={tone('feed')} onClick={() => send('animal.feed', { entity: e.id })}>{t('animals.feed')}</Button>}
-        <Button aria-pressed={led !== undefined && led === me} onClick={() => send('animal.lead', { entity: e.id, on: led !== me })}>{t(led === me ? 'animals.letGo' : theirs ? 'animals.askRope' : 'animals.lead')}</Button>
+        {!theirs && <Button tone={tone('feed')} onClick={() => s.feed(e)}>{t('animals.feed')}</Button>}
+        {/* Seen only when somebody could answer. */}
+        {(theirs ? ctx.state.entities.has(keeper) : !ctx.state.me.value?.comps.ride) && <Button tone={theirs ? 'primary' : 'plain'} aria-pressed={theirs ? undefined : led !== undefined && led === me} onClick={() => send('animal.lead', { entity: e.id, on: led !== me })}>{t(led === me ? 'animals.letGo' : theirs ? 'animals.askRope' : 'animals.lead')}</Button>}
+        {theirs && led === undefined && near && <Button tone="danger" onClick={() => void s.steal(e)}>{t('animals.steal')}</Button>}
         {scent && <Button onClick={() => send('inv.useOn', { container: scent.container, slot: scent.slot, entity: e.id })}>{t('animals.smell', { item: item(scent.stack.item) })}</Button>}
         {gear.includes('bags') && <Button onClick={() => (send('container.open', { entity: e.id }), ctx.ui.open('bag'))}>{t('animals.openBags')}</Button>}
       </div>
@@ -166,7 +170,7 @@ function Keeping({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
           class="beast-last"
           tone="danger"
           onClick={async () => {
-            if (await ctx.ui.confirm({ title: t('animals.slaughter.title', { who: s.nameOf(e) }), text: t('animals.slaughter.text'), confirm: t('animals.slaughter'), danger: true })) ctx.send('animal.slaughter', { entity: e.id });
+            if (await ctx.ui.confirm({ title: t('animals.slaughter.title'), text: t('animals.slaughter.text', { who: s.nameOf(e) }), confirm: t('animals.slaughter'), danger: true })) ctx.send('animal.slaughter', { entity: e.id });
           }}
         >
           {t('animals.slaughter')}
@@ -222,7 +226,7 @@ export function Mail({ s }: { s: Stock }) {
             <li key={l.id} class={l.mine ? 'letter letter-sent' : 'letter'}>
               <header>
                 <b>{l.mine ? t('animals.letter.mine', { loft: l.loft }) : t('animals.letter.from', { from: l.from })}</b>
-                <time dateTime={new Date(l.at).toISOString()}>{days < 1 ? t('animals.letter.today') : t('animals.letter.days', { n: days })}</time>
+                <time dateTime={new Date(l.at).toISOString()}>{days < 2 ? t(days < 1 ? 'animals.letter.today' : 'animals.letter.yesterday') : t('animals.letter.days', { n: days })}</time>
               </header>
               <p>{l.text}</p>
               {l.mine && <small>{t('animals.letter.flying')}</small>}

@@ -5,6 +5,15 @@ import { type AnimalState, CELL, CELL_GRASS, type Keep, WORN, ageOf, akin, appet
 import type { Entity, ServerContext, Zone } from '../../core/api.ts';
 import { type Farm, VOICE } from './farm.ts';
 
+declare module '@bml/shared/registry' {
+  interface BusMessages {
+    /** To the owner of the racks and troughs across a border: what an animal lacks on its own side. */
+    'animals.ask': { animal: number; def: number; yard: number[]; food: number; water: number; /** Animals that share it */ mouths: number };
+    /** Taken from them, for this animal. Lost if nobody hears it: a few armfuls, never an animal. */
+    'animals.ration': { animal: number; food: number; water: number };
+  }
+}
+
 /** Game time between two looks at the same animal. Everything in between is computed. */
 const LOOK_MS = 60_000;
 /** Buckets in a trough, and what rain and dew bring to it in a game day. */
@@ -13,6 +22,11 @@ const RAIN_PER_DAY = 6;
 /** Tiles to a pond or a stream. */
 export const DRINK_TILES = 12;
 const SPRING_MS = 10 * 60_000;
+/** What an animal reaches from where it stands. */
+const YARD_TILES = 16;
+/** Real time: what a neighbour takes to tell its side of a border, and to answer. */
+const MEET_MS = 1500;
+const ANSWER_MS = 3000;
 /** Loose animals in a zone of a landscape that has some, and the time before others come. */
 const HERDS = 5;
 const RESTOCK_MS = 3 * DAY_MS;
@@ -45,9 +59,9 @@ export function createLife(farm: Farm) {
   };
 
   // ---- What a place gives --------------------------------------------------------------------------------------------
-  const gear = (at: Pos, kind: 'food' | 'water'): Entity[] => ctx.entities.near(at, 16, 'structure').filter((e) => {
+  const gear = (at: Pos, kind: 'food' | 'water', across = false): Entity[] => ctx.entities.near(at, YARD_TILES, 'structure').filter((e) => {
     const a = content.structures.byId(e.def)?.animals;
-    return !e.ghost && !e.frozen && a?.trough === kind && distance(at, e.pos) <= (a.radius ?? 16);
+    return e.ghost === across && !e.frozen && a?.trough === kind && distance(at, e.pos) <= (a.radius ?? YARD_TILES);
   });
   const feeds = (def: AnimalDef, item: number): boolean => !!content.items.byId(item)?.tags?.some((t) => def.eats.includes(t));
   const stock = (racks: Entity[], def: AnimalDef): number => racks.reduce((n, r) => n + r.containers.reduce((m, c) => m + c.slots.reduce((k, s) => k + (s && feeds(def, s.item) ? s.qty : 0), 0), 0), 0);
@@ -70,6 +84,18 @@ export function createLife(farm: Farm) {
     const stage = Math.ceil((waterIn(trough).left / TROUGH_WATER) * 3);
     if (trough.comps.stage !== stage) ctx.entities.set(trough, { stage });
     ctx.touch(trough);
+  };
+  /** Empties the troughs in turn. Returns what was really drunk. */
+  const pour = (troughs: Entity[], qty: number): number => {
+    let drunk = 0;
+    for (const t of troughs) {
+      const w = waterIn(t);
+      const sip = Math.min(qty - drunk, Math.floor(w.left));
+      w.left -= sip;
+      drunk += sip;
+      showWater(t);
+    }
+    return drunk;
   };
   const wet = (at: Pos, tiles: number): boolean => {
     for (let y = -tiles; y <= tiles; y += 2) for (let x = -tiles; x <= tiles; x += 2) {
@@ -152,41 +178,82 @@ export function createLife(farm: Farm) {
     return Math.min(1, Math.max(0, (-4 - s.traits.hardiness / 8 - felt) / 25));
   };
 
+  // ---- Both sides of an edge --------------------------------------------------------------------------------------------
+  /**
+   * Is everything within its reach known here? A rack of a zone that sleeps next door would count as missing, and the animal starve
+   * beside it. Whoever sees this animal keeps those zones awake, so it only waits while nobody does.
+   */
+  const around = (e: Entity): 'asleep' | 'ours' | 'shared' => {
+    let shared = false;
+    for (const y of [0, -YARD_TILES, YARD_TILES]) for (const x of [0, -YARD_TILES, YARD_TILES]) {
+      const at = { x: wrapX(e.pos.x + x), y: clampY(e.pos.y + y) };
+      if (!ctx.tiles.get(Math.floor(at.x), Math.floor(at.y), e.pos.level)) return 'asleep';
+      shared ||= !here.has(zoneIdAt(at.x, at.y));
+    }
+    return shared ? 'shared' : 'ours';
+  };
+  /** What is missing here may stand on the other side: asked once, and waited for a moment. True while it waits. */
+  const askAcross = (e: Entity, lacks: { food: number; water: number }, mouths: number): boolean => {
+    const b = farm.brainOf(e);
+    if (b.order) return !b.order.came && performance.now() < b.order.until;
+    const yard = [...(lacks.food ? gear(e.pos, 'food', true) : []), ...(lacks.water ? gear(e.pos, 'water', true) : [])];
+    // shortcut: one neighbour is asked, the one of the first rack; all of them when a farm stands where three processes meet.
+    if (!yard.length) return false;
+    b.order = { food: 0, water: 0, came: false, until: performance.now() + ANSWER_MS };
+    ctx.bus.send({ owner: yard[0]!.id }, 'animals.ask', { animal: e.id, def: e.def, yard: yard.map((r) => r.id), ...lacks, mouths });
+    return true;
+  };
+  ctx.bus.on('animals.ask', ({ animal, def, yard, food, water, mouths }, from) => {
+    const eater = content.animals.byId(def);
+    const own = yard.map((id) => ctx.entities.get(id)).filter((r) => r !== undefined && !r.ghost && !r.frozen) as Entity[];
+    if (!eater) return;
+    const kind = (k: 'food' | 'water'): Entity[] => own.filter((r) => content.structures.byId(r.def)?.animals?.trough === k);
+    const [racks, troughs] = [kind('food'), kind('water')];
+    const meal = Math.min(food, Math.ceil(stock(racks, eater) / mouths));
+    empty(racks, eater, meal);
+    const left = troughs.reduce((n, t) => n + Math.floor(waterIn(t).left), 0);
+    ctx.bus.send({ process: from }, 'animals.ration', { animal, food: meal, water: pour(troughs, Math.min(water, Math.ceil(left / mouths))) });
+  });
+  ctx.bus.on('animals.ration', ({ animal, food, water }) => {
+    const order = farm.brains.get(animal)?.order;
+    if (order) Object.assign(order, { food, water, came: true });
+  });
+
   // ---- A look at one animal -------------------------------------------------------------------------------------------
   /** Brings it to the present: hunger, thirst, cold, illness, age. False when it is no longer there. */
   const look = (e: Entity): boolean => {
     const s = stateOf(e);
     if (!s) return true;
-    const [def, now] = [defOf(e), ctx.clock.now()];
+    const [def, now, b] = [defOf(e), ctx.clock.now(), farm.brainOf(e)];
+    const edge = around(e);
+    if (edge === 'asleep') return void delete b.met, true;
+    if (edge === 'shared' && performance.now() - (b.met ??= performance.now()) < MEET_MS) return true;
     const away = now - s.at;
     const wanted = appetite(def, s, now);
     const racks = wanted.food ? gear(e.pos, 'food') : [];
     const troughs = wanted.water ? gear(e.pos, 'water') : [];
     const field = wanted.food ? pasture(e, def) : undefined;
     // After an absence, those who share a rack have shared it all along: each in turn takes its part of what is left.
-    const mouths = away > DAY_MS / 2 ? Math.max(1, ctx.entities.near(e.pos, 16, 'animal').filter((a) => (stateOf(a)?.at ?? now) < now - DAY_MS / 2).length) : 1;
+    const late = away > DAY_MS / 2 ? ctx.entities.near(e.pos, YARD_TILES, 'animal').filter((a) => (stateOf(a)?.at ?? now) < now - DAY_MS / 2) : [];
+    const mouths = Math.max(1, late.length);
     const share = (n: number): number => Math.ceil(n / mouths);
     const rack = share(stock(racks, def));
     const grass = field ? field.cells.reduce((n, c) => n + grazed(field.land.grass[c], seasonOf(e.pos, now), s.at, now), 0) / mouths : 0;
     // Mice are not counted one by one.
     const prey = def.talent === 'ratter' ? wanted.food : 0;
     const drink = spring(e, now) ? Infinity : share(troughs.reduce((n, t) => n + Math.floor(waterIn(t).left), 0));
+    const lacks = { food: Math.max(0, wanted.food - rack - Math.floor(grass) - prey), water: Math.max(0, wanted.water - drink) };
+    if (edge === 'shared' && (lacks.food || lacks.water) && askAcross(e, lacks, Math.max(1, late.filter((a) => !farm.brains.get(a.id)?.order).length))) return true;
+    const sent = b.order ?? { food: 0, water: 0 };
+    delete b.order;
     // shortcut: the cold of an absence is the one of today, halved; the weather of the past when a player complains.
-    const keep: Keep = { food: rack + Math.floor(grass) + prey, water: drink, cold: coldAt(e, s) * (away > DAY_MS ? 0.5 : 1) };
+    const keep: Keep = { food: sent.food + rack + Math.floor(grass) + prey, water: sent.water + drink, cold: coldAt(e, s) * (away > DAY_MS ? 0.5 : 1) };
     const lived = live(def, s, now, keep);
-    const fromRack = Math.min(rack, lived.eaten);
+    const eaten = Math.max(0, lived.eaten - sent.food);
+    const fromRack = Math.min(rack, eaten);
     if (fromRack) empty(racks, def, fromRack);
-    if (field && lived.eaten > fromRack) graze(field, e, s, lived.eaten - fromRack - Math.min(prey, lived.eaten - fromRack), now);
-    if (drink !== Infinity) {
-      let qty = lived.drunk;
-      for (const t of troughs) {
-        const w = waterIn(t);
-        const sip = Math.min(qty, Math.floor(w.left));
-        w.left -= sip;
-        qty -= sip;
-        showWater(t);
-      }
-    }
+    if (field && eaten > fromRack) graze(field, e, s, eaten - fromRack - Math.min(prey, eaten - fromRack), now);
+    if (drink !== Infinity) pour(troughs, Math.max(0, lived.drunk - sent.water));
     const next = lived.state;
     if (s.keeper !== undefined && Math.floor(now / DAY_MS) !== Math.floor(s.at / DAY_MS)) {
       const crowd = farm.heads(e.pos, e.def) / (def.breeding?.perClaim ?? 20);
@@ -222,16 +289,17 @@ export function createLife(farm: Farm) {
     const [lo, hi] = def.breeding?.litter ?? [1, 1];
     const n = Math.max(1, Math.round(lo + (hi - lo) * ctx.rng.next() * (0.5 + s.traits.yield / 100)));
     const room = Math.max(1, (def.breeding?.perClaim ?? 99) - farm.heads(mother.pos, mother.def));
+    const brood = Math.min(n, room);
     const born = s.dueAt ?? ctx.clock.now();
     delete s.dueAt;
     delete s.sire;
     farm.store(mother, s);
-    for (let i = 0; i < Math.min(n, room); i++) {
+    for (let i = 0; i < brood; i++) {
       const young = { ...farm.fresh(mother.pos, inherit(s.traits, sire.traits, kin, def.coats, ctx.rng), born), trust: 25, food: 100, water: 100, parents: [mother.id, ...(sire.id ? [sire.id] : [])], names: [mother.comps.animal?.name, sire.name].filter((n) => n !== undefined), at: ctx.clock.now() };
       const e = farm.spawn(def, mother.pos, young);
       if (e && s.keeper) farm.gained(e, young, s.keeper, 'born');
     }
-    if (s.keeper) farm.tell(s.keeper, n > 1 ? 'animals.litter' : 'animals.born', { who: farm.nameOf(mother), count: Math.min(n, room) }, 'success');
+    if (s.keeper) farm.tell(s.keeper, brood > 1 ? 'animals.litter' : 'animals.born', { who: farm.nameOf(mother), count: brood }, 'success');
   };
 
   // ---- Strays ------------------------------------------------------------------------------------------------------------
@@ -273,7 +341,7 @@ export function createLife(farm: Farm) {
   const landscapes = new Map<number, Uint8Array>();
   ctx.zones.onLoad((zone) => {
     here.set(zone.id, zone);
-    for (const e of ctx.zones.entities(zone)) if (e.kind === 'animal' && e.comps.animal?.led) farm.show(e, { led: undefined });
+    for (const e of ctx.zones.entities(zone)) if (e.kind === 'animal' && e.comps.animal?.led) farm.rope(e, undefined);
   });
   ctx.zones.onLevel((zone, level, terrain) => {
     if (level !== 0) return;

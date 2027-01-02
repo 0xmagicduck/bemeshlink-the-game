@@ -38,6 +38,8 @@ export type AnimalState = {
   /** 0..100, of a mount, at the date `restedAt`. */
   stamina: number;
   restedAt: number;
+  /** A fright holds it back until then. Kept here, for it may cross a border meanwhile. */
+  calmAt?: number;
   /** Loft where a pigeon was raised, the only place it flies to, and who raised it there. */
   nest?: Pos & { loft: number; name: string; raiser: number };
   /** Since when it has lived beside the one that could become its own. */
@@ -116,9 +118,16 @@ export const holdsDays = (s: AnimalState): number => RESERVES_DAYS + 100 / (6 * 
 export const fallsIll = (s: AnimalState, crowd: number, old: boolean, draw: number): boolean =>
   !s.ill && draw < (0.01 + (s.water < 20 || s.food < 20 ? 0.06 : 0) + (s.warmth < 50 ? 0.06 : 0) + (old ? 0.03 : 0) + Math.max(0, crowd - 1) * 0.1) * (1.6 - s.traits.hardiness / 100);
 
+type Trusting = { trust: number; traits: Pick<AnimalTraits, 'temper'> };
+const trustOfMeal = (def: AnimalDef, s: Trusting, skill: number): number => def.taming.trust * (1 + skill * 0.02) * (0.75 + s.traits.temper / 200);
 /** Trust for one meal from the hand. Nothing more until `everyMinutes` have passed: it eats, and waits to see. */
-export const trustGained = (def: AnimalDef, s: AnimalState, now: number, skill = 0): number =>
-  now - s.fedAt < def.taming.everyMinutes * 60_000 ? 0 : def.taming.trust * (1 + skill * 0.02) * (0.75 + s.traits.temper / 200);
+export const trustGained = (def: AnimalDef, s: AnimalState, now: number, skill = 0): number => (now - s.fedAt < def.taming.everyMinutes * 60_000 ? 0 : trustOfMeal(def, s, skill));
+/** What more trust will open, and how many meals that count it still takes. Nothing once it has all been earned. */
+export function nextTrust(def: AnimalDef, s: Trusting, skill = 0): { opens: 'keeps' | 'mates' | 'tack' | 'rides'; meals: number } | undefined {
+  const steps = [['keeps', KEEPS], [def.carrier ? 'tack' : 'mates', TRUSTS], ['rides', def.carrier?.trust ?? 0]] as const;
+  const next = steps.find(([, trust]) => s.trust < trust);
+  return next && { opens: next[0], meals: Math.ceil((next[1] - s.trust) / trustOfMeal(def, s, skill)) };
+}
 
 /** Closer than cousins: same animal, parent and child, or a parent in common. */
 export const akin = (a: { id: number; parents: number[] }, b: { id: number; parents: number[] }): boolean =>
@@ -177,15 +186,17 @@ export const grazed = (cell: Cell | undefined, season: number, since: number, no
   cell && cell.at >= now ? cell.left : grassAt(cell, season, Math.max(since, cell?.at ?? since)) + grown(season, now - Math.max(since, cell?.at ?? since));
 
 // ---- Mounts --------------------------------------------------------------------------------------------------------
-export const STAMINA_TILES = 1500;
-/** Running drains it over `STAMINA_TILES`, rest gives it back in a third of a game day. */
+export const STAMINA_TILES = 3000;
+/** A mount slows down under this breath: it is told, and shown. */
+export const WINDED = 25;
+/** Running drains it over `STAMINA_TILES`, a halt gives it back in ten minutes. */
 export const tired = (def: AnimalDef, s: AnimalState, tiles: number, now: number): number => {
-  const rest = tiles > 0 ? 0 : (Math.max(0, now - s.restedAt) / DAY_MS) * 300;
+  const rest = tiles > 0 ? 0 : Math.max(0, now - s.restedAt) / 6000;
   return clamp(s.stamina + rest - (tiles / STAMINA_TILES) * 100 * (100 / (def.carrier?.stamina ?? 100)) * (1.5 - s.traits.hardiness / 100));
 };
 /** What slows a mount: tired, hungry or hurt, bareback, or a load pulled without a harness. */
 export const mountFactor = (s: AnimalState, gear: readonly string[], ridden: boolean, tows: boolean): number =>
-  (s.stamina <= 0 ? 0.45 : s.stamina < 25 ? 0.75 : 1) * (s.food <= 0 || s.water <= 0 || s.health < 30 ? 0.6 : 1) * (ridden && !gear.includes('saddle') ? 0.85 : 1) * (tows && !gear.includes('harness') ? 0.55 : 1);
+  (s.stamina <= 0 ? 0.45 : s.stamina < WINDED ? 0.75 : 1) * (s.food <= 0 || s.water <= 0 || s.health < 30 ? 0.6 : 1) * (ridden && !gear.includes('saddle') ? 0.85 : 1) * (tows && !gear.includes('harness') ? 0.55 : 1);
 
 /** What a fright does. It is braver with a good temper and a rider it knows. */
 export function startle(s: AnimalState, strength: number): 'calm' | 'balks' | 'throws' {

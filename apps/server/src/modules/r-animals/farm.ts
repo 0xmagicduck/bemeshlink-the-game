@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type AnimalDef, type ItemStack, type Pos, type Vec, distance, reaches } from '@bml/shared';
+import { type AnimalDef, CHUNK_TILES, type ItemStack, type Pos, type Vec, distance, reaches } from '@bml/shared';
 import { type AnimalState, type AnimalTraits, KEEPS, ageOf, isAdult } from '@bml/shared/rules/r-animals/index';
 import type { Entity, Player, ServerContext, Spawn, TextParams } from '../../core/api.ts';
 
@@ -13,8 +13,8 @@ export const YARD = 24;
 /** What an animal is about, in memory only: it may forget it. */
 export type Brain = {
   goal?: Pos; /** Tiles per second */ pace: number; /** Runs there whatever is on the way */ fleeing?: boolean; /** Game time of its next idea */ until: number;
-  /** When it barked last, and when it was scared. */
-  barkedAt?: number; scaredAt?: number;
+  /** When it barked last. */
+  barkedAt?: number;
   /** Mob a dog is looking for. */
   trail?: { item: number; until: number };
   /** Somebody asks the keeper for the rope. */
@@ -26,6 +26,10 @@ export type Brain = {
   stuck?: number;
   /** Since when nobody holds the other end of the rope. */
   alone?: number;
+  /** Real time since which the other side of a border is known here. */
+  met?: number;
+  /** What it lacks here and was asked of the racks across the border, then what they gave. Real time. */
+  order?: { food: number; water: number; came: boolean; until: number };
 };
 type Row = { id: number; species: number; keeper: number | undefined; name: string | undefined; born: number; mother: number | undefined; father: number | undefined; traits: AnimalTraits; goneAt: number | undefined; how: string | undefined };
 
@@ -98,12 +102,23 @@ export function createFarm(ctx: ServerContext) {
   const tell = (player: number, key: string, params?: TextParams, level: 'info' | 'success' | 'warning' = 'info'): void => ctx.toast(player, level, key, params);
   /** Its name, or its species. */
   const nameOf = (e: Entity): TextParams[string] => e.comps.animal?.name ?? { t: 'animal', v: e.def };
+  /** What he has before his eyes. Anything else answers like an id that does not exist: trying ids must find nobody. */
+  const seen = (p: Player, id: number): Entity | undefined => {
+    const e = ctx.entities.get(id);
+    return e && reaches(p.pos, e.pos, CHUNK_TILES) && ctx.canPerceive(p, e) ? e : undefined;
+  };
   /** At hand of this player, and simulated here; he is told otherwise. */
   const atHand = (p: Player, id: number, reach = REACH): Entity | undefined => {
-    const e = ctx.entities.get(id);
-    const why = !e ? 'error.gone' : !reaches(p.pos, e.pos, reach) || !ctx.canPerceive(p, e) ? 'error.tooFar' : e.ghost || e.frozen ? 'error.acrossBorder' : undefined;
+    const e = seen(p, id);
+    const why = !e ? 'error.gone' : !reaches(p.pos, e.pos, reach) ? 'error.tooFar' : e.ghost || e.frozen ? 'error.acrossBorder' : undefined;
     if (why) tell(p.id, why, undefined, 'warning');
     return why ? undefined : e;
+  };
+  /** Somebody takes the rope, or nobody: where it is let go is its home. */
+  const rope = (e: Entity, by: number | undefined): void => {
+    show(e, { led: by });
+    const s = stateOf(e);
+    if (s) store(e, { ...s, home: { ...e.pos } });
   };
   /** Everything it carries falls where it stands. */
   const unload = (e: Entity): void => {
@@ -172,7 +187,7 @@ export function createFarm(ctx: ServerContext) {
     return { ...(s?.keeper !== undefined && { keeper: mayHandle(player, s) ? player : s.keeper }), trust: s?.trust ?? 0 };
   });
 
-  return { ctx, brains, brainOf, defOf, stateOf, store, show, record, fresh, spawn, clanOf, mayHandle, tell, nameOf, atHand, unload, unseat, goneFor, release, gained, heads, husbandry, adult: (e: Entity, s: AnimalState) => isAdult(defOf(e), s, ctx.clock.now()), far: (a: Vec, b: Vec) => distance(a, b) };
+  return { ctx, brains, brainOf, defOf, stateOf, store, show, record, fresh, spawn, clanOf, mayHandle, tell, nameOf, seen, atHand, rope, unload, unseat, goneFor, release, gained, heads, husbandry, adult: (e: Entity, s: AnimalState) => isAdult(defOf(e), s, ctx.clock.now()), far: (a: Vec, b: Vec) => distance(a, b) };
 }
 export type Farm = ReturnType<typeof createFarm>;
 

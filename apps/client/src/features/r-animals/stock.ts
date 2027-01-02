@@ -1,5 +1,6 @@
 import { content } from '@bml/content';
 import { type AnimalDef, type ItemStack, type ServerMessages, distance } from '@bml/shared';
+import { ration } from '@bml/shared/rules/r-animals/index';
 import { type ReadonlySignal, type Signal, computed, signal } from '@preact/signals';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 
@@ -23,6 +24,9 @@ export type Stock = {
   carried(fits: (item: number) => boolean): Slot | undefined;
   feeds(def: AnimalDef, item: number): boolean;
   look(e: ClientEntity): void;
+  feed(e: ClientEntity): void;
+  /** Against the will of its keeper, once he has confirmed it. */
+  steal(e: ClientEntity): Promise<void>;
 };
 
 export function createStock(ctx: ClientContext): Stock {
@@ -38,6 +42,12 @@ export function createStock(ctx: ClientContext): Stock {
   });
   const own = computed(() => [...ctx.state.containers.value.values()].filter((c) => c.entity === undefined));
   const def = (e: ClientEntity): AnimalDef | undefined => content.animals.byId(e.def);
+  const nameOf = (e: ClientEntity): string => e.comps.animal?.name ?? ctx.name(def(e));
+  const feeds = (animal: AnimalDef, item: number): boolean => !!content.items.byId(item)?.tags?.some((tag) => animal.eats.includes(tag));
+  const carried: Stock['carried'] = (fits) => {
+    const all = own.value.flatMap((c) => c.slots.flatMap((stack, slot) => (stack && fits(stack.item) ? [{ container: c.id, slot, stack, held: c.kind === 'hotbar' && slot === ctx.state.hold.value }] : [])));
+    return all.find((s) => s.held) ?? all[0];
+  };
   return {
     ctx, infos, letters, chosen, def,
     mine: (e) => e.kind === 'animal' && e.comps.animal?.keeper !== undefined && (e.comps.animal.keeper === ctx.state.me.value?.id || infos.value.has(e.id)),
@@ -46,16 +56,22 @@ export function createStock(ctx: ClientContext): Stock {
       const here = ctx.state.entities.get(ctx.state.me.value?.id ?? 0);
       return !!here && distance(here.shown, e.shown) <= tiles;
     },
-    nameOf: (e) => e.comps.animal?.name ?? ctx.name(def(e)),
-    carried(fits) {
-      const all = own.value.flatMap((c) => c.slots.flatMap((stack, slot) => (stack && fits(stack.item) ? [{ container: c.id, slot, stack, held: c.kind === 'hotbar' && slot === ctx.state.hold.value }] : [])));
-      return all.find((s) => s.held) ?? all[0];
-    },
-    feeds: (animal, item) => !!content.items.byId(item)?.tags?.some((tag) => animal.eats.includes(tag)),
+    nameOf, feeds, carried,
     look(e) {
       chosen.value = e.id;
       ctx.send('animal.info', { entity: e.id });
       ctx.ui.open('r-animals.book');
+    },
+    feed(e) {
+      ctx.send('animal.feed', { entity: e.id });
+      const [info, animal] = [infos.peek().get(e.id), def(e)];
+      // The belly answers the hand; the server says what it really took.
+      if (!info || !animal || info.needs.food > 95 || !carried((i) => feeds(animal, i))) return;
+      const food = Math.min(100, info.needs.food + Math.round(ration(animal.foodPerDay) || 100));
+      infos.value = new Map(infos.peek()).set(e.id, { ...info, needs: { ...info.needs, food } });
+    },
+    async steal(e) {
+      if (await ctx.ui.confirm({ title: ctx.t('animals.steal.title'), text: ctx.t('animals.steal.text'), confirm: ctx.t('animals.steal'), danger: true })) ctx.send('animal.lead', { entity: e.id, on: true, steal: true });
     },
   };
 }

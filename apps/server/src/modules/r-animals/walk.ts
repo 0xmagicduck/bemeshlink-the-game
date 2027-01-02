@@ -71,7 +71,7 @@ export function createWalk(farm: Farm, life: Life) {
       delete b.goal;
       if (ctx.clock.now() - b.alone < PATIENCE_MS) return;
       delete b.alone;
-      farm.show(e, { led: undefined });
+      farm.rope(e, undefined);
       farm.tell(leader, 'animals.ropeLost', { who: farm.nameOf(e) }, 'warning');
       return;
     }
@@ -106,10 +106,11 @@ export function createWalk(farm: Farm, life: Life) {
     const b = brainOf(e);
     const now = ctx.clock.now();
     // A burst of shots is one fright.
-    if (b.scaredAt !== undefined && now - b.scaredAt < 1500) return;
+    if (s.calmAt !== undefined && now < s.calmAt - 1000) return;
     const does = startle(s, strength);
     if (does === 'calm') return;
-    b.scaredAt = now;
+    s.calmAt = now + 2500;
+    ctx.touch(e);
     voice(e);
     if (!ridden(e)) return flee(e, b, from, strength);
     const riders = (e.comps.carrier?.riders ?? []).filter(Boolean);
@@ -191,8 +192,9 @@ export function createWalk(farm: Farm, life: Life) {
     if (!s) return;
     const b = brainOf(e);
     const def = defOf(e);
-    if (b.scaredAt !== undefined && now - b.scaredAt > 2500) {
-      delete b.scaredAt;
+    if (s.calmAt !== undefined && now >= s.calmAt) {
+      delete s.calmAt;
+      ctx.touch(e);
       ctx.entities.speed(e, 'fear', 1);
       if (ridden(e)) mood(e, 'calm');
     }
@@ -210,7 +212,8 @@ export function createWalk(farm: Farm, life: Life) {
       mood(e, 'calm');
     }
     // A hand held out with something good in it. Nobody sleeps through that.
-    const hand = people.find((p) => p.comps.held && reaches(p.pos, e.pos, 7) && life.feeds(def, p.comps.held) && s.food < 95 && ctx.canPerceive(e, p));
+    // From a stranger, a kept one takes nothing: it would be led out of its base by a handful of hay.
+    const hand = people.find((p) => p.comps.held && (s.keeper === undefined || farm.mayHandle(p.id, s)) && reaches(p.pos, e.pos, 7) && life.feeds(def, p.comps.held) && s.food < 95 && ctx.canPerceive(e, p));
     if (hand) {
       mood(e, 'calm');
       if (distance(hand.pos, e.pos) > 1.6) [b.goal, b.pace] = [hand.pos, def.speed];
@@ -234,7 +237,7 @@ export function createWalk(farm: Farm, life: Life) {
     b.until = now + 3000 + ctx.rng.next() * 9000;
     if (ctx.rng.chance(0.12)) voice(e);
     if (!ctx.rng.chance(0.55) && e.pos.level === home.level && distance(home, e.pos) < RANGE) return;
-    const around = home.level === e.pos.level && distance(home, e.pos) < 40 ? home : e.pos;
+    const around = home.level === e.pos.level ? home : e.pos;
     b.goal = { x: wrapX(around.x + (ctx.rng.next() * 2 - 1) * RANGE), y: clampY(around.y + (ctx.rng.next() * 2 - 1) * RANGE), level: e.pos.level };
     b.pace = def.speed * 0.45;
   };
@@ -267,7 +270,7 @@ export function createWalk(farm: Farm, life: Life) {
       }
       if (ramp && ctx.entities.move(e, p.pos)) void ctx.entities.changeLevel(e, level).catch(() => {});
       else {
-        farm.show(e, { led: undefined });
+        farm.rope(e, undefined);
         farm.tell(player, 'animals.noLadder', { who: farm.nameOf(e) }, 'warning');
       }
     }

@@ -70,6 +70,23 @@ test('trust waits between two meals', () => {
   expect(r.trustGained(cow, beast({ fedAt: now - 60 * 60_000 }), now)).toBe(6);
 });
 
+test('it is known how many meals are missing, and what for', () => {
+  const horse: AnimalDef = { ...cow, carrier: { trust: 60 } as NonNullable<AnimalDef['carrier']> };
+  expect(r.nextTrust(cow, beast({ trust: 0 }))).toEqual({ opens: 'keeps', meals: 5 });
+  expect(r.nextTrust(cow, beast({ trust: 30 }))).toEqual({ opens: 'mates', meals: 3 });
+  expect(r.nextTrust(horse, beast({ trust: 30 }))).toEqual({ opens: 'tack', meals: 3 });
+  expect(r.nextTrust(horse, beast({ trust: 50 }))).toEqual({ opens: 'rides', meals: 2 });
+  // As many as it really takes, for one that is slow to trust.
+  let s = beast({ trust: 30, fedAt: 0, traits: { hardiness: 50, yield: 50, temper: 0, coat: 0 } });
+  const { meals } = r.nextTrust(horse, s)!;
+  for (let n = 1; n <= meals; n++) {
+    expect(s.trust).toBeLessThan(r.TRUSTS);
+    s = { ...s, trust: s.trust + r.trustGained(horse, s, now) };
+  }
+  expect(s.trust).toBeGreaterThanOrEqual(r.TRUSTS);
+  expect(r.nextTrust(horse, beast({ trust: 60 }))).toBeUndefined();
+});
+
 test('breeding improves over generations, under a ceiling, and never with close kin', () => {
   const draw = rng(3, 1);
   const start = { hardiness: 40, yield: 40, temper: 40, coat: 1 };
@@ -113,7 +130,8 @@ test('pasture wears out and grows back, slowly in winter', () => {
 test('a mount tires, rests, and needs its gear', () => {
   const s = beast();
   expect(r.tired(cow, s, r.STAMINA_TILES, now)).toBe(0);
-  expect(r.tired(cow, beast({ stamina: 0 }), 0, now + DAY_MS / 3)).toBe(100);
+  expect(r.tired(cow, beast({ stamina: 0 }), 0, now + 10 * 60_000)).toBe(100);
+  expect(r.tired(cow, beast({ stamina: 0 }), 1, now + 10 * 60_000)).toBe(0);
   expect(r.mountFactor(s, ['saddle'], true, false)).toBe(1);
   expect(r.mountFactor(s, [], true, false)).toBeLessThan(1);
   expect(r.mountFactor(s, ['saddle'], true, true)).toBeLessThan(r.mountFactor(s, ['saddle', 'harness'], true, true));

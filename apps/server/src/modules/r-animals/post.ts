@@ -9,6 +9,8 @@ import { type Life, landOf } from './life.ts';
 /** Close enough to a loft to say one has been there, and to lift a letter from it. */
 const VISIT = 4;
 const PAGE = 50;
+/** Where a bird comes down, from the corner of its loft: in front of it, or wherever there is room. */
+const PERCHES = [[1.5, 2], [0.5, 2], [-1, 1], [2.5, 1], [0.5, -1], [-1, 2], [-1, -1]] as const;
 type Bird = { def: number; hp: number; name?: string; lost: boolean; nest: NonNullable<AnimalState['nest']>; state: AnimalState };
 type Letter = { id: number; from: number; fromName: string; loft: number; loftName: string; to: number; body: string; sentAt: number; dueAt: number; bird: Bird };
 type Outcome = ServerMessages['letter.list']['letters'][number]['outcome'];
@@ -94,7 +96,6 @@ export function createPost(farm: Farm, life: Life, hands: Hands) {
     if (reaches(e.pos, { ...s.nest, level: e.pos.level }, VOICE)) return no('animals.alreadyHome', { who: farm.nameOf(e) });
     if (!visits.get(p.id)?.has(s.nest.loft)) return no('animals.neverBeen', { loft: s.nest.name });
     if (!ctx.inventory.take(p, [{ item: content.items.need('paper').id, qty: 1 }])) return no('animals.noPaper');
-    life.look(e);
     const now = ctx.clock.now();
     const tiles = distance(e.pos, s.nest);
     const [here, there] = [ctx.weather.at(e.pos), ctx.weather.at({ ...s.nest, level: 0 })];
@@ -128,10 +129,12 @@ export function createPost(farm: Farm, life: Life, hands: Hands) {
     const state = landOf(ctx, zone);
     const at = state.letters.findIndex((l) => l.letter === letter);
     if (at < 0) return;
-    state.letters.splice(at, 1);
-    ctx.touch(zone);
     const row = rows[0];
-    if (!row.bird || row.outcome !== 'flying') return;
+    const done = (): void => {
+      state.letters.splice(at, 1);
+      ctx.touch(zone);
+    };
+    if (!row.bird || row.outcome !== 'flying') return done();
     const { bird } = row;
     const loft = ctx.entities.get(bird.nest.loft);
     // Half of those who lose their letter come home without it; the others met a hawk.
@@ -139,10 +142,15 @@ export function createPost(farm: Farm, life: Life, hands: Hands) {
     const t = ctx.clock.now();
     if (survives) {
       const s: AnimalState = { ...bird.state, keeper: bird.nest.raiser, home: { ...bird.nest }, at: t, food: Math.max(5, bird.state.food - 40), water: 20, trust: Math.max(bird.state.trust, KEEPS), ...(bird.lost && { health: 35 }) };
-      const spot = { x: wrapX(bird.nest.x + 1.5), y: clampY(bird.nest.y + 2), level: bird.nest.level };
+      // Never over the edge of the zone: the next one may sleep, or belong to another process.
+      const { level } = bird.nest;
+      const spot = PERCHES.map(([x, y]) => ({ x: wrapX(bird.nest.x + x), y: clampY(bird.nest.y + y), level })).find((to) => zoneIdAt(to.x, to.y) === zone.id && !ctx.tiles.blocked(Math.floor(to.x), Math.floor(to.y), level)) ?? { x: bird.nest.x, y: bird.nest.y, level };
       const e = farm.spawn(content.animals.byId(bird.def)!, spot, s, { name: bird.name, hp: bird.hp });
-      if (e) farm.record(e, s);
+      // Still expected, and tried again: a bird is never dropped on the way.
+      if (!e) return;
+      farm.record(e, s);
     }
+    done();
     if (bird.lost || !loft) settled.set(letter, 'lost');
     else state.waiting.push({ letter, loft: bird.nest.loft, to: bird.nest.raiser });
   };

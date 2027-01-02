@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { distance, reaches } from '@bml/shared';
-import { mountFactor, tired } from '@bml/shared/rules/r-animals/index';
+import { WINDED, mountFactor, tired } from '@bml/shared/rules/r-animals/index';
 import type { Entity } from '../../core/api.ts';
 import type { Farm } from './farm.ts';
 import type { Walk } from './walk.ts';
@@ -32,16 +32,17 @@ export function createMounts(farm: Farm, walk: Walk) {
     const tiles = b.last && ridden ? distance(b.last, e.pos) : 0;
     b.last = { x: e.pos.x, y: e.pos.y };
     if (!ridden && s.stamina >= 100 && c) return;
+    const before = s.stamina;
     s.stamina = tired(def, s, tiles < LEAP ? tiles : 0, now);
     s.restedAt = now;
     ctx.touch(e);
     const energy = Math.ceil(s.stamina / 5) * 5;
     // The gauge exists before the first ride, so that one may know a tired horse by its look.
     if (!c) ctx.entities.set(e, { carrier: { riders: [], energy } });
-    else if (c.energy !== energy) {
-      ctx.entities.set(e, { carrier: { ...c, energy } });
-      if (energy === 0 && c.riders[0]) farm.tell(c.riders[0], 'animals.exhausted', { who: farm.nameOf(e) }, 'warning');
-    }
+    else if (c.energy !== energy) ctx.entities.set(e, { carrier: { ...c, energy } });
+    const driver = c?.riders[0];
+    const spent = [[0, 'animals.exhausted'], [WINDED, 'animals.winded']].find(([at]) => before > (at as number) && s.stamina <= (at as number));
+    if (driver && spent) farm.tell(driver, spent[1] as string, { who: farm.nameOf(e) }, 'warning');
     if (!ridden) return;
     if (e.comps.animal?.led) farm.show(e, { led: undefined });
     s.home = { ...e.pos };

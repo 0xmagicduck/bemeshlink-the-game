@@ -1,7 +1,9 @@
 import { content } from '@bml/content';
 import type { ClientFeature, ClientEntity } from '../../core/api.ts';
-import { Button } from '../../core/kit.tsx';
+import { Button, Progress } from '../../core/kit.tsx';
+import { WINDED } from '@bml/shared/rules/r-animals/index';
 import { drawAnimals } from './draw.ts';
+import { word } from './look.ts';
 import { Book, Mail, Write } from './sheet.tsx';
 import { createStock } from './stock.ts';
 import './style.css';
@@ -25,12 +27,22 @@ export const feature: ClientFeature = {
       const def = s.def(e);
       if (!animal || !def) return [];
       const me = ctx.state.me.peek()?.id;
-      const feed = { label: 'animals.feed', run: () => ctx.send('animal.feed', { entity: e.id }) };
+      const feed = { label: 'animals.feed', run: () => s.feed(e) };
       const look = { label: 'animals.look', run: () => s.look(e) };
       if (animal.keeper === undefined) return [feed];
       const rope = { label: animal.led === me ? 'animals.letGo' : s.mine(e) ? 'animals.lead' : 'animals.askRope', run: () => ctx.send('animal.lead', { entity: e.id, on: animal.led !== me }) };
-      const ready = animal.age !== 'young' && s.infos.peek().get(e.id)?.harvest.some((h) => h.readyAt <= ctx.state.now());
-      return [...(ready ? [{ label: 'animals.harvest', run: () => ctx.send('animal.harvest', { entity: e.id }) }] : []), look, feed, rope];
+      // Somebody else's, or of a clan mate: the sheet knows which, and holds the rest.
+      if (!s.mine(e)) return animal.led === animal.keeper ? [look, rope] : [look];
+      const riding = ctx.state.me.peek()?.comps.ride !== undefined;
+      const info = s.infos.peek().get(e.id);
+      const grown = animal.age !== 'young';
+      const ready = grown && info?.harvest.some((h) => h.readyAt <= ctx.state.now());
+      const rides = grown && !riding && def.carrier && (!info || info.trust >= def.carrier.trust);
+      return [
+        ...(ready ? [{ label: 'animals.harvest', run: () => ctx.send('animal.harvest', { entity: e.id }) }] : []),
+        ...(rides ? [{ label: 'act.ride', run: () => ctx.send('ride.mount', { entity: e.id }) }] : []),
+        look, feed, ...(riding ? [] : [rope]),
+      ];
     };
     ctx.actions((e) => {
       if (e.kind === 'animal') return around(e);
@@ -56,7 +68,15 @@ export const feature: ClientFeature = {
       ctx.sound.cue('animal.whistle', { at: here.shown });
       ctx.send('animal.whistle', {});
     };
-    ctx.keys.bind('KeyH', 'animals.whistle', whistle);
+    ctx.keys.bind('KeyY', 'animals.whistle', whistle);
+    /** What it has left under the saddle, as soon as something is missing. */
+    ctx.ui.hud('topLeft', { order: 15, component: () => {
+      void ctx.state.revision.value;
+      const mount = ctx.state.entities.get(ctx.state.me.value?.comps.ride?.carrier ?? 0);
+      const energy = mount?.kind === 'animal' ? mount.comps.carrier?.energy : undefined;
+      if (energy === undefined || energy >= 100) return null;
+      return <div class="beast-breath"><Progress label={ctx.t('animals.need.breath')} value={energy} max={100} low={energy <= WINDED} reading={ctx.t(word('breath', energy))} /></div>;
+    } });
     /** On a phone, only when one of his is in sight and out of reach: that is when one whistles. */
     ctx.ui.hud('bottomRight', { order: 40, component: () => {
       void ctx.state.revision.value;

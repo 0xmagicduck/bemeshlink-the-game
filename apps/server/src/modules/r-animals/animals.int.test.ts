@@ -46,6 +46,8 @@ const feed = async (c: TestClient, entity: number): Promise<void> => {
   c.send('animal.feed', { entity });
   await c.until('it eats', () => c.entities.get(entity)?.comps.act?.seq !== before);
 };
+/** It takes a few steps while one talks: back under the hand. */
+const beside = (core: Core, id: number, c: TestClient): void => core.world.place(core.world.entities.get(id)!, c.pos);
 const toast = (c: TestClient, key: string) => c.next('toast', (t) => t.text.key === key);
 /** Every stack of an item in the database, wherever it is. */
 async function saved(core: Core, id: number): Promise<number> {
@@ -265,6 +267,13 @@ test('a letter goes with the bird to the one loft it knows, and only where the s
   await toast(reader, 'animals.asksRope');
   reader.send('animal.lead', { entity: bird, on: false });
   await writer.until('his', () => writer.entities.get(bird)?.comps.animal?.keeper === writer.id);
+  // Given once: the rope he drops next only drops, and costs no trust.
+  const { trust } = stateOf(west, bird);
+  writer.send('animal.lead', { entity: bird, on: false });
+  await writer.until('let go', () => writer.entities.get(bird)?.comps.animal?.led === undefined);
+  expect([stateOf(west, bird).trust, stateOf(west, bird).keeper]).toEqual([trust, writer.id]);
+  writer.send('animal.lead', { entity: bird, on: true });
+  await writer.until('held again', () => writer.entities.get(bird)?.comps.animal?.led === writer.id);
   writer.send('letter.send', { pigeon: bird, text: 'trop près' });
   await toast(writer, 'animals.alreadyHome');
   await writer.walk({ x: loft.pos.x - 1.5, y: loft.pos.y });
@@ -312,13 +321,19 @@ test('nobody walks away with the animal of another, nor looks into its bags', as
   // On the land of a clan at peace.
   const answer = { entity: 1, owner: keeper.id, clan: 3 };
   createContext(core, 'g-survival').answer('claim', () => answer);
-  for (const message of [() => thief.send('animal.lead', { entity: cow, on: true })]) {
-    message();
-    await toast(thief, 'protection.noWar');
-  }
-  for (const name of ['animal.harvest', 'animal.slaughter', 'animal.info'] as const) {
+  beside(core, cow, thief);
+  thief.send('animal.lead', { entity: cow, on: true, steal: true });
+  await toast(thief, 'protection.noWar');
+  for (const name of ['animal.harvest', 'animal.slaughter'] as const) {
+    beside(core, cow, thief);
     thief.send(name, { entity: cow });
     await toast(thief, 'animals.notYours');
+  }
+  // Somebody far away, asked for by his id, answers like nobody.
+  const far = await enter(game, 0, { ...at, x: at.x - 150 });
+  for (const entity of [keeper.id, cow, 999_999_999]) {
+    far.send('animal.feed', { entity });
+    expect((await far.next('toast')).text.key).toBe('error.gone');
   }
   expect(ctx.allowed('attack', { id: thief.id, player: thief.id }, core.world.entities.get(cow)!)).toBe('protection.noWar');
   expect(ctx.allowed('attack', { id: 99 }, core.world.entities.get(cow)!)).toBeUndefined();
@@ -341,7 +356,7 @@ test('a closed stable says nothing of who sleeps inside, until its door opens', 
   const passer = await enter(game, 0, { x: door.x + 0.5, y: door.y + 0.5 + 2 * way, level: 0 });
   await pause(800);
   passer.send('animal.feed', { entity: goat });
-  await toast(passer, 'error.tooFar');
+  await toast(passer, 'error.gone');
   expect(passer.entities.has(goat)).toBe(false);
   core.world.place(core.world.entities.get(goat)!, { x: door.x + 0.5, y: door.y + 0.5 - 1.2 * way, level: 0 });
   passer.send('door.toggle', door);
@@ -410,4 +425,269 @@ test('a process that dies loses its last seconds and nothing else: one saddle, o
   expect([c.count(item('saddle')), c.count(item('paper')), c.entities.has(bird)]).toEqual([0, 0, false]);
   expect(kids()).toBe(born);
   expect(born).toBeLessThanOrEqual(2);
+});
+
+/** Somewhere open on both sides of the edge between two zones, on the surface: the player is taken beside it. */
+const edge = async (c: TestClient, cores: Core[], reach = 14): Promise<Pos> => {
+  const at = { ...border, level: 0, y: border.y + 60 };
+  await go(c, { ...at, x: at.x - 4 });
+  const home = (x: number): Core | undefined => cores.find((core) => core.world.zones.has(zoneIdAt(x, at.y)));
+  await c.until('both sides', () => home(at.x - 1) && home(at.x + 1));
+  const line = { ...at, y: clearRow((x, y) => home(x)!.world.blocked(x, y, 0), at.x, Math.floor(at.y), reach) + 0.5 };
+  await go(c, { ...line, x: line.x - 3 });
+  return line;
+};
+const give = (core: Core, c: TestClient, key: string, slots: number): number => {
+  const p = core.world.players.get(c.id)!;
+  const hotbar = p.containers.find((b) => b.kind === 'hotbar')!;
+  hotbar.slots[slots] = { item: item(key), qty: 1 };
+  return hotbar.id;
+};
+const go = async (c: TestClient, at: Pos): Promise<void> => {
+  await c.command('tp', at.x, at.y, at.level);
+  await c.until('there', () => Math.hypot(c.pos.x - at.x, c.pos.y - at.y) < 4 && c.entities.has(c.id));
+};
+const yard = (core: Core, at: Pos, meat: number): { rack: number; left(): number } => {
+  const rack = core.spawn({ kind: 'structure', def: content.structures.need('hay-rack').id, pos: at, containers: [{ kind: 'chest', slots: [{ item: item('raw-meat'), qty: meat }] }] }, 'g-survival')!;
+  const trough = core.spawn({ kind: 'structure', def: content.structures.need('water-trough').id, pos: { ...at, y: at.y + 2 }, containers: [] }, 'g-survival')!;
+  trough.data['r-animals'] = { left: 40, at: core.clock.now() };
+  createContext(core, 'r-animals').touch(trough);
+  return { rack: rack.id, left: () => core.world.entities.get(rack.id)!.containers[0]!.slots.reduce((n, s) => n + (s?.qty ?? 0), 0) };
+};
+
+test('a farm astride two zones waits for both before it counts the days of an absence', async () => {
+  const game = await start('astride', 1, { BML_ZONE_IDLE_MS: '300' });
+  const core = game.cores[0]!;
+  const c = await enter(game, 0, ramp);
+  const line = await edge(c, [core]);
+  const [dog] = (await made(c, 'dog', 1, 'tame')) as [number];
+  const { rack } = yard(core, { ...line, x: line.x + 5 }, 50);
+  Object.assign(stateOf(core, dog), { food: 100, water: 100 });
+  await go(c, { ...ramp, x: ramp.x - 3 * ZONE_TILES });
+  await c.until('asleep', () => !core.world.entities.has(dog) && !core.world.entities.has(rack));
+  await c.command('clock', 1, 14 * 120);
+  // On its side of the edge, and too far to wake the other one.
+  await go(c, { ...line, x: line.x - 300 });
+  await c.until('awake', () => core.world.entities.has(dog));
+  await pause(1500);
+  expect(core.world.entities.has(rack)).toBe(false);
+  await go(c, { ...line, x: line.x - 6 });
+  await c.until('looked at', () => core.clock.now() - stateOf(core, dog).at < DAY_MS);
+  const s = stateOf(core, dog);
+  expect([s.food > 40, s.water > 40, s.health, s.keeper]).toEqual([true, true, 100, c.id]);
+  const left = core.world.entities.get(rack)!.containers[0]!.slots.reduce((n, x) => n + (x?.qty ?? 0), 0);
+  expect(left).toBeGreaterThanOrEqual(34);
+  expect(left).toBeLessThanOrEqual(38);
+});
+
+test('a rack on the other side of a process border feeds them too, each armful once', async () => {
+  const game = await start('across');
+  const [west, east] = game.cores as [Core, Core];
+  const c = await enter(game, 0, ramp);
+  const line = await edge(c, [west, east], 10);
+  const { rack, left } = yard(east, { ...line, x: line.x + 4 }, 50);
+  await c.until('seen from here', () => west.world.entities.get(rack)?.ghost);
+  const dogs = await made(c, 'dog', 2, 'tame');
+  await pause(2500);
+  const before = left();
+  for (const id of dogs) Object.assign(stateOf(west, id), { food: 100, water: 100 });
+  await c.command('clock', 1, 4 * 120);
+  await c.until('looked at', () => dogs.every((id) => west.clock.now() - stateOf(west, id).at < DAY_MS / 2));
+  for (const id of dogs) expect([stateOf(west, id).food > 40, stateOf(west, id).water > 40, stateOf(west, id).health], String(id)).toEqual([true, true, 100]);
+  // One a day for each of them.
+  expect(before - left()).toBeGreaterThanOrEqual(6);
+  expect(before - left()).toBeLessThanOrEqual(9);
+});
+
+test('a mount that balks just before a border finds its pace again on the other side; a worse fright throws its rider', async () => {
+  const game = await start('fear');
+  const [west, east] = game.cores as [Core, Core];
+  const c = await enter(game, 0, off(-1.5));
+  const [horse] = (await made(c, 'horse', 1, 'tame')) as [number];
+  await c.until('seen', () => c.entities.has(horse));
+  west.world.place(west.world.entities.get(horse)!, off(-1.5));
+  stateOf(west, horse).traits.temper = 40;
+  c.send('ride.mount', { entity: horse });
+  await c.until('in the saddle', () => c.entities.get(c.id)?.comps.ride);
+  createContext(west, 'h-combat').effect(horse, 'fright', { from: off(-9), strength: 75 });
+  await toast(c, 'animals.balks');
+  expect(west.world.entities.get(horse)!.speeds.get('r-animals:fear')).toBe(0.3);
+  for (let i = 0; i < 60 && c.pos.x < border.x + 1; i++) {
+    c.step(127, 0);
+    await pause(50);
+  }
+  await c.until('on the other side', () => hosts(game, horse)[0] === east);
+  await c.until('calm again', () => !east.world.entities.get(horse)!.speeds.has('r-animals:fear'), 8000);
+
+  Object.assign(stateOf(east, horse), { trust: 62 });
+  stateOf(east, horse).traits.temper = 10;
+  createContext(east, 'h-combat').effect(horse, 'fright', { from: off(0), strength: 90 });
+  await toast(c, 'animals.thrown');
+  await c.until('on the ground', () => !c.entities.get(c.id)?.comps.ride);
+});
+
+test('a pigeon comes down on its own side of an edge, and one that has just died of old age carries nothing', async () => {
+  const game = await start('perch', 1, { BML_ZONE_IDLE_MS: '300' });
+  const core = game.cores[0]!;
+  const c = await enter(game, 0, ramp);
+  const line = await edge(c, [core]);
+  const loft = core.spawn({ kind: 'structure', def: content.structures.need('pigeon-loft').id, pos: { ...line, x: line.x - 1.5 }, containers: [] }, 'g-survival')!;
+  await pause(1500);
+  await go(c, { ...line, x: line.x - 300, y: clearRow((x, y) => core.world.blocked(x, y, 0), line.x - 300, Math.floor(line.y), 6) + 0.5 });
+  await c.command('give', item('paper'), 2);
+  const bird = async (): Promise<number> => {
+    const [id] = (await made(c, 'pigeon', 1, 'tame')) as [number];
+    await c.until('seen', () => c.entities.has(id));
+    stateOf(core, id).nest = { ...loft.pos, loft: loft.id, name: 'Ida', raiser: c.id };
+    return id;
+  };
+  const old = await bird();
+  stateOf(core, old).bornAt = core.clock.now() - content.animals.need('pigeon').lifeDays * DAY_MS - 1;
+  c.send('letter.send', { pigeon: old, text: 'Trop tard.' });
+  await toast(c, 'animals.oldAge');
+  await c.until('gone', () => !c.entities.has(old));
+  expect(c.count(item('paper'))).toBe(2);
+
+  const young = await bird();
+  const draw = core.rng.chance;
+  core.rng.chance = (() => false) as typeof draw;
+  c.send('letter.send', { pigeon: young, text: 'Tout va bien.' });
+  await toast(c, 'animals.flewOff');
+  core.rng.chance = draw;
+  await c.until('the other side sleeps', () => !core.world.zones.has(zoneIdAt(line.x + 1, line.y)));
+  await c.command('clock', 1, 10);
+  await c.until('landed', () => [...core.world.entities.values()].some((e) => e.kind === 'animal' && !e.ghost && stateOf(core, e.id)?.nest?.loft === loft.id));
+  expect(await beasts(core, 'pigeon')).toBe(1);
+  expect((await core.db.query('SELECT 1 FROM letters')).rowCount).toBe(1);
+});
+
+test('in a raid, what the raiders ride is as exposed as they are, and nobody leads a cow out of its base with a handful of hay', async () => {
+  const game = await start('raid', 1);
+  const core = game.cores[0]!;
+  const { c: keeper, at } = await settle(game);
+  const raider = await enter(game, 0, { ...at, x: at.x + 2 });
+  const [cow] = (await made(keeper, 'cow', 1, 'tame')) as [number];
+  const [horse] = (await made(raider, 'horse', 1, 'tame')) as [number];
+  await raider.until('seen', () => raider.entities.has(cow) && raider.entities.has(horse));
+  const ctx = createContext(core, 'h-combat');
+  const attacks = (by: TestClient, what: number): string | undefined => ctx.allowed('attack', { id: by.id, player: by.id }, core.world.entities.get(what)!);
+  const members = core.services.topic('member');
+  for (const [c, clan] of [[keeper, 7], [raider, 3]] as const) members.set(String(c.id), { clan, role: 0, permissions: 0, rank: 0 });
+  createContext(core, 'g-survival').answer('claim', () => ({ entity: 1, owner: keeper.id, clan: 7 }));
+  // At peace: the base holds for its own, and a guest answers for his horse.
+  ctx.guard('attack', (_by, target) => (target.kind === 'player' && !core.services.topic('war').size ? 'protection.noWar' : undefined));
+  expect([attacks(raider, cow), attacks(keeper, horse)]).toEqual(['protection.noWar', 'protection.noWar']);
+  const now = core.clock.now();
+  const war = { id: 1, a: 3, b: 7, startsAt: now - 1, endsAt: now + 100 * DAY_MS, slot: { startMinute: Math.floor(now / 60_000) % 1440, minutes: 120 }, goal: '' };
+  core.services.topic('war').set('1', war);
+  expect([attacks(raider, cow), attacks(keeper, horse)]).toEqual([undefined, undefined]);
+  // Left there by a raider who went home: the war, in its hours.
+  beside(core, cow, raider);
+  raider.send('animal.lead', { entity: cow, on: true });
+  await toast(keeper, 'animals.asksForIt');
+  beside(core, cow, raider);
+  raider.send('animal.lead', { entity: cow, on: true, steal: true });
+  await toast(keeper, 'animals.stolenBy');
+  await toast(raider, 'animals.stole');
+  await raider.until('his', () => raider.entities.get(cow)?.comps.animal?.keeper === raider.id);
+  expect(stateOf(core, cow).trust).toBe(30);
+  // He drops it: it is not handed to whoever asked before.
+  raider.send('animal.lead', { entity: cow, on: false });
+  await raider.until('let go', () => raider.entities.get(cow)?.comps.animal?.led === undefined);
+  expect(stateOf(core, cow).keeper).toBe(raider.id);
+  await raider.close();
+  await keeper.until('he has gone', () => !core.world.players.has(raider.id));
+  expect(attacks(keeper, horse)).toBeUndefined();
+  core.services.topic('war').set('1', { ...war, slot: { startMinute: (war.slot.startMinute + 600) % 1440, minutes: 120 } });
+  expect(attacks(keeper, horse)).toBe('protection.outsideSlot');
+
+  const ids = await made(keeper, 'cow', 5, 'tame');
+  const stranger = await enter(game, 0, { ...at, x: at.x + 5 });
+  give(core, stranger, 'hay', 0);
+  stranger.send('hold', { slot: 0 });
+  await stranger.until('hay in hand', () => core.world.entities.get(stranger.id)!.comps.held === item('hay'));
+  for (const id of ids) {
+    stateOf(core, id).food = 50;
+    core.world.place(core.world.entities.get(id)!, at);
+  }
+  const close = (c: TestClient): number => ids.filter((id) => Math.hypot(core.world.entities.get(id)!.pos.x - c.pos.x, core.world.entities.get(id)!.pos.y - c.pos.y) < 2.2).length;
+  await pause(6000);
+  expect(close(stranger)).toBeLessThan(5);
+  // Theirs is another hand.
+  give(core, keeper, 'hay', 0);
+  keeper.send('hold', { slot: 0 });
+  await go(keeper, { ...at, x: at.x - 5 });
+  await keeper.until('they come', () => close(keeper) >= 3);
+});
+
+test('bags opened before the animal changed hands are closed to the one who gave it', async () => {
+  const game = await start('bags', 1);
+  const core = game.cores[0]!;
+  const { c: giver, at } = await settle(game);
+  const heir = await enter(game, 0, { ...at, x: at.x + 1 }, 'Ida');
+  createContext(core, 'h-combat').guard('attack', (_by, target) => (target.kind === 'player' ? 'protection.noWar' : undefined));
+  await giver.command('give', item('pack-bags'), 1);
+  const [horse] = (await made(giver, 'horse', 1, 'tame')) as [number];
+  await heir.until('seen', () => heir.entities.has(horse));
+  beside(core, horse, giver);
+  giver.send('animal.gear', { entity: horse, gear: 'bags', on: true });
+  await giver.until('worn', () => giver.entities.get(horse)?.comps.animal?.gear.includes('bags'));
+  beside(core, horse, giver);
+  giver.send('container.open', { entity: horse });
+  const bags = await giver.until('open', () => [...giver.containers].find(([, box]) => box.kind === 'vehicle')?.[0]);
+  createContext(core, 'r-animals').inventory.give(core.world.entities.get(horse)!, { item: item('stone'), qty: 7 });
+  giver.send('inv.drop', { container: bags, slot: 0, qty: 1 });
+  await giver.until('one fell', () => giver.containers.get(bags)?.slots[0]?.qty === 6);
+  // He did not have the rope in hand: he puts it on, and lets go.
+  beside(core, horse, heir);
+  heir.send('animal.lead', { entity: horse, on: true });
+  await toast(giver, 'animals.asksForIt');
+  for (const on of [true, false]) giver.send('animal.lead', { entity: horse, on });
+  await heir.until('given', () => heir.entities.get(horse)?.comps.animal?.keeper === heir.id);
+  giver.send('inv.drop', { container: bags, slot: 0, qty: 6 });
+  await toast(giver, 'protection.noWar');
+  expect(core.world.entities.get(horse)!.containers[0]!.slots[0]?.qty).toBe(6);
+});
+
+test('a dog follows a scent to its end, and mice leave a store alone when a cat lives there', async () => {
+  const game = await start('talents', 1);
+  const core = game.cores[0]!;
+  const c = await enter(game, 0, ramp);
+  const y = clearRow((x, row) => core.world.blocked(x, row, 0), Math.floor(ramp.x) + 60, Math.floor(ramp.y) + 60, 26) + 0.5;
+  const at = { ...ramp, x: ramp.x + 40, y };
+  await go(c, at);
+  const scent = item('raw-hide');
+  const prey = content.mobs.list.find((m) => content.loot.get(m.loot)?.entries.some((l) => l.item === 'raw-hide'))!;
+  const hotbar = give(core, c, 'raw-hide', 0);
+  const [dog] = (await made(c, 'dog', 1, 'tame')) as [number];
+  await c.until('seen', () => c.entities.has(dog));
+  c.send('inv.useOn', { container: hotbar, slot: 0, entity: dog });
+  const first = await c.next('toast', (t) => /^animals\.(no|on)Trail$/.test(t.text.key));
+  beside(core, dog, c);
+  if (first.text.key === 'animals.noTrail') {
+    core.spawn({ kind: 'mob', def: prey.id, pos: { ...at, x: at.x + 24 } }, 'h-combat');
+    c.send('inv.useOn', { container: hotbar, slot: 0, entity: dog });
+    await toast(c, 'animals.onTrail');
+  }
+  expect(core.world.players.get(c.id)!.containers.some((b) => b.slots.some((s) => s?.item === scent))).toBe(true);
+  const walk = setInterval(() => {
+    const d = core.world.entities.get(dog)!.pos;
+    const [dx, dy] = [d.x - c.pos.x, d.y - c.pos.y];
+    const far = Math.hypot(dx, dy);
+    if (far > 2) c.step(Math.round((dx / far) * 127), Math.round((dy / far) * 127));
+  }, 50);
+  await c.until('found', () => c.log.some((m) => m.name === 'toast' && /^animals\.found\./.test((m.data as { text: { key: string } }).text.key)), 30_000).finally(() => clearInterval(walk));
+
+  const store = core.spawn({ kind: 'structure', def: content.structures.need('plank-chest').id, pos: { ...c.pos, x: c.pos.x + 2 }, containers: [{ kind: 'chest', slots: [{ item: item('hazelnut'), qty: 40 }] }] }, 'g-survival')!;
+  const nuts = (): number => store.containers[0]!.slots[0]!.qty;
+  const draw = core.rng.chance;
+  core.rng.chance = (p) => p === 1 / 8 || draw(p);
+  await c.command('clock', 1, 61);
+  await toast(c, 'animals.mice');
+  expect(nuts()).toBe(38);
+  await made(c, 'cat', 1, 'tame');
+  await c.command('clock', 1, 61);
+  await pause(1500);
+  expect(nuts()).toBe(38);
+  core.rng.chance = draw;
 });

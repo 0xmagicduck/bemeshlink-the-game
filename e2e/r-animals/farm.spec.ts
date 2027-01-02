@@ -6,7 +6,7 @@ import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 
-type Beast = { id: number; keeper?: number; age: string; gear: string[] };
+type Beast = { id: number; keeper?: number; led?: number; age: string; gear: string[] };
 type World = { bml: { world: { me: { value: { id: number; comps: { ride?: { carrier: number } } } }; predicted: Vec; entities: Map<number, { id: number; kind: string; def: number; comps: { animal?: Omit<Beast, 'id'> } }> } } };
 const beasts = (p: Player, key: string): Promise<Beast[]> => p.page.evaluate((def) => [...(globalThis as unknown as World).bml.world.entities.values()].filter((e) => e.kind === 'animal' && e.def === def).map((e) => ({ id: e.id, ...e.comps.animal! })), content.animals.need(key).id);
 const give = (p: Player, key: string, qty: number): Promise<void> => p.command('give', content.items.need(key).id, qty);
@@ -149,6 +149,8 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
 
   // By the rope, as far as a voice does not carry.
   await act(p, bird, 'Mettre la corde');
+  // It had strayed from the clear row, and he with it.
+  await p.teleport(home);
   for (const x of [road.x - 5, road.x + 5, road.x + 14]) await p.walkTo(x);
   await expect.poll(async () => Math.abs((await p.where(bird))!.x - (road.x + 14)), { timeout: 20_000 }).toBeLessThan(4);
 
@@ -176,4 +178,44 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   // Written to oneself, it has arrived like another.
   await expect(page.getByText(/^De /)).toBeVisible();
   await p.command('weather');
+});
+
+test('an animal is asked for or stolen, never one for the other; given, it is given once', async ({ page, browser }) => {
+  test.slow();
+  const keeper = new Player(page);
+  await keeper.enter();
+  const at = await openNear(BRUSSELS, 6);
+  await keeper.teleport(at);
+  await keeper.command('animal', 'donkey', 1, 'tame');
+  const mine = await keeper.id();
+  const donkey = async (p: Player): Promise<Beast | undefined> => (await beasts(p, 'donkey')).find((b) => b.keeper === mine || b.id === id);
+  let id = 0;
+  await expect.poll(async () => (id = (await donkey(keeper))?.id ?? 0)).toBeGreaterThan(0);
+
+  const other = await browser.newPage();
+  const friend = new Player(other);
+  await friend.enter();
+  await friend.teleport({ x: at.x + 1.5, y: at.y });
+  await expect.poll(() => friend.sees(id)).toBe(true);
+  // Nothing to do there but look: no saddle for him, and no theft behind a polite word.
+  await act(friend, id, undefined);
+  const sheet = other.getByRole('dialog', { name: 'Carnet d’élevage' });
+  await expect(sheet.getByText('Une bête qui suit déjà quelqu’un.')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Nourrir' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Voler cette bête' }).click();
+  await other.getByRole('dialog', { name: 'Voler cette bête ?' }).getByRole('button', { name: 'Annuler' }).click();
+  await sheet.getByRole('button', { name: 'Demander la corde' }).click();
+  await expect(page.locator('.toast').filter({ hasText: /demande la corde/ })).toBeVisible();
+  expect((await donkey(friend))?.keeper).toBe(mine);
+
+  await act(keeper, id, 'Mettre la corde');
+  await expect.poll(async () => (await beasts(keeper, 'donkey'))[0]!.led).toBe(mine);
+  await act(keeper, id, 'Lâcher la corde');
+  const his = await friend.id();
+  await expect.poll(async () => (await donkey(friend))?.keeper).toBe(his);
+  await expect(sheet.getByText('vous suit')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Lâcher la corde' }).click();
+  await expect.poll(async () => (await donkey(friend))?.led).toBeUndefined();
+  await expect(sheet.getByText('vous suit')).toBeVisible();
+  await other.close();
 });

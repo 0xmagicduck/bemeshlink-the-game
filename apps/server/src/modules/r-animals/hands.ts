@@ -1,8 +1,8 @@
 import { content } from '@bml/content';
-import { type ToolKind, DAY_MS, buildingProtection, warActive } from '@bml/shared';
-import { type AnimalState, KEEPS, TRUSTS, harvestQty, isAdult, matchRefusal, ration, readyAt, trustGained, wildTraits } from '@bml/shared/rules/r-animals/index';
-import type { Container, Entity, Player, Veto } from '../../core/api.ts';
-import { type Farm, GEAR_ITEM, REACH } from './farm.ts';
+import { type ToolKind, DAY_MS, buildingProtection, reaches, warActive } from '@bml/shared';
+import { type AnimalState, KEEPS, TRUSTS, harvestQty, isAdult, matchRefusal, nextTrust, ration, readyAt, trustGained, wildTraits } from '@bml/shared/rules/r-animals/index';
+import type { Container, Entity, Player, TextParams, Veto } from '../../core/api.ts';
+import { type Farm, GEAR_ITEM, REACH, VOICE } from './farm.ts';
 import { DRINK_TILES, type Life, TROUGH_WATER } from './life.ts';
 import type { Walk } from './walk.ts';
 
@@ -11,7 +11,9 @@ const BUCKET = 10;
 /** Nobody defends an animal whose keeper is further than this: it is shielded, as his base is. */
 const ATTENDED = 64;
 const PAIR_TILES = 8;
-const ASKING_MS = 30_000;
+const ASKING_MS = 60_000;
+/** From a hand to another. */
+const HANDOVER = 2 * REACH;
 
 /** Everything a hand does to an animal: each of these checks that it is there, at hand, his, and ready. */
 export function createHands(farm: Farm, life: Life, walk: Walk) {
@@ -49,11 +51,11 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     if (left) ctx.inventory.drop(p.pos, [{ item: id, qty: left }]);
     ctx.events.emit('item.gained', { player: p.id, item, qty, how: 'gather' });
   };
-  /** One of his own, or of his clan. */
+  /** One of his own, or of his clan, as it is now: it may have gone back to the wild since the last look, or to sleep for good. */
   const own = (p: Player, id: number, reach?: number): { e: Entity; s: AnimalState } | undefined => {
     const e = atHand(p, id, reach);
     const s = stateOf(e);
-    if (!e) return undefined;
+    if (!e || !life.look(e)) return undefined;
     if (s && farm.mayHandle(p.id, s)) return { e, s };
     no(p, s?.keeper === undefined ? 'animals.wild' : 'animals.notYours');
     return undefined;
@@ -66,8 +68,9 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     return undefined;
   };
   /**
-   * An animal is protected like the base it lives in; on the road, like the one who rides or leads it; and left alone in the
-   * wild while its keeper is away, it is under the same shield as he is.
+   * An animal is protected like the base it lives in; on the road, and on the land of others, like the one who rides or leads it;
+   * and left alone in the wild while its keeper is away, it is under the same shield as he is. Left on the land of an enemy, it is
+   * in the war of its keeper.
    */
   const protection = (attacker: { id: number; player?: number }, e: Entity): Veto => {
     const keeper = e.comps.animal?.keeper;
@@ -76,18 +79,29 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     const clan = farm.clanOf(keeper);
     if (clan !== undefined && clan === farm.clanOf(attacker.player)) return 'protection.clan';
     const claim = ctx.ask('claim', e.pos);
-    if (claim) return buildingProtection(warWith(attacker.player, claim.clan), ctx.clock.now());
+    if (claim && (claim.owner === keeper || (clan !== undefined && claim.clan === clan))) return buildingProtection(warWith(attacker.player, claim.clan), ctx.clock.now());
     const near = ctx.entities.near(e.pos, ATTENDED, 'player');
     const holder = near.find((p) => p.id !== attacker.player && ((e.comps.carrier?.riders ?? []).includes(p.id) || p.id === e.comps.animal?.led)) ?? near.find((p) => p.id === keeper);
-    return holder ? ctx.allowed('attack', attacker, holder) : 'animals.keeperAway';
+    if (holder) return ctx.allowed('attack', attacker, holder);
+    const war = claim && warWith(attacker.player, clan);
+    return war ? buildingProtection(war, ctx.clock.now()) : 'animals.keeperAway';
   };
   ctx.guard('attack', (attacker, target) => (target.kind === 'animal' ? protection(attacker, target) : undefined));
-  ctx.guard('container.open', (p, e) => {
-    if (e.kind !== 'animal') return undefined;
-    const s = stateOf(e);
-    if (s && !e.comps.animal?.gear.includes('bags')) return 'animals.noBags';
-    return !s || farm.mayHandle(p.id, s) ? undefined : protection({ id: p.id, player: p.id }, e);
-  });
+  const intoBags = (p: Player, e: Entity | undefined): Veto => {
+    const s = e?.kind === 'animal' ? stateOf(e) : undefined;
+    if (!e || !s) return undefined;
+    if (!e.comps.animal?.gear.includes('bags')) return 'animals.noBags';
+    return farm.mayHandle(p.id, s) ? undefined : protection({ id: p.id, player: p.id }, e);
+  };
+  ctx.guard('container.open', intoBags);
+  // Bags that were opened stay open: the animal may have changed hands since, or the raid be over.
+  ctx.guard('item.move', (p, from, to) => intoBags(p, ctx.entities.get(from.owner)) ?? (to && intoBags(p, ctx.entities.get(to.owner))));
+
+  /** What its trust will open next, and the meals it takes. */
+  const wants = (p: Player, e: Entity, s: AnimalState): TextParams | undefined => {
+    const next = nextTrust(defOf(e), s, farm.husbandry(p.id));
+    return next && { who: farm.nameOf(e), left: next.meals, minutes: defOf(e).taming.everyMinutes, goal: { t: 'key', v: `animals.opens.${next.opens}` } };
+  };
 
   // ---- Food, drink, care -----------------------------------------------------------------------------------------------
   const meal = (p: Player, e: Entity, s: AnimalState): boolean => {
@@ -98,8 +112,10 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
       return false;
     }
     const gained = trustGained(def, s, now, farm.husbandry(p.id));
+    const mine = farm.mayHandle(p.id, s);
+    const soon = { who: farm.nameOf(e), minutes: Math.ceil((s.fedAt - now) / 60_000 + def.taming.everyMinutes) };
     if (s.food > 95 && !gained) {
-      no(p, 'animals.full', { who: farm.nameOf(e) });
+      no(p, s.trust < 100 ? 'animals.fullUntil' : 'animals.full', soon);
       return false;
     }
     const taken = ctx.inventory.takeSlot(food.container, food.slot, 1)!;
@@ -109,12 +125,16 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
       s.trust = 0;
       s.friend = p.id;
     }
-    if (gained && (s.keeper === undefined || farm.mayHandle(p.id, s))) {
+    if (gained && (s.keeper === undefined || mine)) {
       s.trust = Math.min(100, s.trust + gained);
       s.fedAt = now;
       xp(p, 4);
     }
     farm.store(e, s);
+    const next = wants(p, e, s);
+    if (s.keeper !== undefined && !mine) tell(p.id, 'animals.fedTheirs', soon);
+    else if (mine && !gained && s.trust < 100) tell(p.id, 'animals.tooSoon', soon);
+    else if (mine && next) tell(p.id, 'animals.next', next);
     walk.voice(e, 'eat');
     ctx.events.emit('item.used', { player: p.id, item: content.items.byId(taken.item)!.key });
     return true;
@@ -124,13 +144,15 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     if (!e) return;
     if (e.kind === 'mob') return void approach(p, e);
     const s = stateOf(e);
-    if (!s) return;
-    if (!meal(p, e, s)) return;
+    if (!s || !life.look(e)) return;
+    const ate = meal(p, e, s);
+    if (farm.mayHandle(p.id, s)) return info(p, e);
+    if (!ate) return;
     if (s.keeper === undefined && s.trust >= KEEPS) {
       farm.gained(e, s, p.id, 'tamed');
       xp(p, 40);
       tell(p.id, 'animals.tamed', { who: { t: 'animal', v: e.def } }, 'success');
-    } else if (s.keeper === undefined) tell(p.id, 'animals.closer', { who: { t: 'animal', v: e.def }, left: Math.ceil((KEEPS - s.trust) / defOf(e).taming.trust), minutes: defOf(e).taming.everyMinutes });
+    } else if (s.keeper === undefined) tell(p.id, 'animals.closer', wants(p, e, s));
   });
   /** A wild one takes what is held out to it, and stays: from now on it is a beast of ours, still without a keeper. */
   const approach = (p: Player, mob: Entity): void => {
@@ -145,11 +167,11 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     if (!e) return;
     ctx.entities.remove(mob);
     meal(p, e, s);
-    tell(p.id, 'animals.closer', { who: { t: 'animal', v: e.def }, left: Math.ceil((KEEPS - s.trust) / def.taming.trust), minutes: def.taming.everyMinutes });
+    tell(p.id, 'animals.closer', wants(p, e, s));
   };
 
   ctx.use('inv.useOn', 500, (p, { container, slot, entity }) => {
-    const e = ctx.entities.get(entity);
+    const e = farm.seen(p, entity);
     const stack = ctx.inventory.container(container)?.slots[slot];
     const item = stack && content.items.byId(stack.item);
     if (!e || !item) return false;
@@ -267,25 +289,20 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     farm.record(a.e, a.s);
     info(p, a.e);
   });
-  const rope = (e: Entity, by: number | undefined): void => {
-    farm.show(e, { led: by });
-    const s = stateOf(e);
-    if (s) {
-      s.home = { ...e.pos };
-      farm.store(e, s);
-    }
-  };
-  ctx.intent('animal.lead', (p, { entity, on }) => {
+  const { rope } = farm;
+  ctx.intent('animal.lead', (p, { entity, on, steal }) => {
     const e = atHand(p, entity);
     const s = stateOf(e);
     if (!e || !s) return;
     const held = e.comps.animal?.led;
     if (!on) {
       if (held !== p.id) return;
-      const asked = farm.brainOf(e).asked;
-      const heir = asked && asked.until > ctx.clock.now() ? ctx.players.get(asked.by) : undefined;
+      const b = farm.brainOf(e);
+      const heir = b.asked && b.asked.until > ctx.clock.now() ? ctx.players.get(b.asked.by) : undefined;
+      // Answered: the next time the rope drops, it only drops.
+      delete b.asked;
       // From hand to hand: both stand there, both want it.
-      if (heir && s.keeper === p.id && farm.far(heir.pos, e.pos) <= 2 * REACH) {
+      if (heir && s.keeper === p.id && reaches(heir.pos, e.pos, HANDOVER)) {
         s.trust /= 2;
         farm.gained(e, s, heir.id, 'tamed');
         rope(e, heir.id);
@@ -297,27 +314,32 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     if (p.comps.ride || e.comps.carrier?.riders.some(Boolean)) return no(p, 'animals.ridden');
     if (held === p.id) return;
     if (s.keeper === undefined) return no(p, 'animals.wild');
-    if (farm.mayHandle(p.id, s)) {
-      if (held && ctx.players.get(held)) return no(p, 'animals.held');
-      return rope(e, p.id);
-    }
+    const taken = held !== undefined && ctx.players.get(held) !== undefined;
+    if (farm.mayHandle(p.id, s)) return taken ? no(p, 'animals.held') : rope(e, p.id);
     const keeper = ctx.players.get(s.keeper);
-    if (keeper && held === s.keeper && farm.far(keeper.pos, e.pos) <= 2 * REACH) {
+    const there = keeper && reaches(keeper.pos, e.pos, VOICE) && ctx.canPerceive(keeper, e) ? keeper : undefined;
+    // A hand held out is a question. To take what belongs to somebody, one has to mean it.
+    if (!steal) {
+      if (!there || !reaches(there.pos, e.pos, HANDOVER)) return no(p, 'animals.notYours');
       farm.brainOf(e).asked = { by: p.id, until: ctx.clock.now() + ASKING_MS };
-      tell(keeper.id, 'animals.asksRope', { from: p.name, who: farm.nameOf(e) });
-      return tell(p.id, 'animals.askedRope', { to: keeper.name });
+      tell(there.id, held === there.id ? 'animals.asksRope' : 'animals.asksForIt', { from: p.name, who: farm.nameOf(e) });
+      return tell(p.id, 'animals.askedRope', { to: there.name });
     }
+    if (taken) return no(p, 'animals.held');
     const why = protection({ id: p.id, player: p.id }, e);
     if (why) return no(p, why);
     const from = s.keeper;
+    delete farm.brainOf(e).asked;
     farm.release(e, s, 'stolen');
-    tell(from, 'animals.stolen', { who: farm.nameOf(e) }, 'warning');
+    // Who did it is for the eyes of whoever stands there.
+    tell(from, there ? 'animals.stolenBy' : 'animals.stolen', { who: farm.nameOf(e), by: p.name }, 'warning');
     s.trust = KEEPS;
     s.keeper = p.id;
     farm.store(e, s);
     farm.show(e, { keeper: p.id });
     farm.record(e, s);
     rope(e, p.id);
+    tell(p.id, 'animals.stole', { who: farm.nameOf(e) });
   });
   ctx.intent('animal.gear', (p, { entity, gear, on }) => {
     const a = own(p, entity);
@@ -358,10 +380,12 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     });
   };
   ctx.intent('animal.info', (p, { entity }) => {
-    const a = own(p, entity);
-    if (!a) return;
-    walk.hold(a.e);
-    info(p, a.e);
+    const e = atHand(p, entity);
+    const s = stateOf(e);
+    // The sheet of somebody else's says so by itself, without an answer.
+    if (!e || !s || !farm.mayHandle(p.id, s)) return;
+    walk.hold(e);
+    info(p, e);
   });
   return { info, protection, rope, own };
 }

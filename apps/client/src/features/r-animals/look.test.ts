@@ -30,5 +30,5 @@ test('every picture the renderer asks for is in the atlas, whatever the species,
 
 test('a name or a species never falls where French wants an article', () => {
   expect(Object.keys(fr).toSorted()).toEqual(Object.keys(en).toSorted());
-  for (const [key, text] of Object.entries(fr)) if (text.includes('{who}') && !key.startsWith('animals.slaughter')) expect(text, key).toMatch(/^\{who\} : |: \{who\}\.$/);
+  for (const [key, text] of Object.entries(fr)) if (text.includes('{who}')) expect(text, key).toMatch(/^\{who\} : |: \{who\}\.$/);
 });
