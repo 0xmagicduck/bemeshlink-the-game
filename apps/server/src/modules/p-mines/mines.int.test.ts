@@ -34,6 +34,8 @@ async function at(c: TestClient, pos: Pos): Promise<void> {
   await c.command('tp', pos.x, pos.y, pos.level);
   await c.until('there', () => c.pos.level === pos.level && Math.hypot(c.pos.x - pos.x, c.pos.y - pos.y) < 4);
 }
+/** What stands there, once it does: a command answers before its effect has crossed to the process of the zone. */
+const built = (x: number, y: number, level: number) => ada.until('it stands', () => core({ x, y }).world.structuresAt(x, y, level)[0]);
 /** One dig, to its end. Answers what refused it, if something did. */
 async function dig(c: TestClient, x: number, y: number, way: 'side' | 'down' | 'up' = 'side'): Promise<string | undefined> {
   c.log.length = 0;
@@ -149,7 +151,7 @@ test('a roof too wide gives three signs, then comes down around people and chest
   await at(ada, { x: o.x + 2.5, y: o.y + 1.5, level: -2 });
   await ada.command('mine.test', 'place', 'plank-chest', 1, 0);
   await ada.command('mine.test', 'place', 'wooden-prop', -2, 1);
-  const chest = core(o).world.structuresAt(o.x + 3, o.y + 1, -2)[0]!;
+  const chest = await built(o.x + 3, o.y + 1, -2);
   const ctx = contexts[game.cores.indexOf(core(o))]!;
   ctx.inventory.add(ctx.inventory.of(chest, 'chest')!, { item: item('iron-ingot'), qty: 7 });
   // The prop on the west side carries it: she digs the pillar and nothing moves but dust.
@@ -329,7 +331,7 @@ test('a cage takes people and carts to the levels dug under it, rails carry the 
   await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: -1 });
   const cages = core(o).world.structuresAt(o.x + 1, o.y, -1);
   expect(cages).toHaveLength(1);
-  const lift = core(o).world.structuresAt(o.x + 1, o.y, 0)[0]!;
+  const lift = await built(o.x + 1, o.y, 0);
   await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
   ada.log.length = 0;
   ada.send('lift.go', { entity: lift.id, level: 0 });
@@ -354,7 +356,7 @@ test('a cage takes people and carts to the levels dug under it, rails carry the 
   const [ctx, entity] = [contexts[game.cores.indexOf(core(o))]!, core(o).world.entities.get(cart)!];
   ctx.inventory.add(ctx.inventory.of(entity, 'vehicle')!, { item: item('coal'), qty: 30 });
   ada.send('cart.push', { entity: cart, dir: 0 });
-  const chest = core(o).world.structuresAt(o.x + 9, o.y + 2, 0)[0]!;
+  const chest = await built(o.x + 9, o.y + 2, 0);
   await ada.until('sorted', () => ctx.inventory.count(chest, item('coal')) === 30, 10_000);
   expect(ctx.inventory.count(entity, item('coal'))).toBe(0);
   expect(Math.floor(entity.pos.x)).toBe(o.x + 9);
@@ -586,12 +588,12 @@ test('a cart whose push ends on the sorter is emptied there', async () => {
   for (let x = -1; x <= 12; x++) for (let y = -1; y <= 2; y++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
   for (let x = 0; x <= PUSH_TILES; x++) await ada.command('mine.test', 'place', x === PUSH_TILES ? 'ore-sorter' : 'mine-rail', x, 1);
   await ada.command('mine.test', 'place', 'plank-chest', PUSH_TILES, 2);
+  const chest = await built(o.x + PUSH_TILES, o.y + 2, 0);
   const ctx = contexts[game.cores.indexOf(core(o))]!;
   const cart = ctx.entities.spawn({ kind: 'vehicle', def: content.vehicles.need('mine-cart').id, pos: { x: o.x + 0.5, y: o.y + 1.5, level: 0 }, comps: { hp: { now: 300, max: 300 } }, containers: [{ kind: 'vehicle', slots: 24 }] })!;
   ctx.inventory.add(ctx.inventory.of(cart, 'vehicle')!, { item: item('coal'), qty: 30 });
   await ada.until('the cart', () => ada.entities.has(cart.id));
   ada.send('cart.push', { entity: cart.id, dir: 0 });
-  const chest = core(o).world.structuresAt(o.x + PUSH_TILES, o.y + 2, 0)[0]!;
   await ada.until('sorted', () => ctx.inventory.count(chest, item('coal')) === 30, 10_000);
 });
 
@@ -605,7 +607,7 @@ test('whoever tries ids gets the same answer for a far machine and for nothing; 
   }
   await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
   for (const [key, dx] of [['mine-lift', 1], ['rail-switch', 2], ['mine-pump', 3]] as const) await ada.command('mine.test', 'place', key, dx, 0);
-  const [lift, turnout, pump] = [1, 2, 3].map((dx) => core(o).world.structuresAt(o.x + dx, o.y, 0)[0]!.id) as [number, number, number];
+  const [lift, turnout, pump] = (await Promise.all([1, 2, 3].map((dx) => built(o.x + dx, o.y, 0)))).map((e) => e.id) as [number, number, number];
   const stages = (): (number | undefined)[] => [0, -1, -2].map((level) => core(o).world.structuresAt(o.x + 1, o.y, level)[0]?.comps.stage);
   expect(stages()).toEqual([2, 0, 0]);
   for (const [level, seen] of [[-15, [0, 0, 3]], [-1, [0, 1, 0]]] as const) {
