@@ -34,7 +34,9 @@ test('one fells a tree with an axe, and what it gives is in the bag', async ({ p
   await fell.click();
   await expect(page.getByRole('button', { name: /^Arrêter/ })).toBeVisible();
   await bag(page, 'Sac');
-  await expect(page.getByRole('button', { name: 'Bois, 5' })).toHaveCount(0, { timeout: 20_000 });
+  // Wood, or a stick, or resin: a blow gives one of them.
+  const cell = (key: string) => page.getByRole('button', { name: new RegExp(`^${content.items.need(key).name.fr}, `) });
+  await expect.poll(async () => (await page.getByRole('button', { name: 'Bois, 5' }).count()) === 0 || (await cell('stick').count()) + (await cell('resin').count()) > 0, { timeout: 20_000 }).toBe(true);
 });
 
 test('there is no dial before the crystal receiver, built at a workbench', async ({ page }) => {

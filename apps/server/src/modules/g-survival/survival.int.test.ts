@@ -51,9 +51,11 @@ test('one starts without a radio, gathers by hand, needs the right tool, and lea
   ctx.tiles.set({ ...at(c, 2), level: 0, object: 0 });
   // The axe opens the tree, and wears.
   await give(c, { 'stone-axe': 1 });
-  const wood = c.count(item('wood'));
+  // Five blows out of thirteen give a stick or resin: whatever falls is of the tree.
+  const fallen = (): number => ['wood', 'stick', 'resin'].reduce((n, key) => n + c.count(item(key)), 0);
+  const had = fallen();
   c.send('gather.start', at(c, -1));
-  await c.until('wood', () => c.count(item('wood')) > wood);
+  await c.until('what a tree gives', () => fallen() > had);
   expect(slotOf(c, 'stone-axe')).toBeDefined();
   await c.until('worn', () => [...c.containers.values()].some((b) => b.slots.some((s) => s?.item === item('stone-axe') && s.wear !== undefined)));
   // Walking away stops it.
