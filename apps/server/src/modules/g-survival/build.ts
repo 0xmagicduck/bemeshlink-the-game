@@ -41,6 +41,8 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     if (!reaches(p.pos, centre, BUILD_REACH)) return 'error.tooFar';
     const tiles = footprint(x, y, def.size, rot);
     if (!tiles.every((t) => s.here(t.x, t.y))) return 'error.acrossBorder';
+    const house = ctx.ask('placing', { player: p.id, structure: def.id, at: { x, y, level }, rot });
+    if (house) return house.why;
     if (!ctx.canPerceive(p, { x: x + 0.5, y: y + 0.5, level })) return 'error.tooFar';
     const why = placement(def, x, y, rot, {
       tile: (tx, ty) => {
@@ -102,18 +104,23 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
       why = n >= MAX_CLAIMS ? 'claim.tooMany' : refusal(p, def, x, y, rot);
       if (why) return s.warn(p, why);
     }
-    place(p, def, x, y, rot);
+    place(p, def, { x, y, level: p.pos.level }, rot);
   });
-  function place(p: Player, def: StructureDef, x: number, y: number, rot: number): boolean {
+  function place(p: Player, def: StructureDef, { x, y, level }: Pos, rot: number): Entity | undefined {
     const used = s.pay(p, costOf(def));
-    if (!used) return false;
-    const level = p.pos.level;
+    if (!used) return undefined;
     for (const t of footprint(x, y, def.size, rot)) cleared({ ...t, level });
     const bank = def.power?.capacityWh;
-    spawn(p, def, { x: x + 0.5, y: y + 0.5, level }, rot % 4, { ...(bank && { chargeWh: Math.min(energyIn(s.stacks(costOf(def), used)), bank) }), ...(used.length && { parts: used }) });
+    const e = spawn(p, def, { x: x + 0.5, y: y + 0.5, level }, rot % 4, { ...(bank && { chargeWh: Math.min(energyIn(s.stacks(costOf(def), used)), bank) }), ...(used.length && { parts: used }) });
     s.act(p, 'build');
-    return true;
+    return e;
   }
+  ctx.answer('structure.place', ({ player, structure, at, rot }) => {
+    const [p, def] = [ctx.players.get(player), content.structures.byId(structure)];
+    if (!p || !def || !costOf(def).length) return { why: 'error.gone' };
+    if (s.missing(p, costOf(def))) return { why: 'home.no.planShort' };
+    return { entity: place(p, def, at, rot)!.id };
+  });
   const boxes = (def: StructureDef): { kind: 'station' | 'chest'; slots: number }[] => [...(def.workshop ? [{ kind: 'station' as const, slots: OUTPUT_SLOTS }] : []), ...(def.slots && def.category !== 'stall' && def.category !== 'treasury' ? [{ kind: 'chest' as const, slots: def.slots }] : [])];
   function spawn(p: Player, def: StructureDef, pos: Pos, rot: number, from?: Partial<Built>): Entity {
     const now = s.now();
@@ -159,7 +166,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     if (!s.once(p, PLACE_MS)) return true;
     const why = refusal(p, def, x, y, 0);
     if (why) s.warn(p, why);
-    else if (place(p, def, x, y, 0)) ctx.events.emit('item.used', { player: p.id, item: seed.key });
+    else if (place(p, def, { x, y, level: p.pos.level }, 0)) ctx.events.emit('item.used', { player: p.id, item: seed.key });
     return true;
   });
 
@@ -253,6 +260,15 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     if (e.containers.some((c) => c.slots.some(Boolean))) return s.warn(p, 'build.notEmpty');
     const veto = ctx.allowed('structure.remove', p, e);
     if (veto) return s.warn(p, veto);
+    takeDown(p, e);
+  });
+  ctx.answer('structure.take', ({ player, entity }) => {
+    const [p, e] = [ctx.players.get(player), ctx.entities.get(entity)];
+    if (!p || !e || !s.built(e)) return { why: 'error.gone' };
+    takeDown(p, e);
+    return undefined;
+  });
+  function takeDown(p: Player, e: Entity): void {
     const def = s.defOf(e) ?? s.vehicleOf(e)!;
     // What was sown is lost: one digs up a field, not a seed.
     const sown = 'crop' in def && def.crop;
@@ -263,7 +279,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     s.act(p, 'build');
     fall(e, { by: p.id, destroyed: false });
     s.hand(p, gone);
-  });
+  }
   ctx.intent('build.repair', (p, { entity }) => {
     const e = mine(p, entity);
     if (!e || !s.once(p, PLACE_MS)) return;

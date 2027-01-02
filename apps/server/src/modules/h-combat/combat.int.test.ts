@@ -376,7 +376,11 @@ test('leaving a fight leaves the avatar for a minute; leaving in peace does not'
 test('a shot and a blow cross the border between two processes, and so do their rules', async () => {
   // Close enough for the worst aim of a crossbow.
   const [w, e] = [await join({ x: border.x - 1.5, y: border.y }), await join({ x: border.x + 1.5, y: border.y }, 1)];
-  await w.until('see him', () => w.entities.has(e.id));
+  await w.until('see him', () => w.entities.has(e.id)).catch((error: Error) => {
+    // Seen twice on a slow machine and never here: what each process knew then.
+    const known = game.cores.map(({ world }) => ({ zones: [...world.zones.values()].map((z) => [z.id, [...z.levels.keys()]]), foreign: [...world.foreign.values()].map((z) => [z.id, z.proc, [...z.levels.keys()]]), w: world.entities.get(w.id)?.pos, e: world.entities.get(e.id)?.pos }));
+    throw new Error(`${error.message}: ${JSON.stringify({ border, known, failures: failures.slice(0, 5) })}`);
+  });
   await wield(w, 'crossbow');
   await give(w, 'crossbow-bolt', 5);
   w.send('reload', {});

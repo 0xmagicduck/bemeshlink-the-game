@@ -98,18 +98,25 @@ export const PLACES: Readonly<Record<string, Audience>> = {
   'clan.territories.list.cells': 'public',
   'world.event.cell': 'public',
   'city.list.cities.cell': 'public',
+  // The sheets of the map he walked, told to him alone.
+  'home.memories.sheets': 'own',
+  // From the corner of his own plan: nowhere in the world.
+  'home.plan.pieces': 'own',
+  'home.plan.pieces.level': 'own',
+  'home.plan.floors': 'own',
+  'home.plan.floors.level': 'own',
   // Where the wind goes.
   'weather.windDir': 'public',
 };
 /** Every place a browser can send: a tile of the game he clicks, in reach. Only the first one comes from the real world, drawn at random in its cell. */
 export const SENT_PLACES: readonly string[] = [
   'spawn.choose.pos', 'climb', 'door.toggle', 'inv.useAt', 'face.dir', 'cart.push.dir', 'rail.switch.dir', 'attack.melee.dir', 'attack.ranged.dir', 'lift.go.level', 'move', 'gather.start', 'dig.start',
-  'build.place', 'home.move', 'home.cover.tiles', 'home.plan.save', 'home.plan.apply', 'radio.configure.azimuth',
+  'build.place', 'home.move', 'home.cover.tiles', 'home.build.tiles', 'home.plan.save', 'home.plan.apply', 'radio.configure.azimuth',
   // Cells he names on a contract or on a sheet he hangs.
   'contract.offer.terms.cell', 'home.display.display.cell',
 ];
 /** The names of a place, or of a direction to one. */
-const PLACE = /^(?:x|y|z|dx|dy|pos|level|cell|cells|zone|tile|territory|chunk|chunks|dir|windDir|azimuth|bearing|spread|distance|range|lat|lon|lng|latitude|longitude|accuracy|altitude|heading)$/i;
+const PLACE = /^(?:x|y|z|dx|dy|pos|level|cell|cells|zone|tile|territory|chunk|chunks|dir|windDir|azimuth|bearing|spread|distance|range|lat|lon|lng|latitude|longitude|accuracy|altitude|heading|sheets)$/i;
 /** Of a skill, of an effect, of a beast. */
 const RANK = /(?:^|\.)(?:skills\.list|buffs\.list|comps)\.level$/;
 /**
@@ -136,6 +143,8 @@ const HARMLESS: Readonly<Record<string, string>> = {
   'home.paint': 'entity paint.tint paint.pattern',
   'home.cover': 'item',
   'home.display': 'entity display.card.id display.card.at display.card.signal.snr display.card.signal.rssi display.card.equipment display.fragment display.boss',
+  'home.build': 'structure rot',
+  'home.plan.look': 'plan',
   'home.plan.save': 'w h',
   'home.plan.apply': 'plan rot',
   'home.plan.delete': 'plan',
@@ -309,8 +318,10 @@ const HARMLESS: Readonly<Record<string, string>> = {
   'fragment.list': 'list.fragment',
   'fragment.asked': 'player mine theirs',
   'chapter.state': 'chapters.chapter chapters.progress chapters.vote.until chapters.vote.stations chapters.vote.shares.percent',
-  'home.room': 'room.tiles room.comfort room.shelter room.celsius',
+  'home.room': 'rights room.tiles room.comfort room.shelter room.celsius',
   'home.edit': 'undo',
+  'home.memories': 'bosses',
+  'home.plan': 'plan pieces.def pieces.rot floors.item',
   'home.plans': 'list.id list.w list.h list.cost.item list.cost.qty',
   'prospect.result': 'at readings.ore readings.richness',
   'mine.air': 'oxygen gas water',

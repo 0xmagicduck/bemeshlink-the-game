@@ -326,7 +326,7 @@ const FOUND: StoryDef[] = [
   tale(166, 'bunk', ['La couchette du bas', 'The lower bunk'], entering('dungeon'), [
     { note: ['Une couchette faite au carré. Sous l’oreiller, un baladeur et une bande magnétique. L’étiquette dit : « pas pour les archives ».', 'A bunk made up square. Under the pillow, a tape player and one tape. The label says: “not for the archive”.'], choices: [
       { k: 'play', say: ['Écouter la bande', 'Play the tape'], fx: [{ fragment: 'lullaby' }, stand('watchers', 3), told('bunk', 'played')], end: ['Un homme qui chante faux à un enfant. J’ai écouté jusqu’au bruit de la fin, et encore un peu après.', 'A man singing to a child, out of tune. I listened to the click at the end, and a little longer.'] },
-      { k: 'leave', say: ['Respecter l’étiquette', 'Respect the label'], fx: [stand('watchers', 7), give('wool-cloth', 2), told('bunk', 'respected')], end: ['J’ai remis l’oreiller. J’ai pris la couverture du haut, pas celle-là.', 'I put the pillow back. I took the blanket from the upper bunk, not this one.'] },
+      { k: 'leave', say: ['Respecter l’étiquette', 'Respect the label'], fx: [{ fragment: 'pit-log' }, stand('watchers', 7), give('wool-cloth', 2), told('bunk', 'respected')], end: ['J’ai remis l’oreiller. J’ai pris la couverture du haut, et le cahier à carreaux oublié dans ses plis.', 'I put the pillow back. I took the blanket from the upper bunk, and the squared notebook left in its folds.'] },
     ] },
   ]),
   tale(167, 'lair', ['Ce qu’il rapporte', 'What it brings home'], entering('boss'), [

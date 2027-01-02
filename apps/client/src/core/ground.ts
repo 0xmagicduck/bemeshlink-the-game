@@ -64,6 +64,8 @@ vec2 relief(vec2 p) {
   vec2 f = fract(q);
   return mix(mix(texelFetch(uRelief, b, 0).xy, texelFetch(uRelief, b + ivec2(1, 0), 0).xy, f.x), mix(texelFetch(uRelief, b + ivec2(0, 1), 0).xy, texelFetch(uRelief, b + 1, 0).xy, f.x), f.y);
 }
+/* A block of two by two around this tile, towards that corner. */
+bool stone(ivec2 t, int x, int y) { return look(tile(t + ivec2(x, 0))) == ${LOOK.rock} && look(tile(t + ivec2(0, y))) == ${LOOK.rock} && look(tile(t + ivec2(x, y))) == ${LOOK.rock}; }
 vec4 spline(float t) { float s = 1. - t; return vec4(s * s * s, 3. * t * t * t - 6. * t * t + 4., 3. * s * s * s - 6. * s * s + 4., t * t * t) / 6.; }
 
 void main() {
@@ -78,6 +80,7 @@ void main() {
   float water = 0., road = -1., rock = 0., land = 0.;
   vec3 waterColor = vec3(0.), roadColor = vec3(0.), landColor = vec3(0.), rockColor = vec3(0.);
   int near = int(own.a * 255. + .5);
+  bool pillar = false;
   bool plain = (near & ${PLAIN}) != 0;
   ivec2 b;
   vec2 f;
@@ -94,6 +97,21 @@ void main() {
       if (k == ${LOOK.water} || k == ${LOOK.ford}) { water += w; waterColor += t.rgb * w; }
       else if (k == ${LOOK.rock}) { rock += w; rockColor += t.rgb * w; }
       else if (k == ${LOOK.land}) { land += w; landColor += t.rgb * w; }
+    }
+    /* Dug by hand, tile by tile: a hole of one tile must show, and a gallery be as wide as the one who walks in it. */
+    if (uSurface < .5) {
+      rock = 1. - (1. - rock) * 1.3;
+      /* A pillar or a wall of one tile stops whoever walks into it: it shows, whatever is around. */
+      ivec2 t = ivec2(floor(p));
+      if (k == ${LOOK.rock} && !(stone(t, -1, -1) || stone(t, 1, -1) || stone(t, -1, 1) || stone(t, 1, 1))) {
+        vec2 d = fract(p) - .5 + (q - p + .5) * .3;
+        ivec2 to = ivec2(sign(d));
+        if (look(tile(t + ivec2(to.x, 0))) == ${LOOK.rock}) d.x = 0.;
+        if (look(tile(t + ivec2(0, to.y))) == ${LOOK.rock}) d.y = 0.;
+        rock = max(rock, .95 - length(d));
+        rockColor = own.rgb * rock;
+        pillar = true;
+      }
     }
     if ((near & ${BY_ROAD}) != 0) {
       road = 0.;
@@ -136,7 +154,12 @@ void main() {
     vec3 mass = rockColor / rock;
     c = mass * (.94 + .1 * step(.985, hash(floor(art / vec2(3., 2.)) + uOrigin)));
     bool ruled = mod(art.x + art.y, 6.) < 1.;
-    if (rock < .6) c = vec3(.5, .68, .66);
+    if (pillar) {
+      /* It stands on the floor: a lit top, and the face one leans on. Otherwise it reads as a pit. */
+      bool face = fract(p.y) > .6;
+      c = mass * (face ? (mod(art.x, 5.) < 1. ? .7 : .95) : 1.6 + .2 * step(.9, hash(floor(art / vec2(3., 2.)) + uOrigin)));
+      if (rock < .6) c = face ? mass * .5 : vec3(.5, .68, .66);
+    } else if (rock < .6) c = vec3(.5, .68, .66);
     else if (rock < .95 && ruled && dither > (rock - .6) * 1.8) c = mix(mass, vec3(.5, .68, .66), .5);
   } else {
     c = own.rgb;

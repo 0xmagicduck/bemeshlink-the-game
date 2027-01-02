@@ -100,7 +100,7 @@ export async function boot(): Promise<void> {
       const target = make();
       if (target?.actions[0] && !target.actions[0].aside) [best, gap] = [target, weight];
     };
-    for (const e of world.entities.values()) if (e.id !== me.id) offer(nearestSide(e, here), `e${e.id}`, () => entityTarget(e), e.kind === 'item');
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.kind === 'structure' && content.structures.byId(e.def)?.encloses ? { x: e.shown.x, y: e.shown.y - 0.01 } : nearestSide(e, here), `e${e.id}`, () => entityTarget(e), e.kind === 'item');
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));
     chosen = best?.key ?? '';
     return best;
@@ -109,11 +109,6 @@ export async function boot(): Promise<void> {
   providers.push((e) => {
     const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
     return seats ? [{ label: byHand(e) ? 'act.pull' : 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
-  });
-  tileProviders.push(({ x, y }, { object }) => {
-    const def = content.objects.byId(object);
-    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
-    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
   });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));
   const takers: ((code: string) => boolean)[] = [];
@@ -166,7 +161,7 @@ export async function boot(): Promise<void> {
     tileActions: (provider) => void tileProviders.push(provider),
     onTap: (priority, handler) => scene.onTap(priority, handler),
     keys: { bind: (code, label, down, up) => input.bind(code, label, down, up), list: input.labels },
-    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), strike: (id, ms) => scene.strike(id, Math.min(ms, 120)), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
+    scene: { layer: (z) => scene.layer(z), onFrame: (run) => scene.onFrame(run), toScreen: scene.toScreen, toWorld: scene.toWorld, pointer: () => scene.pointer, light: (at, tiles, strength) => scene.light(at, tiles, strength), lamp: (of) => scene.lamp(of), roofed: (shut, under) => scene.roofed(shut, under), burst: (at, burst) => scene.burst(at, burst), push: (x, y) => scene.push(x, y), strike: (id, ms) => scene.strike(id, Math.min(ms, 120)), draw: (kind, renderer, when) => scene.draw(kind, renderer, when) },
     sprites: { get: (key) => sprites.get(key), provide: (find) => sprites.provide(find), people: (draw) => void (sprites.dressed = draw), grounds: (color) => void (sprites.ground = color), paint: (canvas, key) => sprites.paint(canvas, key) },
     sound,
   });
@@ -178,6 +173,12 @@ export async function boot(): Promise<void> {
     addTexts(feature.i18n);
     feature.setup(context(lot));
   }
+  // After those of the lots: at the bottom of a shaft, whoever leans on the wall means the wall.
+  tileProviders.push(({ x, y }, { object }) => {
+    const def = content.objects.byId(object);
+    if (def?.leads) return [{ label: `act.${def.leads}`, run: () => net.send('climb', { x, y }) }];
+    return def?.toggles ? [{ label: def.solid ? 'act.open' : 'act.close', run: () => net.send('door.toggle', { x, y }) }] : [];
+  });
   const act = (): void => {
     const target = nearest();
     if (!target) return;
@@ -207,14 +208,16 @@ export async function boot(): Promise<void> {
   scene.onFrame(() => {
     if (performance.now() - looked < 100) return;
     looked = performance.now();
-    const target = nearest();
+    // While one builds or arranges, the hands are full.
+    const busy = document.documentElement.matches('.is-building, .is-homing');
+    const target = busy ? undefined : nearest();
     const action = target?.actions[0];
     const before = ui.main.peek();
     const more = !!target && target.actions.length > 1;
     if (before?.label !== action?.label || before?.name !== target?.name || !!before?.more !== more) ui.main.value = action && { label: action.label, danger: action.danger, name: target!.name, more };
     scene.mark = target?.tiles ? target : undefined;
     // The mouse shows what it would do before one clicks.
-    const at = input.touch.peek() ? undefined : scene.pointer;
+    const at = busy || input.touch.peek() ? undefined : scene.pointer;
     const entity = at && scene.under(at);
     const over = at && [entity && entityTarget(entity), tileTarget(Math.floor(at.x), Math.floor(at.y))].find((o) => o?.actions.length);
     scene.hovered = over && over.key !== target?.key ? over : undefined;

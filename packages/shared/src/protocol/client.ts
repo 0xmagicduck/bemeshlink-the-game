@@ -97,6 +97,10 @@ export const CLIENT_MESSAGES = {
   'home.rights': struct({ claim: c.id, who: c.grantee, rights: u8 }),
   'home.note': struct({ entity: c.id, text: str(140) }),
   'home.notes': struct({ entity: c.id }),
+  /** A row of walls or a stretch of roof, in one step: what stands already is left, and it stops where the bag does. */
+  'home.build': struct({ structure: c.def, rot: c.rotation, tiles: array(struct(tile), 64) }),
+  /** Asks for the drawing of a plan, to show it before it is built: `home.plan`. */
+  'home.plan.look': struct({ plan: c.id }),
 
   // Mines, lot P. Props, ladders, rails, lifts, pumps and drills are structures: `build.place`, then `build.toggle`.
   /** Repeated like gathering. `down` and `up` open a shaft. */

@@ -240,11 +240,19 @@ export const SERVER_MESSAGES = {
 
   // Homes.
   /** The room where the player stands; absent outside. */
-  'home.room': struct({ room: optional(struct({ tiles: u16, comfort: u8, shelter: u8, celsius: i8 })) }),
+  'home.room': struct({ room: optional(struct({ tiles: u16, comfort: u8, shelter: u8, celsius: i8 })), /** What he may do on this land, bits of HOME_RIGHT */ rights: u8 }),
   'home.edit': struct({ on: bool, /** Steps that can be undone */ undo: u8 }),
   'home.rights': struct({ claim: c.id, list: array(struct({ who: c.grantee, name: c.name, rights: u8 }), 64) }),
   'home.plans': struct({ list: array(struct({ id: c.id, name: c.name, w: u8, h: u8, cost: array(c.goods, 64) }), 32) }),
   'home.notes': struct({ entity: c.id, notes: array(struct({ id: c.id, at: c.time, from: c.name, text: str(140) }), 50) }),
+  /** What this player may hang on his walls: bosses he brought down, sheets he walked. */
+  'home.memories': struct({ bosses: array(c.def, 64), sheets: array(c.zoneCell, 200) }),
+  /** A plan of this player, piece by piece, from its top left tile. */
+  'home.plan': struct({
+    plan: c.id,
+    pieces: array(struct({ def: c.def, x: u8, y: u8, level: u8, rot: c.rotation }), 4096),
+    floors: array(struct({ x: u8, y: u8, level: u8, item: c.def }), 4096),
+  }),
 
   // Underground. What the player feels where he stands, and what his tools tell.
   /** Never a map: a direction, its uncertainty, a richness. Empty: nothing around. */

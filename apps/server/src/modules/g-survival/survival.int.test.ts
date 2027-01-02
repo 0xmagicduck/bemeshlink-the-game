@@ -119,12 +119,12 @@ test('a shelter: walls, a door one opens, a chest, a bed; one pays, and gets it 
   await refusal(c, 'error.tooFar');
   await wait(260);
   c.send('build.place', { structure: def('plank-wall'), ...at(c, 0), rot: 0 });
-  await refusal(c, 'build.no.somebody');
+  await refusal(c, 'home.no.somebody');
   const wall = await place(c, 'plank-wall', 2);
   await c.until('paid', () => c.count(item('plank')) === planks - 4);
   await wait(260);
   c.send('build.place', { structure: def('plank-wall'), ...at(c, 2), rot: 0 });
-  await refusal(c, 'build.no.taken');
+  await refusal(c, 'home.no.taken');
   const door = await place(c, 'plank-door', 2, 1);
   c.send('build.toggle', { entity: door, on: true });
   await c.until('open', () => c.entities.get(door)!.comps.open === true);

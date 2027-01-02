@@ -243,7 +243,9 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un seul bouton « Sac », quatre onglets** (sac, fabriquer, bâtir, vous) : quatre boutons permanents prendraient la carte. Au clavier, I, C, B et H mènent droit à chacun.
 - **Un ouvrage a une seule fiche**, qui porte son nom : ce qu'il fait d'abord, puis son courant, son terrain et son état. Un mur, une fenêtre ou un toit ne propose rien quand on passe devant : on le touche, ou on le vise en bâtissant.
 - **Le fantôme et le serveur lisent la même règle** (`rules/g-survival/place.ts`) ; le serveur ajoute ce que lui seul sait : les droits, le prix, les territoires voisins. Le refus est barré, pas seulement rouge, et se lit près du pouce.
-- **On ne bâtit ni échelle ni escalier** : sans étage, ils ne mèneraient nulle part. Le lot Q les ouvrira.
+- **Ce qui fait une maison se pose selon la règle du lot Q**, échelles et escaliers compris, à la main comme depuis la caisse. Bornes, cultures, antennes, pièges et machines gardent celle du lot G, même dans un plan ou quand on défait.
+- **Le droit d'aménager permet aussi de démonter, réparer et améliorer** ce que l'hôte a bâti chez lui, jamais sa borne, ni ce qu'un tiers y a posé.
+- **Un appareil branché que l'on déplace trop loin perd son câble**, des deux côtés.
 - **Dans une maison de la carte, on pose des meubles et un atelier**, mais ni toit, ni borne, ni panneau solaire, ni culture.
 - **`build.place` pose aussi les véhicules et les semis**, payés par l'objet à poser ou la graine.
 - **Démonter rend le prix multiplié par l'état**, une culture ne rend rien, et rien ne se démonte tant qu'il reste quelque chose dedans. Améliorer est un remplacement : l'ancien est rendu, le nouveau est payé, le contenu passe de l'un à l'autre.
@@ -450,3 +452,78 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un indicatif de personnage voyage en français et se traduit à l'affichage** (`callsign.*`) : « Petite Ourse » et « Little Bear » sont la même station sur les ondes.
 - **Un personnage ne se promène que dans la zone de sa maison** : de l'autre côté, un autre processus ne saurait pas qui marche.
 - **Une réponse fermée dit ce qui lui manque, et s'ouvre dès qu'on l'a.** Une condition qui n'est pas un objet (souvenir, réputation) n'est pas affichée du tout : la montrer raconterait l'histoire d'avance.
+
+## Lot P : mines
+
+- **Chaque étage a sa roche** : roche altérée, schiste, grès, calcaire, granite, puis basalte jusqu'à -15. Plus profond, c'est plus dur et le minerai vaut plus : spodumène (lithium) dès -4, ilménite (titane) dès -5. Les ferrailles de la surface en donnent toujours un peu : on peut se passer de la mine, pas longtemps.
+- **La masse est sombre et ce qui est creusé est clair**, comme sur un relevé de grotte. Sous -1, la lumière de la surface se perd en quatre étages ; sans lampe, on voit ses mains et la paroi la plus proche.
+- **Les mains creusent, cinq fois moins vite**, et jamais un filon : personne n'est bloqué faute de pioche, et personne n'exploite une mine à la main.
+- **Un puits se creuse avec ses encoches** : on remonte toujours par où l'on est descendu. L'échelle évite l'effort, elle n'est pas obligatoire. Qui est enfermé peut toujours déblayer un éboulement ou percer au-dessus de sa tête, même sur la terre d'un autre.
+- **Un filon ne se voit que dans la paroi de ce qu'on vient de creuser.** Ce qui est caché (filons, grisou, sources) est tiré par le serveur à la première visite et gardé en base ; le client ne le reçoit jamais, et la graine du monde ne le révèle pas.
+- **Le toit tient selon le plus grand carré vide**, pas selon la surface : une galerie peut être longue, un carrefour n'est pas plus large que ses bras. Un étai ajoute sa portée à celle de la roche. Trois signes de huit secondes (poussière, craquement, fissures), puis la chute.
+- **Seul ce que les joueurs creusent peut tomber** : grottes et vieilles mines ont trouvé leur équilibre.
+- **Un éboulement tombe autour des corps, des coffres et des échelles, jamais dessus.** Il blesse et abîme les étais, il ne détruit aucun objet rangé. Il ne redonne pas de minerai : rien ne se gagne à faire tomber un toit.
+- **L'air se compte en pas** depuis un puits ou un ventilateur alimenté ; une poche fermée garde 15 % : mauvais, le temps de creuser une sortie. Une grotte naturelle, un tunnel de la carte et toute galerie de trois mille tuiles gardent 60 % : leurs fissures respirent, on ne s'y étouffe pas. **Le corps parle en mots** (« le souffle manque ») ; les chiffres demandent une lampe de sûreté.
+- **Le grisou sort des veines de charbon surtout.** Il fait tourner la tête, et une flamme nue l'allume. Lampe de sûreté et lampe frontale ne l'allument pas. L'air qui circule l'emporte en trois minutes, sinon quarante.
+- **L'eau monte par galerie entière**, calculée d'un coup d'après le temps passé. Un trou vers le bas la vide. Une pompe (120 L/min) suffit pour une source (20 à 90 L/min).
+- **Une lampe s'use en brûlant** (usure de l'objet, pas de compteur à part), sous terre seulement, et se recharge seule avec son combustible s'il est dans le sac.
+- **Les instruments donnent un angle et une richesse, jamais une distance ni une carte.** La réponse est donnée depuis le milieu d'un carré de quatre tuiles, marqué d'une croix, et reste la même dans tout le carré : sonder deux fois du même endroit n'apprend rien, il faut marcher. Depuis la surface, ils entendent la première roche. De part et d'autre d'une frontière de processus, les deux répondent.
+- **Une cage est accrochée à un treuil** et pend dans les étages déjà creusés dessous. On la démonte d'en haut. « Jusqu'au fond » va aussi loin que le trou.
+- **Les wagonnets roulent par poussée**, huit tuiles par épaule, trente-deux au plus ; un wagonnet qui arrive sur un trieur alimenté se vide dans les coffres voisins du même propriétaire.
+- **Foreuse, pompe et ventilateur demandent au lot G s'ils ont du courant** ; ce que personne n'a bâti (carte, essais) n'a pas de réponse, et tourne. Une foreuse calcule d'un coup tout ce qu'elle a fait pendant une absence, courant compris, et s'arrête quand la caisse est pleine, le foret usé ou le filon vide.
+- **Le menu d'une machine de mine finit comme celui du reste** : sa caisse, son courant, son entretien, après les gestes du lot P et jamais sur le bouton principal.
+- **Une concession vaut à toute profondeur**, mais on peut creuser sous une terre à personne, chez un voisin aussi. Pendant le créneau d'une guerre, les tunnels de l'ennemi passent : mêmes règles que les murs.
+- **Un filon épuisé en ouvre un autre ailleurs dans la région**, selon la richesse que le directeur y règle. Jamais dans une roche déjà creusée.
+- **Une vieille mine pour sept zones**, trois étages, des étais pourris, des caisses, et au fond le Haveur, une abatteuse que personne n'a éteinte. Ses mouvements sont au lot H.
+- **L'avancement d'un coup de pioche passe par `gather.state`**, comme une récolte : un message de moins. Il se lit sur la roche, par des fissures, sans barre. Un appui continue tout droit aussi loin que le bras porte.
+- **Au pied d'une échelle, on grimpe ; appuyé contre la paroi, on la creuse.** Le même bouton fait les deux.
+- **Au plus quatre tuiles finies par tick** dans un processus : au-delà, elles attendent le suivant. Personne ne le sent, et la boucle garde son temps.
+- **Enfermé par un éboulement ou par un mur qu'on a bâti autour de lui, on perce au-dessus de sa propre tête**, même sur la terre d'un autre, et nulle part ailleurs : c'est une sortie, pas une entrée dans la base du voisin. Si rien ne peut s'ouvrir au-dessus (un coffre, un mur, une rue), on avance de côté dans la roche pleine, jamais dans une salle, jusqu'à retrouver le ciel. Le bouton existe aussi les mains vides.
+- **Un sondage ne rend que les quatre filons les plus proches**, plus pâles quand ils sont à un autre étage : au-delà, ce serait une carte, et illisible.
+- **Une nappe a un seul niveau**, avec la somme de ses sources et de ses pompes : trop de sources débordent une pompe. Deux galeries qui se rejoignent partagent leur eau ; une galerie qu'on agrandit la voit baisser.
+- **Ce qui attend de l'autre côté d'un puits ne se dit qu'à la fin du travail**, toujours avec les mêmes mots, et jamais là où l'on n'a pas le droit de creuser : le refus d'un coup de pioche ne dessine pas la cave du voisin. Un puits ne prend jamais la place d'un passage qui continue.
+- **Un toit à cheval sur deux processus** tombe de chaque côté pour son compte ; celui qui creuse prévient l'autre, et chacun ne blesse que les siens.
+- **Dans une cage, on voyage ; appuyé contre la paroi, on la creuse.** Le premier bouton va toujours quelque part : au fond, il remonte.
+- **Un filon de renouvellement attend que son étage s'éveille** pour s'ouvrir : avant, personne ne sait ce qui y est déjà creusé.
+- **Un pilier d'une tuile se dessine avec sa face**, sinon il se lit comme un trou.
+- **Un foret s'annonce émoussé à la moitié de sa vie** ; la trousse n'est proposée qu'à partir de là, sinon on la gaspille.
+
+## Lot Q : maisons
+- **Le plan d'un bâtiment est une règle pure** (`rules/q-homes`), tirée de la graine du bâtiment : mêmes octets partout, et un chemin à pied de la rue à chaque pièce de chaque étage. Un test le refait sur des centaines d'emprises, meubles posés.
+- **Un étage n'est pas un autre monde** : c'est le niveau au-dessus de la même carte. Un toit en est le plancher, un escalier sous ce toit l'ouvre, et on y bâtit comme en bas, jusqu'à trois étages. Un toit qui porte quelque chose ne se démonte pas ; brûlé, son plancher tient tant que quelque chose y est posé.
+- **Une trappe de cave creuse une petite pièce de trois cases sur trois**, sans autre matériau que la trappe. Agrandir demande une pioche, donc le lot P.
+- **Un toit ne cache que ce qu'on ne doit pas voir** : il se lève au-dessus de la pièce où l'on est, et de celle dont on voit les occupants par une porte ouverte. Le serveur, lui, n'envoie jamais ce qu'une pièce fermée contient ; un toit opaque n'est pas une protection, c'est une politesse.
+- **Aménager se fait par une caisse posée au bord de l'écran**, et non par un menu : on prend, on touche la place, on pose. La place touchée s'annonce d'abord (le doigt cache ce qu'il touche) ; la souris, qui montre déjà sa place, pose au premier clic.
+- **Un refus se dit en une phrase avant de poser**, avec la case barrée. Le navigateur applique la même règle que le serveur (`placing`), et le serveur a le dernier mot.
+- **Rien ne se pose qui fermerait le passage** : ni devant une porte, ni de façon à isoler un coin ou quelqu'un. C'est la seule règle qui refuse une place libre.
+- **Un mur ne se déplace pas, il se démonte** : il rend ses matériaux. Un meuble se déplace avec ce qu'il contient, sans passer par le sac.
+- **Défaire repasse par les mêmes portes que faire** : chaque pas reprend ou repaie ce que l'action avait pris. Cinquante pas, oubliés quand on ferme la caisse. Une borne démontée se replante à la main : le lot G recompte alors les territoires. Ce qu'un pillage a détruit ne revient pas.
+- **Une teinture sèche n'est pas rendue** quand on reprend un meuble peint ; elle l'est quand on défait.
+- **Un plan copie ce qu'on a le droit de refaire là**, quatre niveaux, 24 cases de côté, et reste à son auteur. Il se paie comme le reste : ce qui manque au sac reste à faire, et on revient avec le reste des planches.
+- **Le confort est une somme de douze envies plafonnées** (dormir, se chauffer, s'éclairer, une table, de la compagnie…), cent au plus : une petite pièce où rien ne manque vaut un palais, et dix lits n'en valent qu'un. Une pièce de moins de quatre cases compte pour moitié.
+- **Un poêle chauffe tant qu'il brûle et jamais au-delà de 22 degrés** : on l'ouvre moins quand il fait bon. Les murs seuls prennent la moitié du froid, et une porte ouverte en rend une partie.
+- **On donne une clé à quelqu'un, pas à un nom** : il faut l'avoir devant soi, à portée de voix. Les groupes (clan, alliés, tout le monde) se choisissent chez soi. Ranger ou aménager suppose d'entrer.
+- **On ne visite qu'en venant.** Aucune liste de maisons, aucun classement ; un mot laissé chez quelqu'un se lit sur place.
+- **Ce qu'on accroche est à soi** : une carte reçue, une bête abattue, une feuille de carte où l'on a marché, une page qu'on sait lire. Le serveur le vérifie. Les dernières lettres entendues à la radio se choisissent dans la liste ; les plus anciennes se recopient.
+- **Un texte encadré se lit sur la carte par qui voit le cadre**, et passe par le filtre des textes de joueurs.
+- **Huit styles, seize meubles chacun** (ferme, récupération, atelier, salon d’avant, bord de mer, refuge, transmissions, serre) : chaque style suffit à une maison entière. Un meuble sans usage réel n'existe pas.
+- **Les ruines gardent des pages** : dix-huit notes courtes, posées là où quelqu’un les a laissées, choisies d’après le lieu, les mêmes pour tous. Elles ne donnent ni objet ni position.
+- **Un rideau se pend sur la fenêtre même**, et la referme : tiré, personne ne voit du dehors ; on l'écarte d'un geste. Sans rideau, une fenêtre laisse voir, et se dessine ouverte.
+- **Une cloison peut se refermer autour de sa porte** : le passage passe par la porte, même fermée. La règle du passage ne refuse que ce qui n'en laisse plus aucun.
+- **Pendant qu'on aménage, seule la pièce où l'on est se découvre.** Les autres gardent leur toit : vides à l'écran parce que le serveur en tait le contenu, elles mentiraient. L'onglet « Murs » les découvre toutes, puisqu'on y bâtit.
+- **La caisse reste ouverte quand on change de processus**, mais ce qui était à défaire est oublié : les pas vivent dans la mémoire du serveur quitté.
+- **Un plan se pose par tranches de huit millisecondes** : quatre cents pièces d'un coup arrêtaient le monde des autres un tiers de seconde. Si l'on part en chemin, ce qui est debout le reste.
+- **Un refus ne dit rien de ce qu'on ne voit pas.** Viser une case d'une pièce fermée donne toujours la même réponse, qu'elle soit vide ou pleine, et un numéro caché répond comme un numéro qui n'existe pas. On voit chez soi et sous son propre toit, même du dehors.
+- **Un escalier garde son toit et son palier** : ce toit ne se démonte pas avant lui, et le feu ne perce pas le plancher où l'on débouche. Quand plus aucun chemin ne descend, on redescend avec le plancher.
+- **Le toit d'une ruine porte un étage comme un autre** : une échelle dans une remise d'un seul niveau ouvre un grenier.
+- **On n'emmure personne, soi compris** : un enclos sans porte de soixante-quatre cases ou moins ne se ferme pas tant que quelqu'un s'y trouve, avec ou sans toit. Plus grand, c'est une cour : on la voit se fermer.
+- **Un sol appartient à qui l'a posé**, ou à la maison. On ne l'ôte pas à travers une fenêtre : il faut être dans la pièce, ou n'avoir rien entre la main et lui.
+- **Un invité qui aménage n'emporte rien** : ce qui n'est pas à lui reste sur le terrain où il l'a trouvé.
+- **Une clé reprise l'est partout.** Chaque processus retient ce qu'on lui a dit des clés et le préfère à ce qu'il lit ; celui qui enregistre le redit une fois la base à jour.
+- **Murs et toits se tirent entre deux coins**, comme les sols. Le tour d'une surface garde au sud la place d'une porte quand il n'y en a pas : sinon, on s'enfermerait à chaque maison. Un seul pas pour défaire, et l'on s'arrête où le sac s'arrête.
+- **Un plan se montre avant de se poser** : dessiné là où il irait, ce qui n'a pas sa place barré, ce qui est déjà debout laissé de côté, et seul le reste compté. À deux cases près, il retombe sur la maison commencée. Un mur mal placé l'arrête ; un coffre de travers, non.
+- **Une lampe à flamme est allumée par la main qui la pose.** On la souffle ensuite si l'on veut.
+- **Un cadre vide ou un tapis ne comptent pas comme souvenir** dans le confort. Un ours sculpté, si : il se montre lui-même.
+- **Une feuille marchée porte le nom du lieu le plus proche** (« Bruxelles, au nord-est »), tiré de l'atlas public, et montre ses courbes de niveau. Un numéro de feuille ne rappelle rien à personne.
+- **Le bureau radio est une vraie station VHF**, faite avec un poste portable et son fouet : il porte plus loin que lui, moins qu'une station à antenne dirigée, et prend le mât voisin comme toute station.
+- **Ce qu'on vient de poser ne se reprend pas au même bouton** : il faut toucher le meuble. Un doigt qui tape deux fois ne défait rien.

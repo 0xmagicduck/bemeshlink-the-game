@@ -197,6 +197,16 @@ export function power(s: Survival, craft: Craft) {
     const best = near.toSorted((a, b) => distance(a.pos, e.pos) - distance(b.pos, e.pos))[0];
     if (best) join(e, best, true);
   }
+  // Carried to the other end of the house, a lamp leaves behind the cable that is too short.
+  ctx.events.on('structure.changed', ({ entity }) => {
+    const e = things.get(entity);
+    if (!e || e.ghost || !electric(e)) return;
+    const far = (s.built(e)!.links ?? []).flatMap((id) => things.get(id) ?? []).filter((o) => !o.ghost && !reaches(o.pos, e.pos, WIRE_TILES));
+    if (!far.length) return;
+    advance(groupOf(e.id));
+    for (const o of far) join(e, o, false);
+    changed(e.id, ...far.map((o) => o.id));
+  });
   ctx.intent('power.link', (p, { from, to, on: linked }) => {
     const [a, b] = [s.seen(p, from), s.seen(p, to)];
     if (!a || !b || a === b) return s.warn(p, 'error.gone');

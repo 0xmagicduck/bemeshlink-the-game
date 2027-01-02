@@ -118,6 +118,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       onLevel: (hook) => void hooks.level.push(hook),
       onUnload: (hook) => void hooks.zoneUnload.push(hook),
       list: () => world.zones.values(),
+      level: (zone, level) => core.zones.level(zone, level),
       data: (zone: Zone, init) => ((zone as OwnedZone).data[lot] ??= init()) as never,
       *entities(zone) {
         for (const e of world.entities.values()) if (!e.ghost && e.zone === zone.id) yield e;
