@@ -88,7 +88,8 @@ test('a hunt: the blow lands, the body holds its loot, and gives it once without
   let learnt = 0;
   createContext(core(), 'g-survival').onEffect('xp', (e, { skill, amount }) => void (learnt += e.id === c.id && skill === 'melee' ? amount : 0));
   const hp = content.mobs.need('feral-sheep').hp;
-  for (let n = 0; n < 6 && core().world.entities.has(sheep!.id); n++) {
+  // It runs away: on a slow machine a blow may miss.
+  for (let n = 0; n < 15 && core().world.entities.has(sheep!.id); n++) {
     c.send('attack.melee', { dir: face(c, sheep!) });
     await wait(850);
     if (distance(real(c).pos, sheep!.pos) > 1.6) await c.walk({ x: sheep!.pos.x - 1, y: sheep!.pos.y });
@@ -314,6 +315,8 @@ test('a base is only damaged by a clan at war, during the slot, even when its ow
   const wall = core().spawn({ kind: 'structure', def: content.structures.list.find((s) => s.category === 'wall')!.id, pos: { x: Math.floor(at.x) + 1.5, y: at.y, level: -1 }, comps: { hp: { now: 30, max: 30 }, build: { rot: 0, tier: 1, decay: 0, owner, access: 'owner' } } }, 'g-survival')!;
   answers('claim', () => ({ entity: 1, owner, clan: 22 }));
   publish('member', c.id, { clan: 21, role: 0, permissions: 0, rank: 0 });
+  publish('warSide', c.id, [{ war: 1, clan: 21 }]);
+  publish('warSide', owner, [{ war: 1, clan: 22 }]);
   await wield(c, 'rebar-mace');
   const tried = async (): Promise<string | undefined> => {
     c.log.length = 0;

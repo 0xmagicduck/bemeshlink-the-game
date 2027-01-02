@@ -341,7 +341,8 @@ export type ServerContext = {
 
   // ---- Between modules and processes ----------------------------------------------------------------------------------
   readonly events: {
-    on<K extends keyof ServerEvents>(name: K, handler: (data: ServerEvents[K]) => void): void;
+    /** `last`: after everybody else, for the one who removes what the event is about. */
+    on<K extends keyof ServerEvents>(name: K, handler: (data: ServerEvents[K]) => void, last?: 'last'): void;
     emit<K extends keyof ServerEvents>(name: K, data: ServerEvents[K]): void;
   };
   readonly bus: {
