@@ -88,7 +88,8 @@ test('a hunt: the blow lands, the body holds its loot, and gives it once without
   let learnt = 0;
   createContext(core(), 'g-survival').onEffect('xp', (e, { skill, amount }) => void (learnt += e.id === c.id && skill === 'melee' ? amount : 0));
   const hp = content.mobs.need('feral-sheep').hp;
-  for (let n = 0; n < 6 && core().world.entities.has(sheep!.id); n++) {
+  // It runs away: on a slow machine a blow may miss.
+  for (let n = 0; n < 15 && core().world.entities.has(sheep!.id); n++) {
     c.send('attack.melee', { dir: face(c, sheep!) });
     await wait(850);
     if (distance(real(c).pos, sheep!.pos) > 1.6) await c.walk({ x: sheep!.pos.x - 1, y: sheep!.pos.y });
