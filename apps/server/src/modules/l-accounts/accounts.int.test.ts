@@ -1,3 +1,4 @@
+import { content } from '@bml/content';
 import { lonLatToTile } from '@bml/shared';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -203,6 +204,8 @@ test('who leaves takes his data with him, then nothing about him is left', async
   const c = await join();
   const neighbour = await join(undefined, 2);
   await convert(c, 'Gaspard');
+  // Nobody begins with a receiver, and a callsign comes with the first one.
+  await c.command('give', content.items.need('crystal-receiver').id, 1);
   const [{ account } = { account: 0 }] = await sql<{ account: number }>('SELECT account_id AS account FROM players WHERE id = $1', [c.id]);
   // What the radio writes about him comes first: a line of ours in its place would make its process drop its state.
   await expect.poll(() => sql('SELECT 1 FROM radio_callsigns WHERE player_id = $1', [c.id]), { timeout: 10_000 }).toHaveLength(1);
