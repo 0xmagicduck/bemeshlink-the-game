@@ -64,7 +64,10 @@ export type ObjectDef = Def & {
     skill: SkillKey;
     /** Object left behind; absent = bare ground. */
     leaves?: string;
-    /** Game minutes before it grows back where it stood; absent = never, the director moves it instead. */
+    /**
+     * Game minutes before it grows back where it stood: lot G brings it back, later where `region.resources` is low. Absent: the
+     * director does, elsewhere or with the season.
+     */
     regrowMinutes?: number;
   };
   /** Natural or decorative light, in tiles. */
