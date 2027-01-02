@@ -7,6 +7,9 @@ import { type Game, TestClient, startGame } from '../../core/testing.ts';
 import { chain } from './air.fixture.ts';
 import { Air } from './air.ts';
 
+// Lightning follows the sky of the hour the test runs at, whatever `weather clear` says: here it falls only when `radio.test strike` asks.
+vi.mock('@bml/shared/rules/d-radio/sky', async (real) => ({ ...(await real<object>()), strikes: () => 0 }));
+
 /** Two people too far for each other, a repeater on the ridge between them, and nobody there. */
 let game: Game;
 let ctx: ServerContext;
