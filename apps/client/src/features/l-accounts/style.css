@@ -45,7 +45,9 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 0.5rem 0.75rem; 
 .title-form .title-text { width: 100%; max-width: 24rem; gap: 0.875rem; padding-bottom: 1rem; }
 .title-form .title-text > :not(.btn, .row) { width: 100%; }
 .title-form h1 { font-size: 2rem; }
-.title .known { padding-inline: 0; text-decoration: underline; text-underline-offset: 0.25rem; text-decoration-color: var(--contour); }
+.start { outline: none; }
+.lead > p + p { margin-top: 0.5rem; }
+.known { justify-self: start; align-self: start; padding-inline: 0; text-decoration: underline; text-underline-offset: 0.25rem; text-decoration-color: var(--contour); }
 .title-form .row > .btn:first-child { padding-inline-start: 0; }
 
 /* Said letter by letter into a microphone, as one gives a position: six groups under a ruler. */

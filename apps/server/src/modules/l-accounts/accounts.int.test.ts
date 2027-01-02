@@ -286,15 +286,20 @@ test('whoever gets in during an erasure is put out before his rows go, and his n
   const account = await accountOf(c);
   const dropped = vi.spyOn(core, 'log');
   // A socket that had passed every check, and whose avatar is loaded once the first search is over.
+  const v = await visitor();
+  const late = [...core.gateway.sessions.values()].at(-1)!;
   let came = false;
   core.hooks.events.set('player.deleted', [...(core.hooks.events.get('player.deleted') ?? []), (({ player }: { player: number }) => {
-    if (player === c.id) void core.bus.call(core.bus.id, 'player.enter', { player, gateway: core.bus.id }).then(() => (came = true));
+    if (player !== c.id) return;
+    late.account = account;
+    void core.gateway.enter(late, player).then(() => (came = true));
   }) as never]);
   c.send('account.delete', { confirm: (await sql<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [account]))[0]!.name });
   expect(await gone(c)).toBe('deleted');
   await expect.poll(() => sql('SELECT id FROM accounts WHERE id = $1', [account]), { timeout: 30_000 }).toEqual([]);
   expect(came).toBe(true);
   for (const { world } of game.cores) expect(world.players.has(c.id)).toBe(false);
+  expect(await gone(v)).toBe('deleted');
   await neighbour.alive();
   await core.persistence.flush();
   expect(dropped.mock.calls.filter(([level, message]) => level === 'error' || message.includes('dropped'))).toEqual([]);

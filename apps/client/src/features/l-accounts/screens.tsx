@@ -1,7 +1,8 @@
 import { type LonLat, type Vec, ZONE_TILES, blurPosition, lonLatToTile, tileToLonLat, zoneIdAt, zoneOrigin } from '@bml/shared';
-import { codeGroups, passwordProblem } from '@bml/shared/rules/l-accounts/index';
+import { codeGroups, nameKey, passwordProblem } from '@bml/shared/rules/l-accounts/index';
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
 import { drawContours } from '../../core/contours.ts';
 import { Button, Field } from '../../core/kit.tsx';
@@ -9,6 +10,8 @@ import type { Account } from './account.ts';
 import { CITIES } from './cities.ts';
 import { Chart } from './map.tsx';
 
+/** Longer than that is for good: a date in ten years would be a mockery. */
+const FOR_GOOD_MS = 365 * 24 * 3_600_000;
 const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 /** The maps of these screens show an invented piece of the world, never where the player is. */
 const ELSEWHERE: Vec = { x: 4_310_000, y: 2_790_000 };
@@ -52,6 +55,28 @@ function Relief({ cell = false }: { cell?: boolean }) {
   return <canvas ref={ref} class="relief" aria-hidden="true" />;
 }
 
+/**
+ * The title of what takes the place of something else. It takes the focus, which went away with the button that was pressed, and gives
+ * it back on the way out: to the control marked `data-leads`, or to the row of that name, or else to the tab.
+ */
+export function Start({ from, level: H = 'h3', id, children }: { from: string; level?: 'h1' | 'h3'; id?: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    ref.current!.focus();
+    return () =>
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body) return;
+        const row = [...document.querySelectorAll<HTMLElement>('button.list-row')].find((b) => b.querySelector('b')?.textContent === from);
+        (document.querySelector<HTMLElement>(`[data-leads="${CSS.escape(from)}"]`) ?? row ?? document.querySelector<HTMLElement>('.sheet [role=tab][aria-selected=true]'))?.focus();
+      });
+  }, []);
+  return (
+    <H ref={ref} id={id} class={H === 'h3' ? 'named start' : 'start'} tabIndex={-1}>
+      {children}
+    </H>
+  );
+}
+
 /** What a form holds, by the name of its fields. */
 export const read = (form: HTMLFormElement): Record<string, string> => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)]));
 
@@ -73,8 +98,42 @@ export function Secret({ ctx, label, name, fresh = false, hint, error }: { ctx: 
 /** Above the button, where the eye is when one has just pressed it. */
 export const Refused = ({ ctx, code }: { ctx: ClientContext; code: string }) => (code ? <p class="problem" role="alert">{ctx.t(code)}</p> : null);
 
-export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, ask, useRefusal }: Account) {
+/** From the sheet, or from the title while he is suspended. */
+export function Erase({ ctx, account: { busy, ask, useRefusal }, name, guest, class: look, done }: { ctx: ClientContext; account: Account; name: string; guest: boolean; class: string; done: () => void }) {
+  const { t } = ctx;
+  const refused = useRefusal();
+  const typed = useSignal('');
+  return (
+    <form
+      class={look}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const { confirm = '', password } = read(e.currentTarget);
+        ask('account.delete', { confirm, ...(password !== undefined && { password }) });
+      }}
+    >
+      <Start from="erase">{t('erase.title')}</Start>
+      <p>{t('erase.text')}</p>
+      <Field label={t('erase.confirm', { name })}>
+        <input name="confirm" required maxLength={20} autocomplete="off" spellcheck={false} onInput={(e) => (typed.value = e.currentTarget.value)} />
+      </Field>
+      {!guest && <Secret ctx={ctx} label={t('account.password')} name="password" />}
+      <Refused ctx={ctx} code={refused} />
+      <div class="row">
+        <Button tone="danger" type="submit" disabled={busy.value || nameKey(typed.value) !== nameKey(name)}>
+          {t('erase.go')}
+        </Button>
+        <Button tone="quiet" onClick={done}>
+          {t('account.back')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function makeScreens(ctx: ClientContext, account: Account) {
   const { t, lang } = ctx;
+  const { busy, suspended, ended, code, ask, useRefusal, signIn, signingIn } = account;
 
   const Language = () => (
     <Button tone="quiet" class="language" lang={lang.value === 'fr' ? 'en' : 'fr'} onClick={() => (lang.value = lang.value === 'fr' ? 'en' : 'fr')}>
@@ -97,7 +156,9 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
           if (!problem.value) ask('session.recover', { name, code: typed, password });
         }}
       >
-        <h1>{t(lost ? 'recover.title' : 'login.title')}</h1>
+        <Start from="login" level="h1">
+          {t(lost ? 'recover.title' : 'login.title')}
+        </Start>
         {lost && <p>{t('recover.text')}</p>}
         <Field label={t('account.name')}>
           <input name="name" required maxLength={20} autocomplete="username" spellcheck={false} />
@@ -127,14 +188,24 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
   function Title() {
     const online = ctx.state.connection.value === 'online';
     const resuming = ctx.state.session.value?.spawned === true;
-    const view = useSignal<'play' | 'login' | 'recover'>('play');
+    const view = useSignal<'play' | 'login' | 'recover' | 'erase'>(signingIn ? 'login' : 'play');
     const wait = busy.value || !online || resuming;
-    const form = view.value !== 'play' && !suspended.value;
+    const form = view.value !== 'play';
+    const held = suspended.value;
+    // Refused from the form: what he has to read is on the title.
+    useEffect(() => void (held && (view.value = 'play')), [held]);
+    const login = async (): Promise<void> => {
+      // The only key of a guest is on this device, and the next one takes its place.
+      if (held?.guest && !(await ctx.ui.confirm({ title: t('suspended.leave'), text: t('suspended.leaveText'), confirm: t('suspended.leaveGo'), danger: true }))) return;
+      view.value = 'login';
+    };
     return (
       <div class={form ? 'title title-form' : 'title'}>
         <Relief />
         <Language />
-        {form ? (
+        {view.value === 'erase' && held?.name ? (
+          <Erase ctx={ctx} account={account} name={held.name} guest={held.guest!} class="title-text" done={() => (view.value = 'play')} />
+        ) : form ? (
           <Return key={view.value} lost={view.value === 'recover'} wait={wait} go={(to) => (view.value = to)} />
         ) : (
           <div class="title-text">
@@ -142,14 +213,35 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
               <img src="/logo.svg" alt="BeMeshLink: The Game" width="652" height="128" />
             </h1>
             <p class="slogan">{t('title.slogan')}</p>
-            {suspended.value ? <p class="lead" role="alert">{t('error.banned')}</p> : <p class="lead">{t('title.lead')}</p>}
-            <Button tone="primary" disabled={wait} onClick={() => ask('session.guest', {})}>
-              {t(resuming ? 'title.resuming' : online ? 'title.play' : 'title.connecting')}
-            </Button>
-            <p class="note">{t('title.guest')}</p>
-            {!suspended.value && !resuming && (
-              <Button tone="quiet" class="known" onClick={() => (view.value = 'login')}>
-                {t('title.known')}
+            {held ? (
+              <>
+                <div class="lead" role="alert">
+                  <p>{held.until === undefined ? t('error.banned') : held.until > Date.now() + FOR_GOOD_MS ? t('suspended.forGood', { name: held.name! }) : t('suspended.until', { name: held.name!, date: new Date(held.until).toLocaleString(lang.value, { dateStyle: 'long', timeStyle: 'short' }) })}</p>
+                  {held.why && <p>{t('suspended.why', { why: held.why })}</p>}
+                </div>
+                {held.name && (
+                  <div class="row">
+                    <Button disabled={wait} onClick={() => ask('account.export', {})}>
+                      {t('data.export')}
+                    </Button>
+                    <Button tone="quiet" class="away-for-good" data-leads="erase" onClick={() => (view.value = 'erase')}>
+                      {t('data.erase')}
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <p class="lead">{t('title.lead')}</p>
+                <Button tone="primary" disabled={wait} onClick={() => ask('session.guest', {})}>
+                  {t(resuming ? 'title.resuming' : online ? 'title.play' : 'title.connecting')}
+                </Button>
+                <p class="note">{t('title.guest')}</p>
+              </>
+            )}
+            {!resuming && (
+              <Button tone="quiet" class="known" data-leads="login" onClick={() => void login()}>
+                {t(held ? 'suspended.other' : 'title.known')}
               </Button>
             )}
           </div>
@@ -161,11 +253,19 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
   /** Once, and never again: nobody here can read it back. */
   function Recovery() {
     const copied = useSignal(false);
+    useEffect(() => {
+      // It is shown once: Escape neither closes it, nor the sheet behind.
+      const hold = (e: KeyboardEvent): void => void (e.key === 'Escape' && e.preventDefault());
+      addEventListener('keydown', hold, true);
+      return () => removeEventListener('keydown', hold, true);
+    }, []);
     return (
-      <div class="code">
+      <div class="code" role="dialog" aria-modal="true" aria-labelledby="code-title" aria-describedby="code-text">
         <div class="code-text">
-          <h1>{t('code.title')}</h1>
-          <p>{t('code.text')}</p>
+          <Start from="code" level="h1" id="code-title">
+            {t('code.title')}
+          </Start>
+          <p id="code-text">{t('code.text')}</p>
           <ol class="code-groups" aria-label={codeGroups(code.value).join(' ')}>
             {codeGroups(code.value).map((group, i) => (
               <li key={i} aria-hidden="true">
@@ -227,7 +327,9 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
         )}
         <div class="arrival-text">
           <Language />
-          <h1>{t('arrival.title')}</h1>
+          <Start key={String(manual)} from="arrival" level="h1">
+            {t('arrival.title')}
+          </Start>
           {manual ? (
             <p>{t('arrival.aim')}</p>
           ) : (
@@ -250,6 +352,11 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
                 {t('arrival.choose')}
               </Button>
             </div>
+          )}
+          {!manual && ctx.state.session.value?.guest && (
+            <Button tone="quiet" class="known" disabled={waiting} onClick={() => void signIn()}>
+              {t('title.known')}
+            </Button>
           )}
           {manual && (
             <form
@@ -296,7 +403,7 @@ export function makeScreens(ctx: ClientContext, { busy, suspended, ended, code, 
         <Relief />
         <div class="title-text">
           <h1>{t(outdated ? 'ended.outdated' : reason === 'deleted' ? 'ended.deleted' : 'ended.title')}</h1>
-          <p class="lead">{t(outdated ? 'ended.outdatedText' : reason === 'deleted' ? 'ended.deletedText' : reason === 'banned' ? 'error.banned' : reason === 'kicked' ? 'ended.kicked' : 'ended.text')}</p>
+          <p class="lead">{t(outdated ? 'ended.outdatedText' : reason === 'deleted' ? 'ended.deletedText' : reason === 'kicked' ? 'ended.kicked' : 'ended.text')}</p>
           <Button tone="primary" onClick={() => location.reload()}>
             {t('ended.reload')}
           </Button>

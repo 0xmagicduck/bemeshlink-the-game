@@ -7,15 +7,18 @@ type Who = ServerMessages['block.list']['list'][number]['who'];
 /** Somebody one may name: seen, or heard. `message`: what he said on the radio, for a moderator. */
 export type Someone = { key: string; who: Who; name: string; at: number; message?: number };
 export const keyOf = (who: Who): string => (who.t === 'near' ? `n${who.player}` : `r${who.callsign.toLowerCase()}`);
-/** As long as the server remembers who spoke. */
-const HEARD = { ms: 15 * 60_000, most: 30 };
+/** As long as the server remembers who spoke and who was there. */
+const MET = { ms: 15 * 60_000, most: 60, everyMs: 3000 };
+/** The title reads it after a reload: he left a guest behind to come back as himself. */
+const SIGN_IN = 'bml.signIn';
 
 /** What the screens and the sheet share. */
 export function makeAccount(ctx: ClientContext) {
   /** An answer is on its way: nothing is asked twice. */
   const busy = signal(false);
-  /** Stays on the title screen: a toast would be gone before a slow device has drawn the page. */
-  const suspended = signal(false);
+  /** Stays on the title screen: a toast would be gone before a slow device has drawn the page. Empty when the server did not say more. */
+  const suspended = signal<Partial<ServerMessages['session.suspended']> | undefined>(undefined);
+  let told: ServerMessages['session.suspended'] | undefined;
   const ended = signal<ServerMessages['session.ended']['reason'] | undefined>(undefined);
   /** Shown until he has written it. Never stored. */
   const code = signal('');
@@ -41,20 +44,25 @@ export function makeAccount(ctx: ClientContext) {
   const free = (): void => void (busy.value = false);
   ctx.on('error', (e) => {
     free();
-    if (e.code === 'error.banned') suspended.value = true;
+    if (e.code === 'error.banned') suspended.value = { ...told };
   });
-  ctx.on('toast', free);
+  ctx.on('session.suspended', (m) => void (told = m));
+  ctx.on('toast', ({ text }) => {
+    // What the zone refuses comes as a toast, which passes: the form that waited for it keeps it.
+    if (busy.peek() && forms && text.key.startsWith('error.')) refusal.value = text.key;
+    free();
+  });
   ctx.on('welcome', free);
   ctx.on('session.ok', () => {
     free();
-    suspended.value = false;
+    suspended.value = undefined;
   });
   ctx.on('session.recovery', (m) => void (code.value = m.code));
   ctx.on('session.ended', ({ reason }) => {
     free();
     ended.value = reason;
-    // The title, as on the first day.
-    if (reason === 'logout') location.reload();
+    // The title, as on the first day. It also says until when he is suspended.
+    if (reason === 'logout' || reason === 'banned' || (reason === 'deleted' && sessionStorage.getItem(SIGN_IN))) location.reload();
   });
   ctx.on('block.list', ({ list }) => {
     free();
@@ -63,10 +71,16 @@ export function makeAccount(ctx: ClientContext) {
 
   const remember = (one: Omit<Someone, 'key' | 'at'>): void => {
     const [key, at] = [keyOf(one.who), ctx.state.now()];
-    heard.value = [{ ...one, key, at }, ...heard.value.filter((h) => h.key !== key && at - h.at < HEARD.ms)].slice(0, HEARD.most);
+    heard.value = [{ ...one, key, at }, ...heard.value.filter((h) => h.key !== key && at - h.at < MET.ms)].slice(0, MET.most);
   };
   ctx.on('talk', ({ from, name }) => void (from !== ctx.state.me.peek()?.id && remember({ who: { t: 'near', player: from }, name })));
   ctx.on('radio.message', ({ id, from }) => void (from && remember({ who: { t: 'radio', callsign: from }, name: from, message: id })));
+
+  // Who follows without a word can be named too, once he is gone.
+  setInterval(() => {
+    const me = ctx.state.me.peek()?.id;
+    for (const e of ctx.state.entities.values()) if (me && e.kind === 'player' && e.id !== me && e.comps.name) remember({ who: { t: 'near', player: e.id }, name: e.comps.name });
+  }, MET.everyMs);
 
   const parts: Uint8Array<ArrayBuffer>[] = [];
   ctx.on('account.export', ({ part, last, data }) => {
@@ -110,6 +124,15 @@ export function makeAccount(ctx: ClientContext) {
     // The line may be cut before the answer.
     setTimeout(free, 10_000);
   };
-  return { busy, suspended, ended, code, blocked, heard, ask, command, useRefusal };
+  /** From a guest to the account he had. A guest without his token is nobody's: he is erased rather than left behind. */
+  const signIn = async (): Promise<void> => {
+    const { name, spawned } = ctx.state.session.peek()!;
+    if (spawned && !(await ctx.ui.confirm({ title: ctx.t('switch.title'), text: ctx.t('switch.text'), confirm: ctx.t('switch.go'), danger: true }))) return;
+    sessionStorage.setItem(SIGN_IN, '1');
+    ask('account.delete', { confirm: name });
+  };
+  const signingIn = sessionStorage.getItem(SIGN_IN) !== null;
+  sessionStorage.removeItem(SIGN_IN);
+  return { signIn, signingIn, busy, suspended, ended, code, blocked, heard, ask, command, useRefusal };
 }
 export type Account = ReturnType<typeof makeAccount>;

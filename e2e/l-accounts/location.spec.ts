@@ -83,7 +83,7 @@ test('the map chooses a cell, by finger or by key, and only a random point of it
   }
 });
 
-test('a suspended guest who presses Play keeps the key of his character', async ({ page }) => {
+test('a suspended guest reads until when and why, and keeps the key of his character', async ({ page }) => {
   const asked: string[] = [];
   await page.addInitScript(() => localStorage.setItem('bml.token', 'the-only-key'));
   await page.routeWebSocket('**/ws', (ws) =>
@@ -91,16 +91,23 @@ test('a suspended guest who presses Play keeps the key of his character', async 
       const m = clientProtocol.decode(payload as Buffer);
       if (m.name !== 'ping') asked.push(m.name);
       if (m.name === 'hello') ws.send(Buffer.from(serverProtocol.encode('hello', { version: PROTOCOL_VERSION, test: false })));
-      if (m.name === 'session.resume') ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
-      if (m.name === 'session.guest') ws.send(Buffer.from(serverProtocol.encode('session.ok', { account: 1, name: 'x', guest: true, role: 'player', spawned: false, token: 'another' })));
+      if (m.name !== 'session.resume') return;
+      ws.send(Buffer.from(serverProtocol.encode('session.suspended', { name: 'Nomad-12345', guest: true, until: Date.UTC(2030, 0, 9, 12), why: 'Insultes répétées' })));
+      ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
     }),
   );
   await page.goto('/');
   await page.waitForTimeout(5000);
   // Still there once a toast would have gone.
-  await expect(page.getByRole('alert')).toContainText('Ce compte est suspendu');
-  await page.getByRole('button', { name: 'Jouer' }).click();
-  await expect.poll(() => asked.length).toBe(3);
-  expect(asked).toEqual(['hello', 'session.resume', 'session.resume']);
+  await expect(page.getByRole('alert')).toContainText('Nomad-12345 est suspendu jusqu’au 9 janvier 2030');
+  await expect(page.getByRole('alert')).toContainText('Insultes répétées');
+  // Nothing to press that would do nothing.
+  await expect(page.getByRole('button', { name: 'Jouer' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Prendre un autre compte' }).click();
+  await page.getByRole('dialog', { name: 'Laisser ce personnage ?' }).getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByRole('heading', { name: 'Reprendre votre partie' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Supprimer mon compte' }).click();
+  await expect(page.getByRole('heading', { name: 'Supprimer ce compte' })).toBeFocused();
+  expect(asked).toEqual(['hello', 'session.resume']);
   expect(await page.evaluate(() => localStorage.getItem('bml.token'))).toBe('the-only-key');
 });

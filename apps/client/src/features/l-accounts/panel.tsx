@@ -1,12 +1,12 @@
 import type { ServerMessages } from '@bml/shared';
-import { REPORT_REASONS, nameKey, nameProblem, passwordProblem } from '@bml/shared/rules/l-accounts/index';
+import { REPORT_REASONS, nameProblem, passwordProblem } from '@bml/shared/rules/l-accounts/index';
 import { signal, useSignal } from '@preact/signals';
 import type { TargetedSubmitEvent } from 'preact';
 import { useEffect } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
 import { Button, Crease, Empty, Field, List, Tabs } from '../../core/kit.tsx';
 import { type Account, type Someone, keyOf } from './account.ts';
-import { Refused, Secret, read } from './screens.tsx';
+import { Erase, Refused, Secret, Start, read } from './screens.tsx';
 
 type Named = Pick<Someone, 'who' | 'name' | 'message'>;
 type Form = TargetedSubmitEvent<HTMLFormElement>;
@@ -14,7 +14,7 @@ const DAY = 24 * 60;
 
 export function makePanel(ctx: ClientContext, account: Account) {
   const { t, lang } = ctx;
-  const { busy, blocked, heard, ask, command, useRefusal } = account;
+  const { busy, blocked, heard, ask, command, useRefusal, signIn } = account;
   const tab = signal('mine');
   /** Who the sheet is about. */
   const chosen = signal<Named | undefined>(undefined);
@@ -64,6 +64,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
         }}
       >
         <input type="text" name="username" autocomplete="username" value={ctx.state.session.value?.name} hidden />
+        <Start from="password">{t('mine.password')}</Start>
         <p>{t('mine.passwordText')}</p>
         <Secret ctx={ctx} label={t('account.oldPassword')} name="old" />
         <Secret ctx={ctx} label={t('account.newPassword')} name="password" fresh hint={t('account.passwordHint')} error={problem.value && t(problem.value)} />
@@ -80,55 +81,33 @@ export function makePanel(ctx: ClientContext, account: Account) {
     );
   };
 
-  const Erase = ({ name, guest, done }: { name: string; guest: boolean; done: () => void }) => {
-    const refused = useRefusal();
-    const typed = useSignal('');
-    return (
-      <form
-        class="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const { confirm = '', password } = read(e.currentTarget);
-          ask('account.delete', { confirm, ...(password !== undefined && { password }) });
-        }}
-      >
-        <h3 class="named">{t('erase.title')}</h3>
-        <p>{t('erase.text')}</p>
-        <Field label={t('erase.confirm', { name })}>
-          <input name="confirm" required maxLength={20} autocomplete="off" spellcheck={false} onInput={(e) => (typed.value = e.currentTarget.value)} />
-        </Field>
-        {!guest && <Secret ctx={ctx} label={t('account.password')} name="password" />}
-        <Refused ctx={ctx} code={refused} />
-        <div class="row">
-          <Button tone="danger" type="submit" disabled={busy.value || nameKey(typed.value) !== nameKey(name)}>
-            {t('erase.go')}
-          </Button>
-          <Button tone="quiet" onClick={done}>
-            {t('account.back')}
-          </Button>
-        </div>
-      </form>
-    );
-  };
-
   const view = signal<'all' | 'password' | 'erase'>('all');
-  ctx.on('toast', ({ text }) => void (text.key === 'account.passwordChanged' && (view.value = 'all')));
+  ctx.on('toast', ({ text }) => {
+    if (text.key === 'account.passwordChanged') view.value = 'all';
+    // Until then the form keeps what was written: he may have walked away, and the words are long to type.
+    if (text.key === 'report.sent') chosen.value = undefined;
+  });
   const Mine = () => {
     const session = ctx.state.session.value;
     if (!session) return null;
     const { name, guest } = session;
     const back = (): void => void (view.value = 'all');
-    if (view.value === 'erase') return <Erase name={name} guest={guest} done={back} />;
+    if (view.value === 'erase') return <Erase ctx={ctx} account={account} class="stack" name={name} guest={guest} done={back} />;
     if (view.value === 'password') return <Password done={back} />;
     return (
       <>
         <h3 class="named">{name}</h3>
         {guest ? (
-          <Keep />
+          <>
+            <Keep />
+            <Button tone="quiet" class="known" disabled={busy.value} onClick={() => void signIn()}>
+              {t('title.known')}
+            </Button>
+          </>
         ) : (
           <div class="stack">
             <p>{t('mine.kept')}</p>
-            <Button onClick={() => (view.value = 'password')}>{t('mine.password')}</Button>
+            <Button data-leads="password" onClick={() => (view.value = 'password')}>{t('mine.password')}</Button>
             <div class="row">
               <Button onClick={() => ctx.send('session.logout', { everywhere: false })}>{t('mine.logout')}</Button>
               <Button onClick={() => ctx.send('session.logout', { everywhere: true })}>{t('mine.everywhere')}</Button>
@@ -142,7 +121,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
             <Button disabled={busy.value} onClick={() => ask('account.export', {})}>
               {t('data.export')}
             </Button>
-            <Button tone="quiet" class="away-for-good" onClick={() => (view.value = 'erase')}>
+            <Button tone="quiet" class="away-for-good" data-leads="erase" onClick={() => (view.value = 'erase')}>
               {t('data.erase')}
             </Button>
           </div>
@@ -153,22 +132,31 @@ export function makePanel(ctx: ClientContext, account: Account) {
 
   // ---- The others ------------------------------------------------------------------------------------------------------
   const isBlocked = (who: Named['who']): boolean => blocked.value.some((b) => keyOf(b.who) === keyOf(who));
-  const unblock = (who: Named['who']): void => ask('block.set', { who, on: false });
 
   const One = ({ one }: { one: Named }) => {
     const radio = one.who.t === 'radio';
     const mute = !isBlocked(one.who);
+    const refused = useRefusal();
+    /** Which of the two was refused: it is said beside it. */
+    const asked = useSignal<'block' | 'report'>('block');
     return (
       <>
         <div class="row between">
-          <h3 class="named">{one.name}</h3>
+          <Start from={one.name}>{one.name}</Start>
           <Button tone="quiet" onClick={() => (chosen.value = undefined)}>
             {t('account.back')}
           </Button>
         </div>
         <div class="stack">
           <p>{t(mute ? (radio ? 'block.radio' : 'block.near') : 'block.done')}</p>
-          <Button disabled={busy.value} onClick={() => ask('block.set', { who: one.who, on: mute })}>
+          <Refused ctx={ctx} code={asked.value === 'block' ? refused : ''} />
+          <Button
+            disabled={busy.value}
+            onClick={() => {
+              asked.value = 'block';
+              ask('block.set', { who: one.who, on: mute });
+            }}
+          >
             {t(mute ? 'block.go' : 'block.undo')}
           </Button>
         </div>
@@ -178,8 +166,8 @@ export function makePanel(ctx: ClientContext, account: Account) {
             onSubmit={(e) => {
               e.preventDefault();
               const { reason = 'other', text = '' } = read(e.currentTarget);
+              asked.value = 'report';
               ask('report.send', { who: one.who, reason: reason as (typeof REPORT_REASONS)[number], text, ...(one.message !== undefined && { message: one.message }) });
-              chosen.value = undefined;
             }}
           >
             <p>{t(radio ? 'report.radio' : 'report.near')}</p>
@@ -195,6 +183,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
             <Field label={t('report.text')}>
               <textarea name="text" rows={3} maxLength={500} />
             </Field>
+            <Refused ctx={ctx} code={asked.value === 'report' ? refused : ''} />
             <Button type="submit" disabled={busy.value}>
               {t('report.go')}
             </Button>
@@ -227,11 +216,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
                 id: keyOf(who),
                 title: name,
                 detail: t(who.t === 'radio' ? 'people.asRadio' : 'people.asNear'),
-                end: (
-                  <Button disabled={busy.value} aria-label={`${t('block.undo')} : ${name}`} onClick={() => unblock(who)}>
-                    {t('block.undo')}
-                  </Button>
-                ),
+                onSelect: () => (chosen.value = { who, name }),
               }))}
             />
           </Crease>
@@ -272,7 +257,7 @@ export function makePanel(ctx: ClientContext, account: Account) {
     return (
       <>
         <div class="row between">
-          <h3 class="named">{name}</h3>
+          <Start from={name}>{name}</Start>
           <Button tone="quiet" onClick={done}>
             {t('account.back')}
           </Button>
@@ -421,6 +406,11 @@ export function makePanel(ctx: ClientContext, account: Account) {
   };
 
   const Panel = () => {
+    // Opened again, it is the sheet one left, not the deletion nor the person one turned away from.
+    useEffect(() => () => {
+      view.value = 'all';
+      chosen.value = undefined;
+    }, []);
     const role: ServerMessages['session.ok']['role'] = ctx.state.session.value?.role ?? 'player';
     return (
       <Tabs

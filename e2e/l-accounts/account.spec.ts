@@ -146,8 +146,15 @@ test('somebody unpleasant is silenced and reported from his menu, then judged by
   await sheet(ada).getByLabel('Ce qui s’est passé').fill('Il me suit depuis la gare et recommence à chaque fois que je parle à quelqu’un.');
   await sheet(ada).getByRole('button', { name: 'Envoyer le signalement' }).click();
   await expect(ada.page.getByText('Signalement envoyé.')).toBeVisible();
-  await expect(sheet(ada).getByRole('button', { name: `Réentendre : ${name}` })).toBeVisible();
+  // Silenced first, he can still be opened, reported again or heard again.
+  const silenced = sheet(ada).getByRole('list', { name: 'Vous ne les entendez plus' }).getByRole('button', { name });
+  await expect(silenced).toBeVisible();
   await shot(ada.page, 'blocked');
+  await silenced.click();
+  await expect(sheet(ada).getByRole('button', { name: 'Réentendre' })).toBeVisible();
+  await expect(sheet(ada).getByRole('heading', { name })).toBeFocused();
+  await sheet(ada).getByRole('button', { name: 'Retour' }).click();
+  await expect(silenced).toBeFocused();
   await rude.send('talk', { text: 'tu m’entends encore ?' });
   await boss.page.getByRole('button', { name: 'Parler' }).click();
   await expect(hears(boss, 'tu m’entends encore')).toBeVisible();
@@ -174,11 +181,121 @@ test('somebody unpleasant is silenced and reported from his menu, then judged by
   await sheet(boss).getByLabel('Sanction').selectOption('Suspendu 7 j');
   await sheet(boss).getByLabel('Raison').fill('Harcèlement répété');
   await sheet(boss).getByRole('button', { name: 'Appliquer' }).click();
-  await expect(rude.page.getByText('Ce compte est suspendu')).toBeVisible();
+  await expect(rude.page.getByRole('alert')).toContainText('est suspendu jusqu’au');
+  await expect(rude.page.getByRole('alert')).toContainText('Harcèlement répété');
   await shot(rude.page, 'suspended');
   await expect(sheet(boss).getByText('Suspendu 7 j : Harcèlement répété')).toBeVisible();
   await sheet(boss).getByRole('button', { name: 'Traité' }).click();
   await expect(sheet(boss).getByText('Aucun signalement')).toBeVisible();
   await sheet(boss).getByRole('button', { name: 'Journal des commandes' }).click();
   await shot(boss.page, 'journal');
+});
+
+test('who pressed Play on a new device by mistake still reaches his account', async ({ browser }) => {
+  const [home, phone] = [await open(browser), await open(browser, PHONE)];
+  await home.enter();
+  const id = await home.id();
+  await keep(home, 'Séraphine');
+  const { page } = phone;
+  const signIn = async (): Promise<void> => {
+    await expect(page.getByRole('heading', { name: 'Reprendre votre partie' })).toBeFocused();
+    await page.getByLabel('Nom').fill('Séraphine');
+    await page.getByLabel('Mot de passe').fill(GOOD);
+    await page.getByRole('button', { name: 'Reprendre' }).click();
+    await phone.ready();
+    expect(await phone.id()).toBe(id);
+  };
+  // Nothing is lost yet: no question.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Jouer' }).click();
+  await page.getByRole('button', { name: 'J’ai déjà un compte' }).click();
+  await signIn();
+  await account(phone);
+  await sheet(phone).getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+  // Later, there is a character to lose.
+  await phone.enter();
+  await account(phone);
+  await shot(page, 'account-switch');
+  await sheet(phone).getByRole('button', { name: 'J’ai déjà un compte' }).click();
+  await shot(page, 'switch');
+  await page.getByRole('dialog', { name: 'Effacer ce personnage ?' }).getByRole('button', { name: 'Effacer et me connecter' }).click();
+  await signIn();
+});
+
+test('with the keyboard alone, the focus is never lost, and a sheet opened again starts from its beginning', async ({ browser }) => {
+  const p = await open(browser);
+  const { page } = p;
+  const press = async (name: string): Promise<void> => {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.focus();
+    await page.keyboard.press('Enter');
+  };
+  const focused = (name: string) => expect(page.getByRole('heading', { name })).toBeFocused();
+  await page.goto('/');
+  await press('J’ai déjà un compte');
+  await focused('Reprendre votre partie');
+  await press('Mot de passe perdu');
+  await focused('Revenir avec le code');
+  await press('Retour');
+  await expect(page.getByRole('button', { name: 'J’ai déjà un compte' })).toBeFocused();
+  await press('Jouer');
+  await focused('Où voulez-vous apparaître ?');
+  await press('Choisir une ville');
+  await focused('Où voulez-vous apparaître ?');
+  await press('Apparaître ici');
+  await p.ready();
+  await press('Compte');
+  await sheet(p).getByLabel('Nom').fill('Théodule');
+  await sheet(p).getByLabel('Mot de passe').fill(GOOD);
+  await page.keyboard.press('Enter');
+  const code = page.getByRole('dialog', { name: 'Notez ce code sur un papier' });
+  await expect(code.getByRole('heading')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(code).toBeVisible();
+  await press('Je l’ai noté');
+  await expect(sheet(p)).toBeFocused();
+  for (const [button, title] of [['Changer le mot de passe', 'Changer le mot de passe'], ['Supprimer mon compte', 'Supprimer ce compte']] as const) {
+    await press(button);
+    await focused(title);
+    await press('Retour');
+    await expect(page.getByRole('button', { name: button })).toBeFocused();
+  }
+  // He turned away from it by closing the sheet.
+  await press('Supprimer mon compte');
+  await page.keyboard.press('Escape');
+  await expect(sheet(p)).toHaveCount(0);
+  await press('Compte');
+  await expect(sheet(p).getByRole('heading', { name: 'Théodule' })).toBeVisible();
+});
+
+test('a report that is refused keeps what was written, and who has gone without a word can still be named', async ({ browser }) => {
+  const at = await openNear(BRUSSELS);
+  const [ada, mute] = [await open(browser, PHONE), await open(browser, { viewport: { width: 480, height: 480 } })];
+  for (const [i, p] of [ada, mute].entries()) {
+    await p.enter();
+    await p.teleport({ x: at.x + i * 2, y: at.y });
+  }
+  const id = await mute.id();
+  await ada.page.waitForFunction((i) => (globalThis as unknown as { bml: { world: { entities: Map<number, unknown> } } }).bml.world.entities.has(i), id);
+  const name = await mute.page.evaluate((i) => (globalThis as unknown as { bml: { world: { entities: Map<number, { comps: { name: string } }> } } }).bml.world.entities.get(i)!.comps.name, id);
+  await ada.page.waitForTimeout(4000);
+  await mute.teleport({ x: at.x + 400, y: at.y });
+  await expect.poll(() => ada.sees(id)).toBe(false);
+  await account(ada, 'Les autres');
+  await expect(sheet(ada).getByText('Croisé il y a 1 min')).toBeVisible();
+  await shot(ada.page, 'people-gone');
+  await sheet(ada).getByRole('button', { name }).click();
+  const words = 'Il me suit depuis la gare sans dire un mot, et coupe tous les arbres autour de ma maison.';
+  await sheet(ada).getByLabel('Ce qui s’est passé').fill(words);
+  // His account goes before she has finished: the server no longer knows him.
+  await mute.page.getByRole('button', { name: 'Compte' }).click();
+  await mute.page.getByRole('button', { name: 'Supprimer mon compte' }).click();
+  await mute.page.getByLabel('Écrivez').fill(name);
+  await mute.page.getByRole('button', { name: 'Supprimer pour toujours' }).click();
+  await expect(mute.page.getByRole('heading', { name: 'Compte supprimé' })).toBeVisible();
+  await ada.page.waitForTimeout(8000);
+  await sheet(ada).getByRole('button', { name: 'Envoyer le signalement' }).click();
+  await expect(sheet(ada).getByRole('alert')).toContainText('Vous ne voyez ni n’entendez plus cette personne');
+  await expect(sheet(ada).getByLabel('Ce qui s’est passé')).toHaveValue(words);
+  await shot(ada.page, 'report-refused');
 });
