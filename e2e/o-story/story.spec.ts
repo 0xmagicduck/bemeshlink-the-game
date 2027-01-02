@@ -46,25 +46,30 @@ const tune = async (p: Player, freq: number): Promise<void> => {
   await dial.focus();
   for (let i = 0; i < 800 && Number(await dial.getAttribute('aria-valuenow')) !== freq; i++) await dial.press(Number(await dial.getAttribute('aria-valuenow')) < freq ? 'ArrowRight' : 'ArrowLeft');
   await expect(dial).toHaveAttribute('aria-valuenow', String(freq));
+  // The arrows are for his legs again.
+  await dial.blur();
 };
 
 /** Right in front of it, so that it is what the hand finds first. */
-async function goBeside(p: Player, structure: string): Promise<void> {
+async function goBeside(p: Player, structure: string): Promise<number> {
   const seen = await p.page.waitForFunction((d) => {
     const { world } = (globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string; def: number; shown: { x: number; y: number } }> } } }).bml;
-    return [...world.entities.values()].find((e) => e.kind === 'structure' && e.def === d)?.shown;
+    return [...world.entities].flatMap(([id, e]) => (e.kind === 'structure' && e.def === d ? [{ id, ...e.shown }] : []))[0];
   }, content.structures.need(structure).id, { timeout: 60_000 });
-  const { x, y } = (await seen.jsonValue())!;
-  await p.teleport({ x: x + 0.5, y: y + 1.5 });
+  const { id, x, y } = (await seen.jsonValue())!;
+  const at = { x: x + 0.5, y: y + 1.5 };
+  await p.teleport(at);
+  // From a few steps away, the hand would still find what was near him before.
+  await expect.poll(async () => distance(await p.position(), at)).toBeLessThan(1);
+  return id;
 }
 
 test('the first hour: from nothing in the hands to the first answer', async ({ browser }) => {
   const ada = await someone(browser);
   const { page } = ada;
   await ada.command('weather', 'clear', 0);
-  await expect.poll(() => slotOf(ada, item('vhf-receiver'))).toBeTruthy();
-  await ada.send('inv.drop', { ...(await slotOf(ada, item('vhf-receiver')))!, qty: 1 });
-  await expect.poll(() => slotOf(ada, item('vhf-receiver'))).toBeUndefined();
+  // His bag is filled, and there is no receiver in it.
+  await expect.poll(() => slotOf(ada, item('wood'))).toBeTruthy();
   // Morning, whatever the hour the world began.
   const hour = Number((await page.getByText(/^\d+ h \d\d$/).textContent())!.split(' ')[0]);
   await ada.command('clock', 1, ((33 - hour) % 24) * 5);
@@ -79,6 +84,7 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await shot(ada, '390-2-night');
   await ada.command('clock', 1, 60);
   await expect(page.getByText(start('story.first-night.wire'))).toBeVisible();
+  // Made at a workbench: `story.int.test.ts` does so from what one picks up, `g-survival/survival.spec.ts` on the screen.
   await ada.command('give', item('crystal-receiver'), 1);
   await expect(page.getByText(start('story.first-night.carrier'))).toBeVisible();
   await tune(ada, 150);
@@ -89,6 +95,7 @@ test('the first hour: from nothing in the hands to the first answer', async ({ b
   await ada.command('story', 'go', 'first-night');
   await goBeside(ada, 'watch-relay');
   await expect(page.getByText(start('story.first-night.answer'))).toBeVisible();
+  await ada.offered('Décrocher');
   await page.getByRole('button', { name: 'Décrocher' }).click();
   await expect(page.getByRole('heading', { name: 'À moi de répondre' })).toBeVisible();
   await shot(ada, '390-4-handset');
@@ -166,10 +173,19 @@ test('what one decides, another finds on his way', async ({ browser }) => {
   await expect(dan.page.getByText(words('story.bus-stop.bench.end'))).toBeVisible();
   const at = await dan.position();
   await eve.teleport({ x: at.x, y: at.y });
-  await goBeside(eve, 'road-bench');
+  const left = await goBeside(eve, 'road-bench');
+  await eve.offered('Regarder');
   await eve.page.getByRole('button', { name: 'Regarder' }).click();
   await expect(eve.page.getByText(content.structures.need('road-bench').desc!.fr)).toBeVisible();
   await shot(eve, '390-bench');
+  // The day this ground is hers, she may clear it.
+  await expect(eve.page.getByRole('button', { name: 'Autres actions' })).toHaveCount(0);
+  await eve.command('radio.test', 'place', 'claim-post', -3, 2);
+  await eve.offered('Autres actions');
+  await eve.page.getByRole('button', { name: 'Autres actions' }).click();
+  await eve.page.getByRole('menuitem', { name: 'Déblayer' }).click();
+  await eve.page.getByRole('dialog', { name: /^Déblayer/ }).getByRole('button', { name: 'Déblayer' }).click();
+  await expect.poll(() => eve.sees(left)).toBe(false);
   for (const p of [dan, eve]) await p.page.context().close();
 });
 
@@ -237,7 +253,9 @@ test('with the words of the notebook and his own legs, he finds the place', asyn
   await shot(ida, '1440-goat');
   // A goat is not at the other end of a handset.
   await ida.command('radio.test', 'place', 'watch-relay', 2, 0);
-  await goBeside(ida, 'watch-relay');
+  // The command builds it in his name, and the boxes of the Watchers belong to nobody.
+  await ida.command('radio.test', 'give', await goBeside(ida, 'watch-relay'), 0);
+  await ida.offered('Décrocher');
   await page.getByRole('button', { name: 'Décrocher' }).click();
   await expect(page.getByText('Rien de neuf pour vous')).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Carnet' })).toBeHidden();
@@ -299,11 +317,15 @@ test('a chapter opens for everybody once cities are linked, and the last is a qu
   await gil.command('story', 'cities', 10);
   await expect(gil.page.getByRole('heading', { name: 'La réponse' })).toBeVisible({ timeout: 60_000 });
   await expect(gil.page.getByText('10 sur 10')).toBeVisible();
+  // The links hold through a storm, then for a whole day.
+  await gil.command('director', 'event', 'solar-storm');
   await gil.page.waitForTimeout(2500);
   await gil.command('clock', 1, 24 * 60 + 5);
   await expect(gil.page.getByRole('heading', { name: 'Le choix' })).toBeVisible({ timeout: 60_000 });
   await expect(gil.page.getByText('C’est une station qui vote')).toBeVisible();
+  // His station counts once it is in reach of a town that speaks again.
   await hana.teleport(await openNear(BRUSSELS));
+  await hana.command('director', 'repair');
   await hana.command('radio.test', 'place', 'repeater', 1, 0);
   await notebook(hana.page);
   await hana.page.getByRole('tab', { name: 'Le monde' }).click();
