@@ -76,7 +76,7 @@ export function model(ctx: ClientContext) {
     const few = (names: string[]): string => [...new Set(names)].slice(0, 3).join(', ').toLocaleLowerCase(ctx.lang.value);
     if (way?.by === 'craft') return way.recipe.station ? t('where.craft', { place: ctx.name(content.structures.get(way.recipe.station)) }) : t('where.hand');
     if (way?.by === 'gather') return t('where.gather', { names: few(way.from.map(({ def, tool }) => ctx.name(def) + (tool ? ` (${t(`tool.${tool}`)})` : ''))) });
-    if (way?.by === 'hunt') return t('where.hunt', { names: few(way.beasts.map(({ id }) => ctx.name(content.mobs.byId(id) ?? content.animals.byId(id)))) });
+    if (way?.by === 'hunt' || way?.by === 'keep') return t(`where.${way.by}`, { names: few(way.beasts.map(({ id }) => ctx.name(content.mobs.byId(id) ?? content.animals.byId(id)))) });
     if (way?.by === 'learn') return t('where.learn', { skill: ctx.name(way.skill), n: way.level });
     return way && t(`where.${way.by}`);
   }

@@ -50,7 +50,7 @@ export async function boot(): Promise<void> {
     const def = defOf(e);
     const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
     const [tiles, high] = !size ? [1, 1] : (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
-    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? e.comps.animal?.name ?? (def && nameOf(def)), actions: actionsOf(e) };
   };
   const tileTarget = (x: number, y: number): Target => {
     const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
@@ -107,7 +107,8 @@ export async function boot(): Promise<void> {
   };
   // What the core handles itself on the server.
   providers.push((e) => {
-    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
+    // Who may ride an animal depends on its keeper: lot R offers it.
+    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : 0;
     return seats ? [{ label: byHand(e) ? 'act.pull' : 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
   net.on('toast', (m) => ui.toast(m.level, text(m.text)));

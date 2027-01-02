@@ -7,7 +7,7 @@ import { type Scenery, mast, piece, tyre } from './scenery.ts';
  * stays at the top left. 0,0 is the ground under the middle of the body.
  */
 export type Pose = { /** One of four drawings of a step, 0 standing */ step: number; /** 0 gathers itself, 1 strikes */ act?: 0 | 1; /** Breathes, looks around */ rest?: boolean; dead?: boolean };
-type Creature = { w: number; h: number; paint: (g: Pic, pose: Pose) => void; /** Half of its shadow */ wide?: number; flies?: boolean; /** Steps drawn, 4 unless it rolls */ steps?: number };
+export type Creature = { w: number; h: number; paint: (g: Pic, pose: Pose) => void; /** Half of its shadow */ wide?: number; flies?: boolean; /** Steps drawn, 4 unless it rolls */ steps?: number };
 const POSES: Record<string, Pose> = {
   '': { step: 0 }, '.rest': { step: 0, rest: true }, '.walk.1': { step: 1 }, '.walk.2': { step: 2 }, '.walk.3': { step: 3 }, '.attack.0': { step: 0, act: 0 }, '.attack.1': { step: 1, act: 1 }, '.dead': { step: 0, dead: true },
 };
@@ -22,7 +22,7 @@ export const turned = (key: string, { w, h, paint, wide = w * 0.3, flies, steps 
   );
 
 // ---- On four legs -----------------------------------------------------------------------------------------------------------------------
-type Beast = {
+export type Beast = {
   coat: Ramp; tone?: number; /** Of its head, when it differs */ mask?: [Ramp, number]; belly?: [Ramp, number];
   /** Length of the body, height of its belly over the ground, thickness at the rump and at the chest */
   long: number; leg: number; rump: number; chest: number;
@@ -36,7 +36,7 @@ type Beast = {
   over?: (g: Parameters<Draw>[0], dead?: boolean) => void;
   size?: readonly [number, number]; hop?: boolean;
 };
-const beast = (o: Beast): Creature => {
+export const beast = (o: Beast): Creature => {
   const { coat, tone = 3, long, leg, rump, chest, neck, head, snout, thick = 3, feet = ['coal', 2], hop } = o;
   const [w, h] = o.size ?? [Math.ceil(long * 1.25 + head * 2 + snout * 2 + 16), Math.ceil(leg + Math.max(rump, chest) * 2 + Math.max(-neck[1], 0) + head + 12)];
   return {
@@ -122,10 +122,10 @@ function tail(g: Pic, { coat, tone = 3, rump: r, tail: kind = 'hang', belly }: B
   if (kind === 'hang') g.over((g) => g.c([[x + 2, y - r * 0.2], [x - r * 0.4, y + r * 0.5 + w], [x - r * 0.5, y + r * 1.3 + w]], r * 0.34, coat, tone));
 }
 /** A branch of horn on each side, the far one in the dark. */
-const antlers = (ramp: Ramp, s: number): Draw => (g) => {
+export const antlers = (ramp: Ramp, s: number): Draw => (g) => {
   for (const [dx, t] of [[1.4, 2], [-1, 4]] as const) g.over((g) => g.c([[dx, -4], [dx - 3 * s, -10 * s], [dx - 1 * s, -17 * s], [dx + 2 * s, -21 * s]], 1.8, ramp, t).c([[dx - 2.6 * s, -8 * s], [dx + 3 * s, -11 * s]], 1.2, ramp, t).c([[dx - 2 * s, -13 * s], [dx - 6 * s, -18 * s]], 1.2, ramp, t).c([[dx - 1 * s, -16 * s], [dx + 5 * s, -17 * s]], 1.2, ramp, t));
 };
-const fur = (ramp: Ramp, tone: number, ...at: readonly (readonly [number, number, number])[]): Draw => (g) => at.forEach(([x, y, l]) => void g.l(x, y, x - l, y + 1, 1, ramp, tone));
+export const fur = (ramp: Ramp, tone: number, ...at: readonly (readonly [number, number, number])[]): Draw => (g) => at.forEach(([x, y, l]) => void g.l(x, y, x - l, y + 1, 1, ramp, tone));
 const tusks: Draw = (g) => void g.over((g) => g.c([[5, 3.4], [7.5, 2], [8, -1.5]], 1.4, 'bone', 5));
 const BEASTS: Record<string, Creature> = {
   hare: beast({ coat: 'wood', tone: 4, belly: ['bone', 4], long: 15, leg: 4.5, rump: 5, chest: 3.8, neck: [4, -4], head: 3.4, snout: 1.8, ears: 'long', tail: 'scut', thick: 2, feet: ['wood', 3], hop: true, size: [38, 36] }),
@@ -145,8 +145,8 @@ const BEASTS: Record<string, Creature> = {
 };
 
 // ---- Birds, and what crawls -----------------------------------------------------------------------------------------------------------------
-type Bird = { body: [Ramp, number]; wing: [Ramp, number]; head: [Ramp, number]; beak: [Ramp, number]; flat?: boolean; tail: number; r: number; neck: number; extra?: Draw; legs?: [Ramp, number] };
-const bird = ({ body, wing, head, beak, flat, tail: t, r, neck, extra, legs = ['lamp', 2] }: Bird): Creature => ({
+export type Bird = { body: [Ramp, number]; wing: [Ramp, number]; head: [Ramp, number]; beak: [Ramp, number]; flat?: boolean; tail: number; r: number; neck: number; extra?: Draw; legs?: [Ramp, number] };
+export const bird = ({ body, wing, head, beak, flat, tail: t, r, neck, extra, legs = ['lamp', 2] }: Bird): Creature => ({
   w: Math.ceil(r * 4 + t + 16), h: Math.ceil(r * 3 + neck + 14), wide: r * 1.2, flies: false,
   paint: (g, { step, act, rest, dead }) => {
     // On its side: one wing open behind it, feather by feather, its feet stiff, its neck loose on the ground.
@@ -439,18 +439,9 @@ const VEHICLES: Record<string, Creature> = {
   'road-trailer': { w: 84, h: 48, wide: 34, steps: 2, paint: (g, { step }) => void (g.over((g) => g.l(28, -12, 40, -10, 3, 'steel', 3)), g.over((g) => g.b(-36, -28, 64, 16, 'wood', 3)), g.f(-36, -23, 64, 1, 'wood', 1).f(-36, -18, 64, 1, 'wood', 1), [-36, -16, 4, 25].forEach((x) => g.over((g) => g.b(x, -32, 3, 20, 'steel', 3))), g.over((g) => g.p([[-34, -29], [-28, -38], [10, -40], [26, -29]], 'verdi', 3)), g.l(-20, -37, -22, -29, 1, 'bone', 4).l(2, -38, 4, -29, 1, 'bone', 4), tyre(g, -6, 8, step), g.over((g) => g.b(-39, -18, 4, 4, 'flesh', 3))) },
   handcart: { w: 66, h: 40, wide: 24, steps: 2, paint: (g, { step }) => void (g.over((g) => g.l(8, -14, 31, -20, 2.4, 'wood', 4)), g.over((g) => g.p([[-25, -25], [14, -25], [10, -11], [-21, -11]], 'wood', 3)), g.f(-23, -20, 35, 1, 'wood', 1).f(-22, -15, 33, 1, 'wood', 1), g.over((g) => g.m([[-14, -27, 6, 5], [-3, -27, 7, 5]], 'straw', 2, 4)), g.over((g) => g.l(12, -11, 15, 0, 2, 'wood', 3)), spokes(g, -8, 9, step), g.over((g) => g.e(-8, -9, 2.6, 2.6, 'wood', 3, 5))) },
 };
-const COATS: readonly [Ramp, number, Ramp][] = [['wood', 3, 'coal'], ['coal', 3, 'coal'], ['bone', 4, 'bone'], ['rust', 3, 'straw']];
-/** Saddled, for who rides: the seat is 27 over the ground. */
-const horse = ([coat, tone, mane]: readonly [Ramp, number, Ramp]): Creature => ({
-  ...beast({ coat, tone, long: 42, leg: 17, rump: 10, chest: 10, neck: [11, -13], head: 6, snout: 6.4, ears: 'point', tail: 'none', thick: 3.8, feet: ['coal', 2], size: [84, 70],
-    over: (g, dead) => void (g.over((g) => g.c([[-20, -5], [-26, 0], [-26, 13]], 4, mane, 3)), g.over((g) => g.p(dead ? [[11, -9], [20, -10], [30, -5], [28, 2], [19, -2], [12, -3]] : [[9, -9], [15, -22], [21, -25], [18, -12], [13, -4]], mane, 3)), g.over((g) => g.p([[-9, -10], [6, -10], [7, 0], [-9, 1]], 'verdi', 3)), g.over((g) => g.p([[-8, -12], [-5, -10], [2, -10], [6, -13], [6, -8], [-8, -8]], 'wood', 3)), g.l(-1, -7, -1, 5, 1, 'wood', 1)),
-    crown: (g) => void (g.p([[-2, -6], [3, -5], [2, -1]], mane, 3, 0), g.l(4, -2, 4, 4, 1, 'wood', 1).l(-3, 4, 5, 1, 1, 'wood', 1)) }),
-  wide: 26,
-});
 const all = (of: Record<string, Creature>): Scenery => Object.assign({}, ...Object.entries(of).map(([k, c]) => turned(k, c)));
 /** A thing that rolls does not fight, rest or die. */
 const rolls = (of: Scenery): Scenery => Object.fromEntries(Object.entries(of).filter(([k]) => !/attack|dead|rest/.test(k)));
 export const MOBS: Scenery = all({ ...BEASTS, ...CRAWLERS, ...MACHINES });
 export const THE_FIVE: Scenery = all(BOSSES);
 export const CARRIERS: Scenery = rolls(all(VEHICLES));
-export const ANIMALS: Scenery = Object.fromEntries(COATS.flatMap((coat, i) => Object.entries(turned(i ? `horse~${i}` : 'horse', horse(coat))).filter(([k]) => !k.includes('attack'))));

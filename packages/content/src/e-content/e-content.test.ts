@@ -147,7 +147,7 @@ test('every item is for something', () => {
   const used = new Set([...content.grounds.list.flatMap((g) => (g.covering ? [{ item: g.covering, qty: 1 }] : [])), ...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
   const direct = ['tool', 'weapon', 'ammo', 'armor', 'consume', 'battery', 'radio', 'teaches', 'plants', 'places', 'bagSlots', 'readouts', 'fuelWh'] as const;
   const eaten = new Set(content.animals.list.flatMap((a) => a.eats));
-  const tagged = ['dye', 'money', ...eaten];
+  const tagged = ['dye', 'money', 'tack', ...eaten];
   // Those without a field in `ItemDef` need a line in a table that says what they do.
   const told = new Set([RADIO_PARTS, MODULE_EFFECTS, REPAIR_KITS, FILLS].flatMap((t) => Object.keys(t)));
   const idle = items.list.filter((i) => !used.has(i.key) && !direct.some((k) => i[k] !== undefined) && !told.has(i.key) && !i.tags?.some((t) => tagged.includes(t)));

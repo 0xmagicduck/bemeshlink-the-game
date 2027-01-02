@@ -73,6 +73,8 @@ export function reachable(biomes?: readonly BiomeKey[]): { items: Set<string>; r
     for (const s of here) if (!s.tool || holds(s.tool, s.tier ?? 1)) for (const item of s.gives.keys()) items.add(item);
     // Crates left in houses and caves are opened by hand.
     if (!biomes) for (const t of content.loot.list) if (t.key.startsWith('crate-')) for (const item of yieldOf(t.key).keys()) items.add(item);
+    // Animals ask for a friend, not for a tool (lot R).
+    if (!biomes) for (const a of content.animals.list) for (const item of [...(a.harvest ?? []).map((h) => h.item), ...(a.slaughter ? yieldOf(a.slaughter).keys() : [])]) items.add(item);
     for (const [empty, full] of Object.entries(FILLS)) if (items.has(empty)) items.add(full);
     for (const s of content.structures.list) {
       if (!owns(s.cost) || (s.workshop?.drawW && !suppliers.some((p) => structures.has(p.key)))) continue;
