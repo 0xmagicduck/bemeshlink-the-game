@@ -7,9 +7,13 @@ import type { ClientWorld } from './world.ts';
 
 /** Tiles walked between two drawings of the walk: the feet do not slide. */
 const STRIDE = 0.42;
+/** From the middle of a hand cart to who pulls it, on the grid of the drawings. */
+const AHEAD_PX = 30;
 /** Grounds that keep a print, by material, and the colour of it. */
 const PRINTS: Record<string, number> = { sand: 0x3f4f45, dirt: 0x1f3532, mud: 0x1a2c2a, snow: 0x7f9ba6 };
-type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number };
+type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number; act: number | undefined; /** Which way the cart he pulls looks: 1 right, -1 left */ pulls: number };
+/** Half a turn is 128: 0 looks east, 64 south. */
+const facing = (turn = 64): Pick<Walk, 'way' | 'flip'> => ({ way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160 });
 
 /** Four directions, four drawings each, and what a step does to the ground. Lot F replaces the drawings, or all of it with `scene.draw`. */
 export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprites): Renderer {
@@ -19,9 +23,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const body = new Sprite(sprites.get('player.down.0'));
       body.anchor.set(0.5, 0.9);
       const c = new Container({ children: [body] });
-      // Half a turn is 128: 0 looks east, 64 south.
-      const turn = e.comps.dir ?? 64;
-      walks.set(c, { at: { ...e.shown }, way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160, gone: 0, frame: 0, idle: 0 });
+      walks.set(c, { at: { ...e.shown }, ...facing(e.comps.dir), gone: 0, frame: 0, idle: 0, act: e.comps.act?.seq, pulls: 1 });
       return c;
     },
     update: (view, e, ms) => {
@@ -30,7 +32,11 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const [dx, dy] = [deltaX(w.at.x, e.shown.x), e.shown.y - w.at.y];
       const far = Math.hypot(dx, dy);
       w.at = { ...e.shown };
-      const riding = !!e.comps.ride;
+      const carrier = e.comps.ride && world.entities.get(e.comps.ride.carrier);
+      // One walks between the shafts of a hand cart, ahead of it.
+      const pulling = carrier?.kind === 'vehicle' && !!content.vehicles.byId(carrier.def)?.hands;
+      const riding = !!e.comps.ride && !pulling;
+      if (pulling && Math.abs(dx) > 0.001) w.pulls = Math.sign(dx);
       // Farther than that in one frame, he was carried.
       if (far > 0.0005 && far < 1 && !riding) {
         w.idle = 0;
@@ -42,6 +48,11 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
+      // Who stands and does something turns to it.
+      if (e.comps.act?.seq !== w.act) {
+        w.act = e.comps.act?.seq;
+        if (w.idle > 90 && !riding) Object.assign(w, facing(e.comps.dir));
+      }
       // In the saddle, one looks where the mount looks.
       if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
@@ -51,7 +62,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       // Two drawings for the two sides: the light stays where it is.
       body.scale.x = !dressed && way === 'left' ? -1 : 1;
       body.anchor.set(0.5, dressed ? 1 - 6 / texture.height : 0.9);
-      body.y = riding ? -10 : 0;
+      body.position.set(pulling ? w.pulls * AHEAD_PX : 0, riding ? -10 : 0);
       const flags = e.comps.flags ?? 0;
       view.alpha = flags & FLAG.offline ? 0.5 : 1;
       body.rotation = flags & FLAG.dead ? Math.PI / 2 : 0;

@@ -523,7 +523,7 @@ test('parts wait on a mast nobody visits, lightning goes through an arrester fir
   expect([...bob!.entities.values()].some((e) => e.kind === 'item' && e.comps.stack?.item === item('mast-preamplifier'))).toBe(false);
 
   const empty = { installation: 77, chargeWh: 0, capacityWh: 100, load: { drawW: 1, supplyW: 0, solarW: 0, windW: 0 }, at: ctx.clock.now() };
-  for (const core of game.cores) createContext(core, 'l-accounts').answer('power', () => empty);
+  for (const core of game.cores) core.hooks.answers.set('power', () => empty);
   const fed = await build(bob!, 'repeater', 0, -2);
   await set(bob!, (n) => n.id === fed && n.battery === 0);
 }, 120_000);

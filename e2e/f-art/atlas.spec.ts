@@ -67,6 +67,7 @@ test('the atlas is loaded once, the bag shows it, and a neighbour sees the look 
   await expect(panel.getByRole('button', { name: 'Crâne nu' })).toHaveAttribute('aria-pressed', 'true');
 
   await a.page.keyboard.press('KeyI');
+  await a.page.getByRole('dialog', { name: 'Sac' }).getByRole('tab', { name: 'Vous' }).click();
   await a.page.getByRole('dialog', { name: 'Sac' }).getByRole('button', { name: 'Allure' }).click();
   await expect(panel).toBeVisible();
   await Promise.all(contexts.map((c) => c.close()));

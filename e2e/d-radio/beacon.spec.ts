@@ -9,7 +9,7 @@ test.setTimeout(240_000);
 test.use({ actionTimeout: 20_000 });
 const shots = process.env.BML_SHOTS;
 
-test('with the receiver of the first day, a station of the game answers the dial', async ({ browser }, info) => {
+test('with a first VHF receiver, a station of the game answers the dial', async ({ browser }, info) => {
   const ada = new Player(await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'en-GB' })).newPage());
   await ada.page.goto('/');
   await ada.page.getByRole('button', { name: 'Play' }).click();
@@ -17,6 +17,7 @@ test('with the receiver of the first day, a station of the game answers the dial
   await ada.page.getByRole('button', { name: 'Appear here' }).click();
   await ada.ready();
   await ada.teleport(HERE);
+  await ada.command('give', content.items.need('vhf-receiver').id, 1);
   const sky = new Sky();
   const set = sky.node(1, HERE, content.items.need('vhf-receiver').radio!, { clutter: 4 });
   const best = beaconsAround('vhf', HERE).map((b) => ({ b, snr: beaconSignal(b, set, 0, 0, sky.air.noiseAt(set))?.snr ?? -99 })).toSorted((a, b) => b.snr - a.snr)[0]!.b;

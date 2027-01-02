@@ -256,7 +256,7 @@ export type CarrierDef = {
   /** Can pull a cart. */
   tows?: boolean;
 };
-export type VehicleDef = Def & CarrierDef & { /** Absent: a cart, which only moves when towed or pushed */ engine?: { whPerTile: number; tankWh: number }; hp: number; /** Has no seat: lot P moves it along its rails with `entities.move` */ rail?: boolean; cost: Count[]; color: number };
+export type VehicleDef = Def & CarrierDef & { /** Absent: a cart, which only moves when towed or pushed */ engine?: { whPerTile: number; tankWh: number }; hp: number; /** Has no seat: lot P moves it along its rails with `entities.move` */ rail?: boolean; /** Pulled on foot: its one seat is between the shafts, and one walks there */ hands?: boolean; cost: Count[]; color: number };
 
 export type AnimalDef = Def & {
   hp: number;

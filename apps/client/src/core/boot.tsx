@@ -20,8 +20,10 @@ const HAND_TILES = 2.5;
 /** In tiles: what one faces, and what was already chosen, seem that much nearer. The choice does not flicker. */
 const FACING = 0.5;
 const KEPT = 0.35;
+/** What lies on the ground goes before the scenery beside it: turning round does not separate two things on the same side. */
+const LOOSE = 0.7;
 const AWAY_MS = 2500;
-type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; name: string | undefined; actions: Action[] };
+type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; /** When it is not square */ high?: number; name: string | undefined; actions: Action[] };
 
 const modules = import.meta.glob<{ feature: ClientFeature }>('../features/*/index.{ts,tsx}', { eager: true });
 
@@ -47,8 +49,8 @@ export async function boot(): Promise<void> {
   const entityTarget = (e: ClientEntity): Target => {
     const def = defOf(e);
     const size = e.kind === 'structure' ? content.structures.byId(e.def)?.size : undefined;
-    const tiles = size ? Math.max(size.w, size.h) : 1;
-    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (tiles - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
+    const [tiles, high] = !size ? [1, 1] : (e.comps.build?.rot ?? 0) % 2 ? [size.h, size.w] : [size.w, size.h];
+    return { key: `e${e.id}`, at: size ? { x: e.shown.x + (tiles - 1) / 2, y: e.shown.y + (high - 1) / 2 } : { x: e.shown.x, y: e.shown.y - 0.35 }, tiles, high, name: e.comps.name ?? (def && nameOf(def)), actions: actionsOf(e) };
   };
   const tileTarget = (x: number, y: number): Target => {
     const def = content.objects.byId(world.tile(x, y)?.object ?? 0);
@@ -67,29 +69,30 @@ export async function boot(): Promise<void> {
     const at = { x: x + 0.5, y: y + 0.5, level: world.centre.level };
     return content.objects.byId(world.tile(x, y)?.object ?? 0)?.toggles ? doorInView(world.centre, at, world.opaque) : lineClear(world.centre, at, world.blocked);
   };
+  const byHand = (e: ClientEntity | undefined): boolean => e?.kind === 'vehicle' && !!content.vehicles.byId(e.def)?.hands;
   /** The nearest thing one can act on: the lamp-coloured button, and the action key. */
   let chosen = '';
   const nearest = (): Target | undefined => {
     const me = world.me.peek();
     if (!me || (me.comps.flags ?? 0) & FLAG.dead) return undefined;
-    if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
+    if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: byHand(world.entities.get(me.comps.ride.carrier)) ? 'act.release' : 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
     const here = world.centre;
     const { heading } = world;
-    const weigh = (at: Vec, key: string): number => {
+    const weigh = (at: Vec, key: string, loose: boolean): number => {
       const away = distance(here, at);
       if (away >= HAND_TILES) return Infinity;
       const ahead = away > 0.2 ? (deltaX(here.x, at.x) * heading.x + (at.y - here.y) * heading.y) / away : 0;
-      return away - ahead * FACING - (key === chosen ? KEPT : 0);
+      return away - ahead * FACING - (key === chosen ? KEPT : 0) - (loose ? LOOSE : 0);
     };
     let best: Target | undefined;
     let gap = Infinity;
-    const offer = (at: Vec, key: string, make: () => Target | undefined): void => {
-      const weight = weigh(at, key);
+    const offer = (at: Vec, key: string, make: () => Target | undefined, loose = false): void => {
+      const weight = weigh(at, key, loose);
       if (weight >= gap) return;
       const target = make();
       if (target?.actions.length) [best, gap] = [target, weight];
     };
-    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e));
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e), e.kind === 'item');
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));
     chosen = best?.key ?? '';
     return best;
@@ -97,7 +100,7 @@ export async function boot(): Promise<void> {
   // What the core handles itself on the server.
   providers.push((e) => {
     const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
-    return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
+    return seats ? [{ label: byHand(e) ? 'act.pull' : 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
   tileProviders.push(({ x, y }, { object }) => {
     const def = content.objects.byId(object);

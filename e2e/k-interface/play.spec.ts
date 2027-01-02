@@ -65,14 +65,8 @@ for (const [name, options] of [
     }
     await expect(pick).toBeVisible();
     await page.keyboard.press('e');
-    // The dial is there because the character owns a receiver: tuned from the keyboard, opened by its reading.
-    const dial = page.getByRole('slider', { name: 'Fréquence' });
-    await dial.focus();
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
-    await expect(dial).toHaveAttribute('aria-valuetext', '145,03 MHz');
-    await page.getByRole('button', { name: 'Radio 145,03' }).click();
-    await expect(page.getByText('Ce récepteur écoute seulement')).toBeVisible();
-    await shot('radio');
+    // No dial on the first day: a receiver is built.
+    await expect(page.getByRole('slider', { name: 'Fréquence' })).toHaveCount(0);
     await page.reload();
     await bar.waitFor();
     await bar.getByRole('button', { name: 'Sac' }).click();

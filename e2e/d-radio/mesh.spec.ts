@@ -22,6 +22,7 @@ async function people(browser: Browser, ...sizes: Size[]): Promise<Player[]> {
   return Promise.all(sizes.map(async (o) => {
     const p = new Player(await (await browser.newContext({ ...o, locale: 'fr-BE' })).newPage());
     await p.enter();
+    await p.command('give', item('vhf-receiver'), 1);
     return p;
   }));
 }
@@ -59,6 +60,7 @@ test('two people out of reach, a repeater between them: a message crosses an emp
   await dry(ada);
 
   // The first voices: a receiver, a dial, a station of the game.
+  for (const p of [ada, bob]) await p.command('give', item('vhf-receiver'), 1);
   await ada.teleport(west);
   await radio(ada);
   await expect(ada.page.getByText('Ce récepteur écoute seulement')).toBeVisible();
@@ -164,6 +166,7 @@ test('a voice loses words with distance, and the keyboard is enough', async ({ b
   const { x, y } = chain(1)[0]!;
   await ada.teleport({ x, y });
   await ada.command('give', item('vhf-handheld'), 1);
+  await bob.command('give', item('vhf-receiver'), 1);
   await ada.page.waitForTimeout(1500);
   await ada.page.keyboard.press('r');
   const field = ada.page.getByLabel(/^Message en clair sur 145,00 MHz/);
