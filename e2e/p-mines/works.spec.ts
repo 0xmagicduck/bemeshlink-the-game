@@ -51,6 +51,27 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   await ada.command('mine.test', 'room', 'weathered-floor', 2, 2);
   await at(o.x + 0.5, o.y + 1.5, 0);
   await ada.command('mine.test', 'place', 'mine-lift', 0, -1);
+  const main = ada.page.locator('.main-action');
+  const choices = async (): Promise<string[]> => {
+    await ada.page.locator('.more').click();
+    const all = await ada.page.locator('.menu').getByRole('menuitem').allTextContents();
+    await ada.page.keyboard.press('Escape');
+    // The last one closes the menu.
+    return all.slice(0, -1);
+  };
+  await act('Jusqu’au fond');
+  await expect.poll(level, { timeout: 20_000 }).toBe(-2);
+  // Without a step aside, as one stands in a cage: first a way that exists, and none that does not.
+  await expect(main).toHaveAttribute('aria-label', 'Monter d’un étage', { timeout: 5000 });
+  expect(await choices()).toEqual(['Monter d’un étage', 'Jusqu’en haut']);
+  await picture('15-cage-bottom');
+  await act('Monter d’un étage');
+  await expect.poll(level, { timeout: 20_000 }).toBe(-1);
+  await expect(main).toHaveAttribute('aria-label', 'Descendre d’un étage', { timeout: 5000 });
+  expect(await choices()).toEqual(['Descendre d’un étage', 'Monter d’un étage', 'Jusqu’au fond', 'Jusqu’en haut']);
+  await act('Jusqu’en haut');
+  await expect.poll(level, { timeout: 20_000 }).toBe(0);
+  await expect(main).toHaveAttribute('aria-label', 'Descendre d’un étage', { timeout: 5000 });
   await act('Jusqu’au fond');
   await expect.poll(level, { timeout: 20_000 }).toBe(-2);
   await ada.page.keyboard.press('ArrowRight', { delay: 250 });
@@ -82,10 +103,25 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   await expect(ada.page.getByText('de l’eau aux genoux')).toBeVisible({ timeout: 15_000 });
   await ada.page.waitForTimeout(5500);
   await picture('13-drill');
+  // What is painted beside it is also in the page, for whoever listens to it.
+  await expect(ada.page.getByRole('status').filter({ hasText: 'Spodumène' })).toContainText(/fore|caisse pleine/);
   await ada.page.keyboard.press('ArrowRight', { delay: 120 });
   await act('Couper');
   // Its plate says so at once.
   await ada.page.waitForTimeout(800);
   await picture('14-stopped');
+
+  // Shut in, with bare hands: the way out is on a button.
+  await at(o.x + 30.5, o.y + 0.5, -2);
+  await ada.command('mine.test', 'room', 'shale-floor', 1, 1);
+  await ada.page.keyboard.press('ArrowRight', { delay: 120 });
+  await expect(main).toHaveAttribute('aria-label', 'Creuser');
+  await picture('16-shut-in');
+  await ada.command('clock', 8, 0);
+  await act('Percer vers le haut');
+  await expect(main).toHaveAttribute('aria-label', 'Monter', { timeout: 20_000 });
+  await ada.command('clock', 1, 0);
+  await act('Monter');
+  await expect.poll(level).toBe(-1);
   expect(problems).toEqual([]);
 });

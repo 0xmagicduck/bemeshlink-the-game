@@ -56,7 +56,7 @@ export function digging(ctx: ServerContext, store: Store) {
     /** Asked before anything is said of a level he does not see: a refusal must not tell what somebody keeps there. */
     const veto = (): string | undefined => {
       const why = mayDig(ctx, p, way === 'up' ? { ...at, level: at.level + 1 } : at);
-      return why && !isExit(here, at, way, ground.id === FALLEN) ? why : undefined;
+      return why && !isExit(p, here, at, way, ground.id === FALLEN) ? why : undefined;
     };
     if (way === 'side') {
       if (!rock || at.level >= 0) return no('mines.notRock');
@@ -99,12 +99,12 @@ export function digging(ctx: ServerContext, store: Store) {
     return ctx.entities.structuresAt(other.x, other.y, other.level).some((s) => defOf(s)?.solid || defOf(s)?.leads !== leads) || (!!object && !SEAMS.has(object.id) && object.leads !== leads);
   };
   /** Whoever is shut in digs his way out, on anybody's land: fallen rock, or a hole above his head. */
-  const isExit = (here: Tile, at: Tile, way: Way, fallen: boolean): boolean => {
+  const isExit = (p: Player, here: Tile, at: Tile, way: Way, fallen: boolean): boolean => {
     const above = way === 'up' && at.x === here.x && at.y === here.y;
     const pocket = fallen || above || way === 'side' ? shutIn(here) : undefined;
     if (!pocket || fallen || above) return !!pocket;
-    // Under a base, nothing opens above him: he goes on through the full rock, and into no room of theirs.
-    return pocket.every((t) => occupied(ctx, t) || unfit({ ...t, level: t.level + 1 }) || barred(t, 'up')) &&
+    // Under a base, nothing opens above him: he goes on through the full rock, and into no room of theirs. From his own side, it would be a way in.
+    return !!mayDig(ctx, p, here) && pocket.every((t) => occupied(ctx, t) || unfit({ ...t, level: t.level + 1 }) || barred(t, 'up')) &&
       AROUND.every((d) => { const n = { ...offset(at, d), level: at.level }; return !isOpen(ctx, n) || pocket.some((t) => t.x === n.x && t.y === n.y); });
   };
   /** The tiles he can walk on, if none leads out. */

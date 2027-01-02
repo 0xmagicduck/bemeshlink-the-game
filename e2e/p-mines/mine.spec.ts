@@ -49,7 +49,7 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
     for (const key of ['steel-pickaxe', 'headlamp', 'safety-lamp']) await p.command('give', item(key), 1);
     await expect.poll(() => holds(p, 'safety-lamp')).toBe(1);
   }
-  // In hand, as one does before digging.
+  // In hand, as one does before digging, from any place of the belt.
   for (const p of [ada, bob]) {
     await p.page.evaluate((id) => {
       const { world, send } = (globalThis as unknown as { bml: Bml }).bml;
@@ -57,9 +57,11 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
       const belt = all.find(([, c]) => c.kind === 'hotbar')!;
       const [from, c] = all.find(([, c]) => c.slots.some((i) => i?.item === id))!;
       const slot = c.slots.findIndex((i) => i?.item === id);
-      if (from !== belt[0]) send('inv.move', { from: { container: from, slot }, to: { container: belt[0], slot: 0 }, qty: 1 });
+      if (from !== belt[0]) send('inv.move', { from: { container: from, slot }, to: { container: belt[0], slot: 4 }, qty: 1 });
     }, item('steel-pickaxe'));
-    await p.page.locator('.belt').getByRole('button', { name: content.items.need('steel-pickaxe').name.fr }).click();
+    const pick = p.page.locator('.belt').getByRole('button', { name: content.items.need('steel-pickaxe').name.fr });
+    await pick.click();
+    await expect(pick).toHaveAttribute('aria-pressed', 'true');
   }
 
   // A shaft, from the meadow.
@@ -70,6 +72,8 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   await picture(ada, '2-shaft-open');
   await act(ada, 'Descendre');
   await expect.poll(() => level(ada)).toBe(-1);
+  // At the foot of it, one climbs.
+  await expect(ada.page.locator('.main-action')).toHaveAttribute('aria-label', 'Monter');
   await at(bob, open.x, open.y, 0);
   await act(bob, 'Descendre');
   await expect.poll(() => level(bob)).toBe(-1);

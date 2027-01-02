@@ -15,7 +15,7 @@ const hurt: { target: number; kind: string; amount: number }[] = [];
 const fed = { load: { drawW: 0, supplyW: 2000, solarW: 0, windW: 0 }, answer: false };
 /** What the service of the clans would publish. */
 let clans: ServiceHandle;
-const law: { owner?: number; clan?: number; slot?: { startMinute: number; minutes: number } } = {};
+const law: { owner?: number; /** First column of his land, everywhere otherwise */ from?: number; clan?: number; slot?: { startMinute: number; minutes: number } } = {};
 const item = (key: string): number => content.items.need(key).id;
 const ground = (key: string): number => content.grounds.need(key).id;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -63,7 +63,7 @@ beforeAll(async () => {
     ctx.answer('claim', () => (law.owner === undefined ? undefined : { entity: 1, owner: law.owner, ...(law.clan && { clan: law.clan }) }));
     const none = (): void => undefined;
     ctx.defineService('clans', { start: (h) => void (clans = h), stop: none, methods: { 'war.score': none, 'claim.removed': none, forget: none } });
-    ctx.guard('tile.change', (p) => (law.owner !== undefined && law.owner !== p.id ? 'claim.notYours' : undefined));
+    ctx.guard('tile.change', (p, { x }) => (law.owner !== undefined && law.owner !== p.id && x >= (law.from ?? 0) ? 'claim.notYours' : undefined));
   });
   ada = await TestClient.guest(game.ports[0]!, { x: origin(0).x + 100, y: origin(0).y + 100 });
 }, 60_000);
@@ -536,6 +536,12 @@ test('shut in under a base where nothing opens above, one goes on through the fu
   await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: -1 });
   expect(await dig(ada, o.x, o.y, 'up')).toBe('error.wayBlocked');
   expect(await dig(ada, o.x + 1, o.y)).toBe('claim.notYours');
+  // His own chest above his head, and the neighbour next door: that is no way in.
+  law.from = o.x + 1;
+  expect(await dig(ada, o.x + 1, o.y)).toBe('claim.notYours');
+  core(o).world.setTile({ x: o.x + 2, y: o.y, level: -1, ground: ground('weathered-rock') });
+  expect(await dig(ada, o.x + 1, o.y)).toBe('claim.notYours');
+  delete law.from;
   expect(await dig(ada, o.x - 1, o.y)).toBeUndefined();
   // From there the sky is free again: up, and no longer sideways.
   ada.send('move', { seq: 1e6, dx: 0, dy: 0, run: false });

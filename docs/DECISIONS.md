@@ -252,7 +252,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Le grisou sort des veines de charbon surtout.** Il fait tourner la tête, et une flamme nue l'allume. Lampe de sûreté et lampe frontale ne l'allument pas. L'air qui circule l'emporte en trois minutes, sinon quarante.
 - **L'eau monte par galerie entière**, calculée d'un coup d'après le temps passé. Un trou vers le bas la vide. Une pompe (120 L/min) suffit pour une source (20 à 90 L/min).
 - **Une lampe s'use en brûlant** (usure de l'objet, pas de compteur à part), sous terre seulement, et se recharge seule avec son combustible s'il est dans le sac.
-- **Les instruments donnent un angle et une richesse, jamais une distance ni une carte.** L'erreur est tirée une fois par filon : sonder deux fois du même endroit n'apprend rien, il faut marcher. Ils n'entendent pas au-delà d'une frontière de processus.
+- **Les instruments donnent un angle et une richesse, jamais une distance ni une carte.** La réponse est donnée depuis le milieu d'un carré de quatre tuiles, marqué d'une croix, et reste la même dans tout le carré : sonder deux fois du même endroit n'apprend rien, il faut marcher. Depuis la surface, ils entendent la première roche. De part et d'autre d'une frontière de processus, les deux répondent.
 - **Une cage est accrochée à un treuil** et pend dans les étages déjà creusés dessous. On la démonte d'en haut. « Jusqu'au fond » va aussi loin que le trou.
 - **Les wagonnets roulent par poussée**, huit tuiles par épaule, trente-deux au plus ; un wagonnet qui arrive sur un trieur alimenté se vide dans les coffres voisins du même propriétaire.
 - **Foreuse, pompe et ventilateur demandent au lot G s'ils ont du courant** ; sans réponse (lot absent), ils tournent. Une foreuse calcule d'un coup tout ce qu'elle a fait pendant une absence, courant compris, et s'arrête quand la caisse est pleine, le foret usé ou le filon vide.
@@ -262,5 +262,12 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **L'avancement d'un coup de pioche passe par `gather.state`**, comme une récolte : un message de moins. Il se lit sur la roche, par des fissures, sans barre. Un appui continue tout droit aussi loin que le bras porte.
 - **Au pied d'une échelle, on grimpe ; appuyé contre la paroi, on la creuse.** Le même bouton fait les deux.
 - **Au plus quatre tuiles finies par tick** dans un processus : au-delà, elles attendent le suivant. Personne ne le sent, et la boucle garde son temps.
-- **Enfermé par un éboulement ou par un mur qu'on a bâti autour de lui, on perce au-dessus de sa propre tête**, même sur la terre d'un autre, et nulle part ailleurs : c'est une sortie, pas une entrée dans la base du voisin.
+- **Enfermé par un éboulement ou par un mur qu'on a bâti autour de lui, on perce au-dessus de sa propre tête**, même sur la terre d'un autre, et nulle part ailleurs : c'est une sortie, pas une entrée dans la base du voisin. Si rien ne peut s'ouvrir au-dessus (un coffre, un mur, une rue), on avance de côté dans la roche pleine, jamais dans une salle, jusqu'à retrouver le ciel. Le bouton existe aussi les mains vides.
 - **Un sondage ne rend que les quatre filons les plus proches**, plus pâles quand ils sont à un autre étage : au-delà, ce serait une carte, et illisible.
+- **Une nappe a un seul niveau**, avec la somme de ses sources et de ses pompes : trop de sources débordent une pompe. Deux galeries qui se rejoignent partagent leur eau ; une galerie qu'on agrandit la voit baisser.
+- **Ce qui attend de l'autre côté d'un puits ne se dit qu'à la fin du travail**, toujours avec les mêmes mots, et jamais là où l'on n'a pas le droit de creuser : le refus d'un coup de pioche ne dessine pas la cave du voisin. Un puits ne prend jamais la place d'un passage qui continue.
+- **Un toit à cheval sur deux processus** tombe de chaque côté pour son compte ; celui qui creuse prévient l'autre, et chacun ne blesse que les siens.
+- **Dans une cage, on voyage ; appuyé contre la paroi, on la creuse.** Le premier bouton va toujours quelque part : au fond, il remonte.
+- **Un filon de renouvellement attend que son étage s'éveille** pour s'ouvrir : avant, personne ne sait ce qui y est déjà creusé.
+- **Un pilier d'une tuile se dessine avec sa face**, sinon il se lit comme un trou.
+- **Un foret s'annonce émoussé à la moitié de sa vie** ; la trousse n'est proposée qu'à partir de là, sinon on la gaspille.
