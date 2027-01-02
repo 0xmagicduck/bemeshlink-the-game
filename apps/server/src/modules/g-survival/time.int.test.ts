@@ -49,19 +49,19 @@ test('a wall kept for a month starts to wear the day its post goes, and a mended
   const post = await place(c, 'claim-post', 1);
   const wall = await place(c, 'plank-wall', -2);
   await keep(c, post, 5);
-  await looks();
+  await c.until('protected', () => world.built(wall).kept === world.built(post).claim!.upkeepUntil);
   await c.command('clock', 1, 31 * DAY);
   await looks();
   expect(c.entities.get(wall)?.comps.build?.decay).toBe(0);
   c.send('build.remove', { entity: post });
   await c.until('gone', () => !c.entities.has(post));
-  await looks();
+  await c.until('on its own', () => world.built(wall).since !== undefined);
   expect(c.entities.get(wall)?.comps.build?.decay).toBe(0);
   await c.command('clock', 1, 15 * DAY);
   await c.until('worn', () => (c.entities.get(wall)?.comps.build?.decay ?? 0) >= 49, 22_000);
   c.send('build.repair', { entity: wall });
   await c.until('mended', () => c.entities.get(wall)!.comps.build!.decay === 0);
-  await looks();
+  await c.until('counted again', () => world.built(wall).since !== undefined);
   expect(c.entities.get(wall)?.comps.build?.decay).toBe(0);
   // Left alone to the end, it falls.
   await c.command('clock', 1, 31 * DAY);

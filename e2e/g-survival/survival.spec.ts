@@ -105,7 +105,8 @@ test('a dynamo joined to a repeater feeds it', async ({ page }) => {
   // What one builds next to one's own is joined by itself.
   await expect(line).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Tourner la manivelle' }).click();
-  await expect(page.locator('.current dd').first()).toContainText(/[6-9]\d W/);
+  // With the sun on the panel of the repeater, there are decimals.
+  await expect(page.locator('.current dd').first()).toContainText(/^[6-9]\d(,\d)? W/);
   await expect(page.getByText('Batteries')).toBeVisible();
 });
 
