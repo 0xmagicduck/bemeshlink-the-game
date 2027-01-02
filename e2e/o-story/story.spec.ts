@@ -235,7 +235,15 @@ test('with the words of the notebook and his own legs, he finds the place', asyn
   }
   await hold([]);
   await shot(ida, '1440-goat');
+  // A goat is not at the other end of a handset.
+  await ida.command('radio.test', 'place', 'watch-relay', 2, 0);
+  await goBeside(ida, 'watch-relay');
+  await page.getByRole('button', { name: 'Décrocher' }).click();
+  await expect(page.getByText('Rien de neuf pour vous')).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Carnet' })).toBeHidden();
   await notebook(page);
+  // The last note is read above, with its answers: the day keeps its name below.
+  await expect(page.getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
   // What he may not do yet says what it lacks, and opens as soon as he has it.
   const lead = page.getByRole('button', { name: words('story.goat.lead.say') });
   await expect(lead).toBeDisabled();
