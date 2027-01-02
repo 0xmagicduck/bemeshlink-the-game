@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { merchantPays } from '@bml/content/e-content/balance';
 import { type ItemStack, type MerchantDef, type Poi, type Pos, type ServerMessages, hash, reaches } from '@bml/shared';
-import { type Stock, ahead, restock } from '@bml/shared/rules/h-combat/index';
+import { type Stock, ahead, paid, restock, roundsIn } from '@bml/shared/rules/h-combat/index';
 import type { Entity, Player, ServerContext, Zone } from '../../core/api.ts';
 import type { Creatures } from './creatures.ts';
 
@@ -48,10 +48,10 @@ export function merchants(ctx: ServerContext, beasts: Creatures) {
   }
   const factor = (npc: number, player: number, item: string, qty: number, side: 'buy' | 'sell'): number => Math.min(Math.max(ctx.ask('price', { npc, player, item, qty, side }) ?? 1, 0.25), 4);
   const asks = (npc: number, player: number, o: MerchantDef['offers'][number]): number => Math.max(Math.ceil(o.price.qty * factor(npc, player, o.give.item, o.give.qty, 'buy')), 1);
-  /** What he gives for some of this: whole cells, never more than the value, whatever lot N says. */
-  const pays = (npc: number, player: number, def: MerchantDef, item: string, qty: number): number => {
+  /** What he gives for one of this, in thousandths of a cell: never more than its value, whatever lot N says. */
+  const each = (npc: number, player: number, def: MerchantDef, item: string): number => {
     const value = content.items.get(item)?.value ?? 0;
-    return Math.min(merchantPays(value, qty, def.buys.rate) * factor(npc, player, item, qty, 'sell'), value * qty) | 0;
+    return Math.floor(Math.min(merchantPays(value, 1000, def.buys.rate) * factor(npc, player, item, 1, 'sell'), value * 1000));
   };
   function sheet(p: Player, npc: number): ServerMessages['shop.open'] {
     const { def } = posts.get(npc)!;
@@ -59,13 +59,13 @@ export function merchants(ctx: ServerContext, beasts: Creatures) {
     const offers = def.offers.map((o, i) => ({ offer: i, give: { item: content.items.need(o.give.item).id, qty: o.give.qty }, price: { item: content.items.need(o.price.item).id, qty: asks(npc, p.id, o) }, stock: stockOf(npc, i, t).left }));
     // What he carries and what this one takes: the smallest lot that is worth a cell.
     const carried = new Map<number, ItemStack>();
-    for (const kind of ['hotbar', 'bag'] as const) for (const stack of ctx.inventory.of(p, kind)?.slots ?? []) if (stack && !carried.has(stack.item)) carried.set(stack.item, stack);
+    for (const kind of ['bag', 'hotbar'] as const) for (const stack of ctx.inventory.of(p, kind)?.slots ?? []) if (stack && !carried.has(stack.item)) carried.set(stack.item, stack);
     const buys = [...carried].flatMap(([id, first]) => {
       const item = content.items.byId(id);
       if (!item || id === MONEY || !item.value || !item.tags?.some((g) => def.buys.tags.includes(g))) return [];
-      // What does not pile up is sold one at a time, the first of the belt before the bag, for what is left of it.
-      const qty = item.stack > 1 ? pays(npc, p.id, def, item.key, ctx.inventory.count(p, id)) : Math.floor(pays(npc, p.id, def, item.key, 1) * state(item, first));
-      return [{ item: id, price: { item: MONEY, qty } }];
+      // What does not pile up is sold one at a time, for what is left of it: the one of the bag before the one of the belt.
+      const one = Math.floor(each(npc, p.id, def, item.key) * state(item, first));
+      return [{ item: id, price: { item: MONEY, qty: paid(one, item.stack > 1 ? ctx.inventory.count(p, id) : 1) }, each: one }];
     }).slice(0, 64);
     const revision = hash(...offers.flatMap((o) => [o.price.qty, o.stock]), ...buys.flatMap((b) => [b.item, Math.round(factor(npc, p.id, content.items.byId(b.item)!.key, 1, 'sell') * 1000)])) & 0xffff;
     return { npc, merchant: def.id, revision, offers, buys };
@@ -118,13 +118,12 @@ export function merchants(ctx: ServerContext, beasts: Creatures) {
     if (!box || !stack || !item || qty < 1 || qty > (loose ? ctx.inventory.count(p, stack.item) : stack.qty)) return say(p, 'error.gone');
     if (stack.item === MONEY || !item.tags?.some((g) => def.buys.tags.includes(g))) return say(p, 'shop.notMine');
     if (sheet(p, npc).revision !== revision) return say(p, 'shop.changed'), void ctx.send(p.id, 'shop.open', sheet(p, npc));
-    const worth = Math.floor(pays(npc, p.id, def, item.key, qty) * state(item, stack));
+    const worth = paid(Math.floor(each(npc, p.id, def, item.key) * state(item, stack)), qty);
     if (worth < 1) return say(p, 'shop.worthless');
     // What it holds comes back: a loaded weapon is not sold with its rounds.
     const sold = loose ? { item: stack.item, qty } : ctx.inventory.takeSlot(box, slot, qty)!;
     if (loose && !ctx.inventory.take(p, [sold])) return say(p, 'error.gone');
-    const rounds = item.weapon?.ranged && !item.battery && sold.load && sold.ref ? [{ item: sold.ref, qty: sold.load }] : [];
-    for (const s of [{ item: MONEY, qty: worth }, ...rounds]) {
+    for (const s of [{ item: MONEY, qty: worth }, ...roundsIn(item, sold)]) {
       const left = ctx.inventory.give(p, s);
       if (left) ctx.inventory.drop(p.pos, [{ ...s, qty: left }]);
     }

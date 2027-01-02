@@ -100,7 +100,7 @@ export const SERVER_MESSAGES = {
   /** Active protections, for the HUD. */
   protection: struct({ beginnerUntil: c.time, invulnerableUntil: c.time, combatUntil: c.time }),
 
-  'shop.open': struct({ npc: c.id, merchant: c.def, /** Changes with the prices and the stock */ revision: u16, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods }), 64) }),
+  'shop.open': struct({ npc: c.id, merchant: c.def, /** Changes with the prices and the stock */ revision: u16, offers: array(struct({ offer: u16, give: c.itemStack, price: c.goods, stock: u16 }), 64), buys: array(struct({ item: c.def, price: c.goods, /** Thousandths of it for one: what piles up is paid by the handful */ each: varint }), 64) }),
   'trade.asked': struct({ player: c.id, name: c.name }),
   'trade.state': struct({ player: c.id, name: c.name, revision: u16, mine: array(c.itemStack, 16), theirs: array(c.itemStack, 16), myLock: bool, theirLock: bool }),
   'trade.end': struct({ done: bool, text: optional(c.i18nText) }),

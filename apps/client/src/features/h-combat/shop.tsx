@@ -1,5 +1,6 @@
 import { content } from '@bml/content';
 import { type ServerMessages, distance } from '@bml/shared';
+import { paid } from '@bml/shared/rules/h-combat/index';
 import { signal } from '@preact/signals';
 import type { ClientContext } from '../../core/api.ts';
 import { Button, Crease, Empty, List, Tabs } from '../../core/kit.tsx';
@@ -12,11 +13,12 @@ export function shop(ctx: ClientContext): void {
   const { t, state } = ctx;
   const sheet = signal<ServerMessages['shop.open'] | undefined>(undefined);
   const tab = signal('buy');
+  /** The offer, or the thing to sell: never its row, which moves after each sale. */
   const chosen = signal(-1);
   const times = signal(1);
-  const choose = (i: number): void => {
-    chosen.value = i;
-    times.value = 1;
+  const choose = (id: number, count = 1): void => {
+    chosen.value = id;
+    times.value = count;
     // What one decides on comes up from below: the row must not end under it.
     requestAnimationFrame(() => document.querySelector('.list-row[aria-pressed="true"]')?.scrollIntoView({ block: 'center' }));
   };
@@ -59,14 +61,14 @@ export function shop(ctx: ClientContext): void {
   );
   const Buy = () => {
     const s = sheet.value!;
-    const o = s.offers[chosen.value];
+    const o = s.offers.find((x) => x.offer === chosen.value);
     const price = o ? o.price.qty * times.value : 0;
     const short = price - has(CELL.id);
     return (
       <>
         <List
           label={t('shop.buy')}
-          rows={s.offers.map((x, i) => ({ id: x.offer, title: titled(x.give.item, x.give.qty), detail: x.stock ? t('shop.left', { left: x.stock }) : t('shop.none'), picture: <Picture item={x.give.item} />, end: <Cells qty={x.price.qty} />, selected: i === chosen.value, onSelect: () => choose(i) }))}
+          rows={s.offers.map((x) => ({ id: x.offer, title: titled(x.give.item, x.give.qty), detail: x.stock ? t('shop.left', { left: x.stock }) : t('shop.none'), picture: <Picture item={x.give.item} />, end: <Cells qty={x.price.qty} />, selected: x.offer === chosen.value, onSelect: () => choose(x.offer) }))}
         />
         {!o ? (
           <Crease class="shop-deal">
@@ -89,33 +91,51 @@ export function shop(ctx: ClientContext): void {
       </>
     );
   };
-  /** The first pile of this, belt before bag like the server that gave the price: it counts the whole. */
-  const pile = (item: number): { container: number; slot: number } | undefined => {
-    for (const kind of ['hotbar', 'bag']) for (const c of state.containers.peek().values()) if (c.entity === undefined && c.kind === kind) for (const [slot, s] of c.slots.entries()) if (s?.item === item) return { container: c.id, slot };
+  /** The first pile of this, bag before belt like the server that gave the price. */
+  const pile = (item: number): { container: number; slot: number; held: boolean } | undefined => {
+    for (const kind of ['bag', 'hotbar']) for (const c of state.containers.peek().values()) if (c.entity === undefined && c.kind === kind) for (const [slot, s] of c.slots.entries()) if (s?.item === item) return { container: c.id, slot, held: kind === 'hotbar' && slot === state.hold.value };
     return undefined;
   };
   const lot = (item: number): number => ((content.items.byId(item)?.stack ?? 1) > 1 ? has(item) : 1);
+  /** How many it takes for so many cells: nothing is given away. */
+  const least = (each: number, cells: number): number => Math.max(Math.ceil((cells * 1000) / Math.max(each, 1)), 1);
   const Sell = () => {
     const s = sheet.value!;
-    const b = s.buys[chosen.value];
+    const b = s.buys.find((x) => x.item === chosen.value);
+    const all = b ? lot(b.item) : 0;
+    const qty = Math.min(times.value, all);
+    const price = b ? (all > 1 ? paid(b.each, qty) : b.price.qty) : 0;
+    const fewer = b ? Math.min(qty - 1, least(b.each, price - 1)) : 0;
     return (
       <>
         <List
           label={t('shop.sell')}
-          rows={s.buys.map((x, i) => ({ id: x.item, title: titled(x.item, lot(x.item)), picture: <Picture item={x.item} />, end: <Cells qty={x.price.qty} />, selected: i === chosen.value, onSelect: () => choose(i) }))}
+          rows={s.buys.map((x) => ({ id: x.item, title: titled(x.item, lot(x.item)), ...(pile(x.item)?.held && { detail: t('shop.inHand') }), picture: <Picture item={x.item} />, end: <Cells qty={x.price.qty} />, selected: x.item === chosen.value, onSelect: () => choose(x.item, Math.min(least(x.each, 1), lot(x.item))) }))}
           empty={<Empty title={t('shop.nothing')} text={t(`shop.wants.${content.merchants.byId(s.merchant)?.key}`)} />}
         />
         {b && (
           <Deal item={b.item}>
+            {all > 1 && b.price.qty > 0 && (
+              <div class="shop-count">
+                <Button aria-label={t('shop.fewerSold')} disabled={price < 2} onClick={() => (times.value = fewer)}>−</Button>
+                <output>{qty}</output>
+                <Button aria-label={t('shop.moreSold')} disabled={qty >= all} onClick={() => (times.value = Math.min(least(b.each, price + 1), all))}>+</Button>
+                <Button tone="quiet" disabled={qty >= all} onClick={() => (times.value = all)}>{t('shop.all')}</Button>
+              </div>
+            )}
             <Button
               tone="primary"
-              disabled={b.price.qty < 1}
+              disabled={price < 1}
               onClick={() => {
                 const from = pile(b.item);
-                if (from) ctx.send('shop.sell', { npc: s.npc, container: from.container, slot: from.slot, qty: lot(b.item), revision: s.revision });
+                if (!from) return;
+                ctx.send('shop.sell', { npc: s.npc, container: from.container, slot: from.slot, qty, revision: s.revision });
+                // One choice, one sale: a second tap must not sell what has come under the thumb.
+                document.querySelector<HTMLElement>('.list-row[aria-pressed="true"]')?.focus({ preventScroll: true });
+                chosen.value = -1;
               }}
             >
-              {b.price.qty < 1 ? t('shop.noPrice') : <>{t('shop.soldFor', { price: b.price.qty })} <Picture item={CELL.id} /></>}
+              {price < 1 ? t('shop.noPrice') : <>{t('shop.soldFor', { price })} <Picture item={CELL.id} /></>}
             </Button>
           </Deal>
         )}

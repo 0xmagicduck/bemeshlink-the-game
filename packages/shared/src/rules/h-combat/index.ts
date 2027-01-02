@@ -1,6 +1,7 @@
 import type { DamageKind, GearSlot, ItemStack } from '../../protocol/common.ts';
 import { type Vec, deltaX, wrapX } from '../../coords.ts';
 import type { ItemDef, MobDef, WeaponDef } from '../../content.ts';
+import { FLAG, type PartialComponents } from '../../protocol/entity.ts';
 import { type RaidSlot, type War, buildingProtection, warActive } from '../protection.ts';
 
 /** The rules of a fight, used by both sides: the server decides with them, the client foresees and draws with them. */
@@ -48,6 +49,9 @@ export const loadedIn = (item: ItemDef, stack: Pick<ItemStack, 'load'>): number 
   item.battery && SHOT_CHARGE[item.key] ? Math.floor((stack.load ?? item.battery.capacityWh * 10) / SHOT_CHARGE[item.key]!) : (stack.load ?? 0);
 export const capacityOf = (item: ItemDef): number => (item.battery && SHOT_CHARGE[item.key] ? Math.floor((item.battery.capacityWh * 10) / SHOT_CHARGE[item.key]!) : (item.weapon?.ranged?.magazine ?? 0));
 
+/** What comes out of a weapon that is sold or falls apart. */
+export const roundsIn = (item: ItemDef, { load, ref }: Pick<ItemStack, 'load' | 'ref'>): ItemStack[] => (item.weapon?.ranged && !item.battery && load && ref ? [{ item: ref, qty: load }] : []);
+
 /** Blows come over a network: one may be that early, never two in a row. Returns when the next one is allowed, or nothing. */
 export const EARLY_MS = 120;
 export const nextBlow = (ready: number, now: number, cooldownMs: number): number | undefined => (now < ready - EARLY_MS ? undefined : Math.max(ready, now) + cooldownMs);
@@ -56,8 +60,10 @@ export const nextBlow = (ready: number, now: number, cooldownMs: number): number
 /** Somebody who did not see it coming. Never a draw: it has to be earned. */
 export const SURPRISE = 2;
 /** A weapon held across stops this much of what comes from the front; raised at the last moment, all of it. */
-export const BLOCK = { share: 0.6, arc: 64, parryMs: 250, speed: 0.5 } as const;
+export const BLOCK = { share: 0.6, arc: 64, parryMs: 250, /** From one guard raised to the next that may parry: drumming is not a reflex */ againMs: 1000, speed: 0.5 } as const;
 export const SNEAK_SPEED = 0.5;
+/** Bent down, on his own feet: nobody is discreet in a saddle. */
+export const sneaks = (c: PartialComponents): boolean => !!((c.flags ?? 0) & FLAG.sneaking) && !c.ride;
 
 /** Share of each of the pieces worn, then the bonus of a whole set. Not rounded, not capped: see `damageTaken`. */
 export function armourShares(worn: readonly (ItemDef | undefined)[], sets: readonly { key: string; pieces: readonly string[]; bonus: { resist?: Partial<Record<DamageKind, number>> } }[], kind: DamageKind): number[] {
@@ -112,6 +118,11 @@ export type Tell =
   | { shape: 'cone'; arc: number; push: number }
   /** Around the boss, or under those it aims at. `hole`: safe inside. */
   | { shape: 'disc'; radius?: number; hole?: number; at?: 'self' | 'targets'; count?: number; push: number };
+/** A boar that has lowered its head: the lane it runs through, as long as it is drawn. */
+export const RUN = { shape: 'lane', wide: 0.6, push: 2.5 } as const satisfies Tell;
+export const RUN_TILES = 9;
+/** Past its arena by that much, a boss is out of reach of everybody: where its name leaves the screen. */
+export const ARENA_EDGE = 6;
 export const TELLS: Record<string, Tell> = {
   charge: { shape: 'lane', wide: 1.3, dash: true, push: 3 },
   gore: { shape: 'cone', arc: 40, push: 1.5 },
@@ -147,6 +158,7 @@ export const phaseAt = (phases: readonly { below: number }[], share: number): nu
 
 /** Of a place to spawn: nobody must see something appear. */
 export const SPAWN_RING = [28, 44] as const;
+export const SPAWN_UNDER = [14, 30] as const;
 
 // ---- Merchants -----------------------------------------------------------------------------------------------------
 export type Stock = { left: number; /** When the next one comes */ at: number };
@@ -156,5 +168,8 @@ export function restock(s: Stock, full: number, everyMs: number, now: number): S
   const came = 1 + Math.floor((now - s.at) / everyMs);
   return { left: Math.min(s.left + came, full), at: s.at + came * everyMs };
 }
+
+/** Whole cells for so many of one thing, from the thousandths one is worth. Both sides count with it: the price read is the price paid. */
+export const paid = (each: number, qty: number): number => Math.floor((each * qty) / 1000);
 
 export const ARMOUR_SLOTS: readonly GearSlot[] = ['head', 'body', 'hands', 'legs', 'feet'];
