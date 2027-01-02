@@ -1,8 +1,10 @@
-import { type Access, HOME_RIGHT, type Pos, type Vec, can, canUse, distance, offlineShield } from '@bml/shared';
+import { type Access, CHUNK_TILES, HOME_RIGHT, type Pos, type Vec, can, canUse, distance, offlineShield } from '@bml/shared';
 import type { Entity, Player, Veto } from '../../core/api.ts';
 import type { Survival } from './state.ts';
 
-const WIDEST_CLAIM = 26;
+export const WIDEST_CLAIM = 26;
+/** Real time. A claim of a neighbouring process is seen this late at most. */
+const LOOK_MS = 1000;
 /** A bag on the ground is first for the one who lost it. */
 const CORPSE_MS = 15 * 60_000;
 
@@ -10,25 +12,46 @@ export type Rights = ReturnType<typeof rights>;
 /** Who may do what, where: the owner first, then what lot Q grants, then the clan, the allies and those one shares with. */
 export function rights(s: Survival) {
   const { ctx } = s;
+  /** Claims of this process, known at once. */
+  const posts = new Map<number, Entity>();
+  /** All those around a chunk, a neighbour's too: looked for among the walls once in a while, not at each question. */
+  const around = new Map<string, { at: number; list: Entity[] }>();
+  function postsNear(at: Vec): Entity[] {
+    const [cx, cy] = [Math.floor(at.x / CHUNK_TILES), Math.floor(at.y / CHUNK_TILES)];
+    const t = performance.now();
+    let known = around.get(`${cx},${cy}`);
+    if (!known || t - known.at > LOOK_MS) {
+      if (around.size > 4096) around.clear();
+      const middle = { x: (cx + 0.5) * CHUNK_TILES, y: (cy + 0.5) * CHUNK_TILES, level: 0 };
+      around.set(`${cx},${cy}`, (known = { at: t, list: ctx.entities.near(middle, WIDEST_CLAIM + CHUNK_TILES, 'structure').filter((e) => s.defOf(e)?.claim) }));
+    }
+    return [...known.list.filter((e) => !posts.has(e.id) && ctx.entities.get(e.id) === e), ...posts.values()];
+  }
   /** The claim that covers a place, whatever the level: the cellar goes with the house. */
   function claimAt(at: Vec): Entity | undefined {
-    return ctx.entities.near({ x: at.x, y: at.y, level: 0 }, WIDEST_CLAIM, 'structure').filter((e) => {
-      const claim = s.defOf(e)?.claim;
-      return claim && distance(e.pos, at) <= claim.radius;
-    }).toSorted((a, b) => distance(a.pos, at) - distance(b.pos, at))[0];
+    let best: Entity | undefined;
+    for (const e of postsNear(at)) {
+      const far = distance(e.pos, at);
+      if (far <= s.defOf(e)!.claim!.radius && (!best || far < distance(best.pos, at))) best = e;
+    }
+    return best;
   }
+  ctx.onReset(() => {
+    posts.clear();
+    around.clear();
+  });
   const clanOf = (player: number | undefined): number | undefined => (player === undefined ? undefined : ctx.replica('member').get(player)?.clan);
   const allied = (a: number | undefined, b: number | undefined): boolean => a !== undefined && b !== undefined && ctx.replica('pact').get(`${Math.min(a, b)}:${Math.max(a, b)}`)?.kind === 'alliance';
   const shared = (player: number, claim: Entity | undefined): boolean => !!claim && !!s.built(claim)?.claim?.shared.some((x) => x.id === player);
   const granted = (player: number, at: Pos, right: number): boolean => ((ctx.ask('homeRights', { player, at }) ?? 0) & right) !== 0;
 
-  function mayUse(player: number, e: Entity, right: number): boolean {
-    const { owner, access = 'owner' } = e.comps.build ?? {};
-    if (owner === undefined || owner === player || granted(player, e.pos, right)) return true;
+  /** `friend`: the claim there is shared with him. */
+  function mayUseAs(player: number, { owner, access = 'owner' }: { owner?: number | undefined; access?: string | undefined }, at: Pos, right: number, friend: () => boolean): boolean {
+    if (owner === undefined || owner === player || granted(player, at, right)) return true;
     const [clan, his] = [clanOf(player), clanOf(owner)];
-    const friend = access !== 'owner' && shared(player, claimAt(e.pos));
-    return friend || canUse(access as Access, { owner: false, sameClan: clan !== undefined && clan === his, allied: allied(clan, his) });
+    return (access !== 'owner' && friend()) || canUse(access as Access, { owner: false, sameClan: clan !== undefined && clan === his, allied: allied(clan, his) });
   }
+  const mayUse = (player: number, e: Entity, right: number): boolean => mayUseAs(player, e.comps.build ?? {}, e.pos, right, () => shared(player, claimAt(e.pos)));
   /** May he build, dig or gather there? Free ground is everybody's. */
   function mayBuild(player: number, at: Pos): boolean {
     const claim = claimAt(at);
@@ -92,5 +115,5 @@ export function rights(s: Survival) {
     const present = ctx.entities.near(claim.pos, radius, 'player').some((e) => !!ctx.players.get(e.id)?.online && athome(e.id, claim));
     return !!data && offlineShield(data.defendedAt, present, s.now());
   };
-  return { claimAt, clanOf, allied, mayUse, mayBuild, mayChange, athome, shielded };
+  return { posts, claimAt, clanOf, allied, mayUse, mayUseAs, mayBuild, mayChange, athome, shielded };
 }

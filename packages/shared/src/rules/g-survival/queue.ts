@@ -1,5 +1,7 @@
+import type { ItemStack } from '../../protocol/common.ts';
+
 /** A queue of work. Only the first job runs: when it started and how long one piece takes tell everything, present or not. */
-export type Job = { recipe: string; times: number; unitMs: number; startedAt: number; /** Who asked for it: the experience is his */ by: number };
+export type Job = { recipe: string; times: number; unitMs: number; startedAt: number; /** Who asked for it: the experience is his */ by: number; /** What was put in and is not like new: a set with its name, a battery with its charge */ kept?: ItemStack[] };
 export const MAX_TIMES = 99;
 
 /**
@@ -29,4 +31,18 @@ export const delayQueue = (jobs: Job[], ms: number): void => void (jobs[0] && (j
 export function schedule(jobs: readonly Job[]): { startedAt: number; endsAt: number }[] {
   let at = jobs[0]?.startedAt ?? 0;
   return jobs.map((j) => ({ startedAt: at, endsAt: (at += j.unitMs * j.times) }));
+}
+
+/** Gives back so many of each thing: first those one put in, as they were, then others like new. */
+export function restored(list: readonly { item: number; qty: number }[], kept: readonly ItemStack[] = []): ItemStack[] {
+  return list.flatMap(({ item, qty }) => {
+    const out: ItemStack[] = [];
+    let left = qty;
+    for (const stack of kept) {
+      const n = stack.item === item ? Math.min(stack.qty, left) : 0;
+      if (n) out.push({ ...stack, qty: n });
+      left -= n;
+    }
+    return left ? [...out, { item, qty: left }] : out;
+  });
 }

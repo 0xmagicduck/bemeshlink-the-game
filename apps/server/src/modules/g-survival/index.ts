@@ -29,7 +29,7 @@ export const module: ServerModule = {
     const may = rights(s);
     const making = craft(s, sk);
     const current = power(s, making);
-    const building = build(s, { skills: sk, rights: may, craft: making, power: current, claims: table });
+    const building = build(s, { skills: sk, rights: may, craft: making, power: current, claims: table, cleared: (at) => gathering.cleared(at) });
     const gathering = gather(s, sk, building.harvest, building.ripe);
     const flesh = body(s, sk, may, (p) => gathering.busy(p) || making.busy(p) || current.busy(p));
     const places = bases(s, { body: flesh, craft: making, rights: may, table });

@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { RECIPE_XP, REPAIR_KITS, kitsToRepair } from '@bml/content/e-content/balance';
-import { type Count, DAY_MS, type ItemStack, type Pos, type StructureDef, type VehicleDef, distance, footprint, reaches, seasonAt, wrapX } from '@bml/shared';
+import { type Count, DAY_MS, type ItemStack, type Pos, type StructureDef, type VehicleDef, distance, footprint, reaches, type Vec, seasonAt, wrapX } from '@bml/shared';
 import { BUILD_REACH, MAX_CLAIMS, MAX_UPKEEP_WEEKS, WEEK_MS, cropStage, decayPercent, mendCost, placement, salvage } from '@bml/shared/rules/g-survival/index';
 import { type Entity, PHASE, type Player } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
@@ -9,11 +9,10 @@ import { type Craft, OUTPUT_SLOTS } from './craft.ts';
 import type { Power } from './power.ts';
 import type { Rights } from './rights.ts';
 import type { Skills } from './skills.ts';
-import type { Built, Survival } from './state.ts';
+import { type Built, type Survival, charged, energyIn, runsOnBatteries } from './state.ts';
 
 /** Real time. */
-const SLOW_MS = 10_000;
-const TRAP_MS = 200;
+const SLOW_MS = 5000;
 const PLACE_MS = 80;
 /** Widest two claims can be, side by side. */
 const NEIGHBOUR_TILES = 50;
@@ -21,10 +20,11 @@ const NEIGHBOUR_TILES = 50;
 const ARM_MS = 8000;
 const BREATHES = new Set(['player', 'mob', 'npc', 'animal', 'vehicle']);
 
-export type Claims = { changed(claim: Entity): void; gone(id: number): void; count(player: number): Promise<number> };
-export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft: Craft; power: Power; claims: Claims }) {
+export type Claims = { changed(claim: Entity): void; gone(id: number): void; count(player: number): Promise<number>; /** End of the upkeep of a claim that covers this place from a zone asleep, or simulated elsewhere */ afar(at: Vec): number | undefined };
+/** `cleared`: what grew on a tile makes way for what is built. */
+export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft: Craft; power: Power; claims: Claims; cleared: (at: Pos) => void }) {
   const { ctx } = s;
-  const { skills, rights, craft, power, claims } = deps;
+  const { skills, rights, craft, power, claims, cleared } = deps;
   const slow = new Map<number, Entity>();
   const traps = new Map<number, Entity>();
   const pieceOf = (key: string) => content.items.list.find((i) => i.places === key || i.plants === key);
@@ -65,8 +65,25 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     return close ? 'claim.tooClose' : undefined;
   }
   const waiting = new Set<number>();
-  /** Taken down and not yet built again, by player: doing the same wall twice teaches once. */
-  const undone = new Map<number, number>();
+  /** What building this teaches. */
+  const lesson = (def: StructureDef | VehicleDef): [skill: string, xp: number] => (!('category' in def) ? ['crafting', 30] : def.crop ? ['farming', 2] : ['building', RECIPE_XP[(def.tier ?? 1) - 1]! / 2]);
+  /** Doing the same wall twice teaches once: what was taken down is owed. */
+  function practise(p: Player, def: StructureDef | VehicleDef): void {
+    const [skill, xp] = lesson(def);
+    const data = s.mine(p);
+    const owed = Math.min(data.owed?.[skill] ?? 0, xp);
+    if (owed) data.owed![skill]! -= owed;
+    ctx.touch(p);
+    skills.learn(p, skill, xp - owed);
+  }
+  function unlearn(p: Player, e: Entity, def: StructureDef | VehicleDef): void {
+    // He who built it, if he is here: two friends would otherwise teach each other for ever.
+    const who = ctx.players.get(e.comps.build?.owner ?? 0) ?? p;
+    const [skill, xp] = lesson(def);
+    const data = s.mine(who);
+    data.owed = { ...data.owed, [skill]: (data.owed?.[skill] ?? 0) + xp };
+    ctx.touch(who);
+  }
   ctx.intent('build.place', async (p, { structure, x, y, rot }) => {
     const def = content.structures.byId(structure);
     const vehicle = content.vehicles.byId(structure);
@@ -88,15 +105,17 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     place(p, def, x, y, rot);
   });
   function place(p: Player, def: StructureDef, x: number, y: number, rot: number): boolean {
-    if (!s.pay(p, costOf(def))) return false;
+    const used = s.pay(p, costOf(def));
+    if (!used) return false;
     const level = p.pos.level;
-    for (const t of footprint(x, y, def.size, rot)) if (ctx.tiles.get(t.x, t.y, level)?.object) ctx.tiles.set({ x: t.x, y: t.y, level, object: 0 });
-    spawn(p, def, { x: x + 0.5, y: y + 0.5, level }, rot % 4);
+    for (const t of footprint(x, y, def.size, rot)) cleared({ ...t, level });
+    const bank = def.power?.capacityWh;
+    spawn(p, def, { x: x + 0.5, y: y + 0.5, level }, rot % 4, { ...(bank && { chargeWh: Math.min(energyIn(s.stacks(costOf(def), used)), bank) }), ...(used.length && { parts: used }) });
     s.act(p, 'build');
     return true;
   }
   const boxes = (def: StructureDef): { kind: 'station' | 'chest'; slots: number }[] => [...(def.workshop ? [{ kind: 'station' as const, slots: OUTPUT_SLOTS }] : []), ...(def.slots && def.category !== 'stall' && def.category !== 'treasury' ? [{ kind: 'chest' as const, slots: def.slots }] : [])];
-  function spawn(p: Player, def: StructureDef, pos: Pos, rot: number, from?: Built): Entity {
+  function spawn(p: Player, def: StructureDef, pos: Pos, rot: number, from?: Partial<Built>): Entity {
     const now = s.now();
     const solid = 1 + skills.bonus(p, 'building', 'durability');
     const max = Math.round(def.hp * solid);
@@ -108,11 +127,9 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
       comps: { hp: { now: max, max }, build: { rot, tier: def.tier ?? 1, decay: 0, owner: p.id, access: 'clan' }, ...(def.opens && { open: false }), ...(def.trap && { open: false }), ...(def.crop && { stage: 0 }) },
     })!;
     keep(e);
-    power.first(e, s.built(e)!);
+    power.first(e);
     ctx.touch(e);
-    const again = undone.get(p.id) ?? 0;
-    if (again) undone.set(p.id, again - 1);
-    else skills.learn(p, def.crop ? 'farming' : 'building', def.crop ? 2 : RECIPE_XP[(def.tier ?? 1) - 1]! / 2);
+    practise(p, def);
     ctx.events.emit('structure.built', { entity: e.id, structure: def.key, by: p.id });
     if (def.claim) claims.changed(e);
     return e;
@@ -121,13 +138,16 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     if (!s.once(p, PLACE_MS)) return;
     const why = refusal(p, { category: 'decor', size: { w: 1, h: 1 }, solid: true } as StructureDef, x, y, 0);
     if (why) return s.warn(p, why);
-    if (!def.cost.length || !s.pay(p, costOf(def))) return;
+    const used = def.cost.length ? s.pay(p, costOf(def)) : undefined;
+    if (!used) return;
+    cleared({ x, y, level: p.pos.level });
+    const tankWh = def.engine && runsOnBatteries(def) ? Math.min(energyIn(s.stacks(costOf(def), used)), def.engine.tankWh) : 0;
     ctx.entities.spawn({
-      kind: 'vehicle', def: def.id, pos: { x: x + 0.5, y: y + 0.5, level: p.pos.level }, data: { at: s.now(), by: p.name, tankWh: 0 } satisfies Built,
+      kind: 'vehicle', def: def.id, pos: { x: x + 0.5, y: y + 0.5, level: p.pos.level }, data: { at: s.now(), by: p.name, tankWh, ...(used.length && { parts: used }) } satisfies Built,
       ...(def.slots && { containers: [{ kind: 'vehicle' as const, slots: def.slots }] }),
       comps: { hp: { now: def.hp, max: def.hp }, carrier: { riders: [], energy: def.engine ? 0 : 100 }, build: { rot: 0, tier: 1, decay: 0, owner: p.id, access: 'clan' } },
     });
-    skills.learn(p, 'crafting', 30);
+    practise(p, def);
     s.act(p, 'build');
   }
   /** Sowing: the seed is the cost of its crop. */
@@ -150,32 +170,33 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     craft.add(e);
     power.add(e);
     if (def.trap) traps.set(e.id, e);
+    if (def.claim) rights.posts.set(e.id, e);
     if (def.crop || def.claim || def.decayDays) slow.set(e.id, e);
   }
-  function drop(id: number, asleep = false): void {
+  function drop(id: number): void {
     craft.drop(id);
-    slow.delete(id);
-    traps.delete(id);
-    if (asleep) power.forget(id);
-    else power.drop(id);
+    for (const map of [slow, traps, rights.posts]) map.delete(id);
   }
   ctx.zones.onLoad((zone, elapsed) => {
     const ids = new Set<number>();
     for (const e of ctx.zones.entities(zone)) if (e.kind === 'structure' && s.built(e)) {
       keep(e);
       ids.add(e.id);
-      if (slow.has(e.id)) age(e);
     }
+    // Nothing falls here: what protects it may still be on its way.
+    for (const id of ids) if (slow.has(id)) age(slow.get(id)!, false);
     power.catchUp(ids, elapsed);
   });
   ctx.zones.onUnload((zone) => {
-    for (const e of ctx.zones.entities(zone)) drop(e.id, true);
+    const ids = new Set([...ctx.zones.entities(zone)].map((e) => e.id));
+    power.sleep(ids);
+    for (const id of ids) drop(id);
   });
   ctx.onReset(() => {
     slow.clear();
     traps.clear();
     waiting.clear();
-    undone.clear();
+    round = { list: [], done: 0, at: 0 };
   });
 
   // ---- Taking down -----------------------------------------------------------------------------------------------------
@@ -188,6 +209,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     if (data) data.jobs = [];
     const { pos } = e;
     drop(e.id);
+    power.drop(e.id);
     ctx.entities.remove(e);
     if (all.length) ctx.inventory.drop(pos, all);
     if (!def) return;
@@ -209,13 +231,18 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
   });
   /** Reached, and his to change. Says why not. */
   function mine(p: Player, id: number, what: 'build' | 'demolish' = 'build'): Entity | undefined {
-    const e = ctx.entities.get(id);
+    const e = s.seen(p, id);
     const why = !e || (e.kind !== 'structure' && e.kind !== 'vehicle') ? 'error.gone'
       : e.ghost ? 'error.acrossBorder'
-      : !reaches(p.pos, e.pos, REACH + 1) || !ctx.canPerceive(p, e) ? 'error.tooFar'
+      : !reaches(p.pos, e.pos, REACH + 1) ? 'error.tooFar'
       : !s.built(e) || !rights.mayChange(p.id, e, what) ? 'build.notYours' : undefined;
     if (why) return s.warn(p, why), undefined;
     return e;
+  }
+  /** What it gives back: in one piece if it was one, its batteries with the charge it held. */
+  function remains(e: Entity, def: StructureDef | VehicleDef, wh = s.built(e)?.chargeWh ?? s.built(e)?.tankWh ?? 0): ItemStack[] {
+    const list = s.stacks(pieceOf(def.key) ? costOf(def) : salvage(def.cost, health(e)), s.built(e)?.parts);
+    return ('category' in def ? def.power?.capacityWh : def.engine && runsOnBatteries(def)) ? charged(list, wh) : list;
   }
   const health = (e: Entity): number => Math.min((e.comps.hp?.now ?? 1) / (e.comps.hp?.max || 1), 1 - (e.comps.build?.decay ?? 0) / 100);
   ctx.intent('build.remove', (p, { entity }) => {
@@ -227,11 +254,11 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const veto = ctx.allowed('structure.remove', p, e);
     if (veto) return s.warn(p, veto);
     const def = s.defOf(e) ?? s.vehicleOf(e)!;
-    // A piece of furniture comes back in one piece. What was sown is lost: one digs up a field, not a seed.
-    const back = 'crop' in def && def.crop ? [] : pieceOf(def.key) ? costOf(def) : salvage(def.cost, health(e));
+    // What was sown is lost: one digs up a field, not a seed.
+    const sown = 'crop' in def && def.crop;
+    const gone = sown ? [] : remains(e, def);
+    if (!sown) unlearn(p, e, def);
     s.act(p, 'build');
-    const gone = s.stacks(back);
-    undone.set(p.id, (undone.get(p.id) ?? 0) + 1);
     fall(e, { by: p.id, destroyed: false });
     s.hand(p, gone);
   });
@@ -255,6 +282,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
       if (hp) ctx.entities.set(e, { hp: { ...hp, now: hp.max } });
       if (b) ctx.entities.set(e, { build: { ...b, decay: 0 } });
       delete data.since;
+      data.kept = s.now();
     }
     ctx.touch(e);
     s.act(p, 'build');
@@ -283,13 +311,21 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const next = def?.upgrade ? content.structures.get(def.upgrade) : undefined;
     if (!def || !next) return s.warn(p, 'build.noBetter');
     if (def.claim && ctx.entities.near(e.pos, NEIGHBOUR_TILES, 'structure').some((o) => o !== e && s.defOf(o)?.claim && distance(o.pos, e.pos) < s.defOf(o)!.claim!.radius + next.claim!.radius)) return s.warn(p, 'claim.tooClose');
-    if (!s.pay(p, next.cost)) return;
-    const worth = health(e);
+    const used = s.pay(p, next.cost);
+    if (!used) return;
     const data = structuredClone(s.built(e)!);
+    // The charge goes along, with that of the new batteries. What is too much stays in the old ones.
+    const has = (data.chargeWh ?? 0) + energyIn(s.stacks(next.cost, used));
+    const holds = next.power?.capacityWh;
+    const old = remains(e, def, holds ? Math.max(has - holds, 0) : undefined);
+    if (holds) data.chargeWh = Math.min(has, holds);
+    data.parts = used;
+    unlearn(p, e, def);
     const { build: b, label, open } = e.comps;
     const links = data.links ?? [];
     delete data.links;
     delete data.since;
+    data.kept = s.now();
     const jobs = data.jobs ?? [];
     data.jobs = [];
     s.built(e)!.jobs = [];
@@ -306,7 +342,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     }
     power.relink(made, links);
     // What the old one was made of is not lost.
-    s.hand(p, s.stacks(salvage(def.cost, worth)));
+    s.hand(p, old);
     moved.forEach((tell) => tell(entity, made));
     s.act(p, 'build');
     ctx.events.emit('structure.changed', { entity: made.id });
@@ -316,12 +352,12 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
 
   // ---- Doors, lamps, traps ---------------------------------------------------------------------------------------------
   ctx.use('build.toggle', 50, (p, { entity, on }) => {
-    const e = ctx.entities.get(entity);
+    const e = s.seen(p, entity);
     const def = e && s.defOf(e);
     if (!e || !def || !(def.opens || def.trap || def.power || def.workshop?.drawW) || def.category === 'mine') return false;
     const refuse = (key: string): true => (s.warn(p, key), true);
     if (e.ghost) return refuse('error.acrossBorder');
-    if (!reaches(p.pos, e.pos, REACH) || (!def.opens && !ctx.canPerceive(p, e)) || (def.opens && !seesDoor(p, e))) return refuse('error.tooFar');
+    if (!reaches(p.pos, e.pos, REACH) || (def.opens && !seesDoor(p, e))) return refuse('error.tooFar');
     const veto = ctx.allowed('structure.use', p, e);
     if (veto) return refuse(veto);
     if (def.opens) {
@@ -398,11 +434,12 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
   });
   function tellClaim(p: Player, e: Entity): void {
     const { claim, by } = s.built(e)!;
-    ctx.send(p.id, 'claim.info', { entity: e.id, owner: by ?? '', radius: s.defOf(e)!.claim!.radius, upkeepUntil: claim!.upkeepUntil, shared: rights.athome(p.id, e) ? claim!.shared.slice(0, 32) : [], shielded: rights.shielded(e), mine: e.comps.build?.owner === p.id });
+    ctx.send(p.id, 'claim.info', { entity: e.id, owner: by ?? '', radius: s.defOf(e)!.claim!.radius, upkeepUntil: claim!.upkeepUntil, shared: rights.athome(p.id, e) ? claim!.shared.slice(0, 32) : [], shielded: rights.shielded(e), mine: e.comps.build?.owner === p.id, builds: rights.mayBuild(p.id, e.pos) });
   }
   ctx.intent('claim.info', (p, { entity }) => {
-    const e = ctx.entities.get(entity);
-    if (e && !e.ghost && s.built(e)?.claim && reaches(p.pos, e.pos, REACH + 1) && ctx.canPerceive(p, e)) tellClaim(p, e);
+    // From as far as one sees the post: who builds wants to know whose land it is before he is refused.
+    const e = s.seen(p, entity);
+    if (e && !e.ghost && s.built(e)?.claim) tellClaim(p, e);
   });
   ctx.intent('claim.share', (p, { entity, player, on }) => {
     const e = owned(p, entity);
@@ -411,8 +448,8 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     const before = claim.shared.filter((x) => x.id !== player);
     if (on) {
       // Given in person: one has to be there.
-      const friend = ctx.entities.get(player);
-      if (friend?.kind !== 'player' || player === p.id || !reaches(p.pos, friend.pos, REACH * 2) || !ctx.canPerceive(p, friend)) return s.warn(p, 'claim.comeHere');
+      const friend = s.seen(p, player);
+      if (friend?.kind !== 'player' || player === p.id || !reaches(p.pos, friend.pos, REACH * 2)) return s.warn(p, 'claim.comeHere');
       if (before.length >= 32) return s.warn(p, 'claim.tooManyFriends');
       before.push({ id: player, name: friend.comps.name ?? '' });
     }
@@ -442,7 +479,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
     fall(e, { by: p.id, destroyed: false });
   }
   /** Crops grow, claims are kept, walls that nobody keeps wear out. */
-  function age(e: Entity): void {
+  function age(e: Entity, mayFall = true): void {
     const def = s.defOf(e)!;
     const data = s.built(e)!;
     const now = s.now();
@@ -462,36 +499,36 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
         }
       }
     }
-    const claim = data.claim ? e : rights.claimAt(e.pos);
-    const until = claim && !claim.ghost ? (s.built(claim)?.claim?.upkeepUntil ?? 0) : claim ? now : 0;
     const days = def.decayDays ?? (def.claim ? 30 : undefined);
     if (!days || !e.comps.build) return;
+    const claim = data.claim ? e : rights.claimAt(e.pos);
+    const until = (claim && !claim.ghost ? s.built(claim)?.claim?.upkeepUntil : (claims.afar(e.pos) ?? (claim && now))) ?? 0;
     if (until >= now) {
-      if (data.since !== undefined) {
-        delete data.since;
-        ctx.touch(e);
-      }
-      return;
+      if (data.kept === until && data.since === undefined) return;
+      data.kept = until;
+      delete data.since;
+      return ctx.touch(e);
     }
     if (data.since === undefined) {
-      // From where its wear already is.
-      data.since = Math.max(until, data.at) - (e.comps.build.decay / 100) * days * DAY_MS;
+      // From the last day it was looked after, and from where its wear already is.
+      data.since = Math.min(Math.max(data.kept ?? data.at, until), now) - (e.comps.build.decay / 100) * days * DAY_MS;
       ctx.touch(e);
     }
     const decay = decayPercent(now - data.since, days, DAY_MS);
-    if (decay >= 100) return fall(e, { destroyed: true });
-    if (decay > e.comps.build.decay) ctx.entities.set(e, { build: { ...e.comps.build, decay } });
+    if (decay >= 100 && mayFall) return fall(e, { destroyed: true });
+    if (decay > e.comps.build.decay) ctx.entities.set(e, { build: { ...e.comps.build, decay: Math.min(decay, 99) } });
   }
-  let [next, sprung] = [0, 0];
+  /** Everything is looked at once in each round, a few at each tick: a town in one go would hold the whole process. */
+  let round: { list: Entity[]; done: number; at: number } = { list: [], done: 0, at: 0 };
   ctx.system(PHASE.survival + 4, () => {
     const t = performance.now();
-    if (t >= sprung) {
-      sprung = t + TRAP_MS;
-      spring();
+    // At each tick: who runs is over a pit in less than two.
+    spring();
+    if (round.done >= round.list.length && t >= round.at + SLOW_MS) round = { list: [...slow.values()], done: 0, at: t };
+    for (const due = Math.ceil((round.list.length * (t - round.at + 100)) / SLOW_MS); round.done < Math.min(due, round.list.length); round.done++) {
+      const e = round.list[round.done]!;
+      if (slow.get(e.id) === e) age(e);
     }
-    if (t < next) return;
-    next = t + SLOW_MS;
-    for (const e of slow.values()) age(e);
   });
   return { ripe, harvest, moved };
 }

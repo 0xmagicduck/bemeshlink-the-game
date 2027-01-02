@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { GroundDef, ObjectDef, StructureDef } from '../../content.ts';
-import { type Job, type Site, advanceQueue, cropStage, decayPercent, delayQueue, feltOf, healPerMinute, joined, loadOf, mendCost, placement, salvage, schedule, settle, tiredSpeed, warmthOf, woundOf } from './index.ts';
+import { advancePower } from '../power.ts';
+import { type Job, type Site, advanceQueue, cropStage, decayPercent, delayQueue, drawnAt, feltOf, healPerMinute, joined, loadOf, mendCost, placement, restored, salvage, schedule, settle, tiredSpeed, warmthOf, woundOf } from './index.ts';
 
 const job = (recipe: string, times: number, startedAt = 0): Job => ({ recipe, times, unitMs: 10, startedAt, by: 1 });
 
@@ -88,4 +89,19 @@ test('an installation is what lines join', () => {
   expect(loadOf([
     { on: true, drawW: 40 }, { on: false, drawW: 400 }, { on: true, supplyW: 20, source: 'solar', capacityWh: 300 }, { on: false, capacityWh: 1800 }, { on: true, supplyW: 800, source: 'fuel', until: 9 }, { on: true, supplyW: 60, source: 'crank' }, { on: true, supplyW: 150, source: 'water' },
   ])).toEqual({ drawW: 40, supplyW: 150, solarW: 20, windW: 0, fuel: [{ w: 800, until: 9 }], capacityWh: 2100 });
+});
+
+test('a machine draws until its queue is done', () => {
+  const load = loadOf([{ on: true, drawW: 20 }, { on: true, work: { w: 40, until: 5000 } }, { on: false, work: { w: 90, until: 9000 } }]);
+  expect([drawnAt(load, 0), drawnAt(load, 5000)]).toEqual([60, 20]);
+  const after = advancePower({ chargeWh: 100, capacityWh: 100, at: 0 }, loadOf([{ on: true, work: { w: 40, until: 3_600_000 } }]), 100 * 3_600_000, 0, 0);
+  expect(after.chargeWh).toBeCloseTo(60);
+});
+
+test('what was put in comes back as it was, and the rest like new', () => {
+  const set = { item: 7, qty: 1, ref: 42, load: 3 };
+  expect(restored([{ item: 7, qty: 3 }, { item: 8, qty: 2 }], [set])).toEqual([set, { item: 7, qty: 2 }, { item: 8, qty: 2 }]);
+  expect(restored([{ item: 8, qty: 1 }], [set])).toEqual([{ item: 8, qty: 1 }]);
+  // Half of a stack is half of it.
+  expect(restored([{ item: 7, qty: 1 }], [{ ...set, qty: 2 }])).toEqual([set]);
 });

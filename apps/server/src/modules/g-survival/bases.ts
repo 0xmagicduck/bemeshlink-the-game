@@ -1,16 +1,19 @@
 import { content } from '@bml/content';
-import { DAY_MS, FLAG, type ItemStack, type Pos, distance, reaches, zoneIdAt } from '@bml/shared';
+import { DAY_MS, FLAG, HOME_RIGHT, type ItemStack, type Pos, type Vec, distance, reaches, wrapX, zoneIdAt, zoneOrigin, ZONE_TILES } from '@bml/shared';
 import { type Entity, PHASE, type Player } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { openTile } from '../a-world/index.ts';
 import type { Body } from './body.ts';
 import type { Claims } from './build.ts';
 import type { Craft } from './craft.ts';
-import type { Rights } from './rights.ts';
+import { type Rights, WIDEST_CLAIM } from './rights.ts';
 import { type Survival, ofUse } from './state.ts';
 
 type Base = { id: number; label: string; owner: number; name: string; x: number; y: number; radius: number };
 type Row = { id: number; owner_id: number; clan_id: number | null; zone_id: number; x: number; y: number; radius: number; label: string; upkeep_until: number; last_defender_at: number; shared_with: number[] };
+type Far = Pick<Row, 'id' | 'zone_id' | 'x' | 'y' | 'radius' | 'upkeep_until'>;
+/** Real time between two looks at the claims of other zones. */
+const AFAR_MS = 60_000;
 /** Time on the ground before one may get up, and on the road. */
 const DOWN_MS = 5000;
 const ROAD_MS = 12_000;
@@ -41,8 +44,34 @@ export function claimTable(s: Survival, rights: () => Rights): Claims & { of(pla
       }
     },
   });
-  ctx.onReset(() => void (dirty = new Map()));
+  /** Claims around the zones of this process whose own zone is not here: asleep, or next door. What they protect must not wear out because one does not see them. */
+  let distant = new Map<number, Far>();
+  const FAR = 'SELECT id, zone_id, x, y, radius, upkeep_until FROM claims WHERE zone_id = ANY($1)';
+  const around = (zone: number): number[] => {
+    const { x, y } = zoneOrigin(zone);
+    return [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => zoneIdAt(wrapX(x + dx * ZONE_TILES), y + dy * ZONE_TILES)));
+  };
+  ctx.zones.preload(async (zone) => {
+    for (const r of (await ctx.db.query<Far>(FAR, [around(zone)])).rows) distant.set(r.id, r);
+  });
+  let asked = 0;
+  ctx.system(PHASE.late + 1, () => {
+    const t = performance.now();
+    if (t < asked + AFAR_MS) return;
+    asked = t;
+    const zones = [...new Set([...ctx.zones.list()].flatMap((z) => around(z.id)))];
+    if (zones.length) void ctx.db.query<Far>(FAR, [zones]).then(({ rows }) => void (distant = new Map(rows.map((r) => [r.id, r]))), (e: Error) => ctx.log('warn', 'claims not read', { error: e.message }));
+  });
+  ctx.onReset(() => {
+    dirty = new Map();
+    distant = new Map();
+  });
   return {
+    afar(at) {
+      let until: number | undefined;
+      for (const r of distant.values()) if (Math.abs(r.y - at.y) <= WIDEST_CLAIM && distance(r, at) <= r.radius && !s.here(r.x, r.y)) until = Math.max(until ?? 0, r.upkeep_until);
+      return until;
+    },
     changed(e) {
       const claim = s.built(e)!.claim!;
       const owner = e.comps.build!.owner!;
@@ -77,21 +106,27 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
     const list = (await table.of(p.id)).filter((b) => b.owner === p.id).map((b) => ({ id: b.id, label: b.label, x: b.x, y: b.y, level: 0 }));
     const { home } = s.mine(p);
     if (!home || list.some((b) => b.id === home.id)) return list;
-    // A bed taken down or burnt wakes nobody up, wherever that happened.
-    const stands = ctx.entities.get(home.id) ?? (await ctx.db.query('SELECT 1 FROM entities WHERE id = $1', [home.id])).rows[0];
-    return stands ? [home, ...list] : list;
+    return (await mayWake(p, home)) ? [home, ...list] : list;
+  }
+  /** A bed taken down or burnt wakes nobody up, wherever that happened, nor one that he may no longer use: he would be inside, behind the doors. */
+  async function mayWake(p: Player, home: Pos & { id: number }): Promise<boolean> {
+    const e = ctx.entities.get(home.id);
+    if (e && !e.ghost) return !ctx.allowed('structure.use', p, e);
+    const { rows } = await ctx.db.query<{ build: Entity['comps']['build'] | null; friend: boolean }>(
+      `SELECT e.comps->'build' AS build, EXISTS (SELECT 1 FROM claims c WHERE $2 = ANY(c.shared_with) AND (c.x - e.x) ^ 2 + (c.y - e.y) ^ 2 <= c.radius ^ 2) AS friend FROM entities e WHERE e.id = $1`, [home.id, p.id]);
+    return !!rows[0] && rights.mayUseAs(p.id, rows[0].build ?? {}, home, HOME_RIGHT.enter, () => rows[0]!.friend);
   }
   async function tellHome(p: Player): Promise<void> {
     const list = await homes(p);
     const { home } = s.mine(p);
-    ctx.send(p.id, 'home.state', { bases: list.slice(0, 16).map(({ id, label }) => ({ id, label })), ...(home && { chosen: home.id }) });
+    ctx.send(p.id, 'home.state', { bases: list.slice(0, 16).map(({ id, label }) => ({ id, label })), ...(home && list.some((b) => b.id === home.id) && { chosen: home.id }) });
   }
   ctx.intent('home.set', (p, { entity }) => {
-    const e = ctx.entities.get(entity);
+    const e = s.seen(p, entity);
     const def = e && s.defOf(e);
     if (!e || !def || !(def.category === 'bed' || def.claim || def.furniture?.use === 'sleep')) return s.warn(p, 'error.gone');
     if (e.ghost) return s.warn(p, 'error.acrossBorder');
-    if (!reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e)) return s.warn(p, 'error.tooFar');
+    if (!reaches(p.pos, e.pos, REACH)) return s.warn(p, 'error.tooFar');
     const veto = ctx.allowed('structure.use', p, e);
     if (veto) return s.warn(p, veto);
     const claim = rights.claimAt(e.pos);
@@ -105,9 +140,9 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
   function tellDeath(p: Player): void {
     const { death } = s.mine(p);
     if (!death) return;
-    const { cause, respawnAt, x, y, level } = death;
+    const { cause, respawnAt, bag, x, y, level } = death;
     void homes(p).catch((e): [] => (oops(e), [])).then((list) => {
-      if (s.mine(p).death) ctx.send(p.id, 'death', { cause, pos: { x, y, level }, respawnAt, bases: list.slice(0, 16).map(({ id, label }) => ({ id, label })) });
+      if (s.mine(p).death) ctx.send(p.id, 'death', { cause, pos: { x, y, level }, respawnAt, bases: list.slice(0, 16).map(({ id, label }) => ({ id, label })), bag });
     });
   }
   /** All he carries, but what he wears and what serves at his belt. */
@@ -128,7 +163,7 @@ export function bases(s: Survival, deps: { body: Body; craft: Craft; rights: Rig
       const corpse = ctx.entities.spawn({ kind: 'corpse', def: 0, pos: p.pos, comps: { label: p.name }, data: { owner: p.id, at: s.now(), until: s.now() + CORPSE_MS }, containers: [{ kind: 'corpse', slots }] });
       if (!corpse) ctx.inventory.drop(p.pos, slots);
     }
-    data.death = { cause, x, y, level, respawnAt: s.now() + DOWN_MS };
+    data.death = { cause, x, y, level, respawnAt: s.now() + DOWN_MS, bag: slots.length > 0 };
     data.buffs = [];
     if (p.comps.hp) ctx.entities.set(p, { hp: { ...p.comps.hp, now: 0 } });
     ctx.entities.flag(p, 'dead', true);

@@ -1,10 +1,10 @@
 import { content } from '@bml/content';
 import { advancePower, autonomy, distance, reaches, supplyAt } from '@bml/shared';
-import { MAX_WIRES, type Member, WIRE_TILES, joined, loadOf } from '@bml/shared/rules/g-survival/index';
+import { MAX_WIRES, type Member, WIRE_TILES, delayQueue, drawnAt, joined, loadOf, schedule } from '@bml/shared/rules/g-survival/index';
 import { type Entity, PHASE, type Player } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import type { Craft } from './craft.ts';
-import type { Built, Survival } from './state.ts';
+import { type Survival, runsOnBatteries } from './state.ts';
 
 const HOUR = 3_600_000;
 /** Real time between two looks at the machines, and between two words to the radio. */
@@ -12,11 +12,11 @@ const LOOK_MS = 1000;
 const REPORT_MS = 60_000;
 /** A turn of the crank lasts so long. */
 const TURN_MS = 2500;
+/** The longest step when one goes over an absence without current. */
+const STEP_MS = 600_000;
 /** An open fire burns so many watts: a log lasts ten minutes, a shovel of coal fifty. */
 const FIRE_W = 240;
 const FIRE_MAX_MS = 4 * HOUR;
-/** A bank is built with what its batteries held. */
-const FIRST_CHARGE = 0.3;
 
 export type Power = ReturnType<typeof power>;
 /** What makes current, what keeps it, what drinks it, and the lines between them. Everything is counted from dates. */
@@ -30,26 +30,42 @@ export function power(s: Survival, craft: Craft) {
   const electric = (e: Entity): boolean => !!s.defOf(e)?.power || !!s.defOf(e)?.workshop?.drawW;
   const isFire = (e: Entity): boolean => !!s.defOf(e)?.warmth && !electric(e);
   const on = (e: Entity): boolean => e.comps.power?.on ?? true;
-  const draws = (e: Entity): number => {
-    const def = s.defOf(e)!;
-    return def.power?.drawW ?? (s.built(e)?.jobs?.length ? (def.workshop?.drawW ?? 0) : 0);
+  /** A workshop draws until its queue is done. */
+  const workOf = (e: Entity): Member['work'] => {
+    const w = s.defOf(e)?.workshop?.drawW;
+    const jobs = s.built(e)?.jobs;
+    return w && jobs?.length ? { w, until: schedule(jobs).at(-1)!.endsAt } : undefined;
   };
-  const linksOf = (id: number): number[] | undefined => {
-    const e = things.get(id);
-    return e && electric(e) ? (s.built(e)!.links ?? []) : undefined;
-  };
-  /** Installations, each named after its oldest member: it lasts as long as he does. */
-  function all(): number[][] {
-    if (groups) return groups;
+  const atWork = (e: Entity, when: number): boolean => (workOf(e)?.until ?? 0) > when;
+  /** Installations, each named after its oldest member. `apart`: as if what is there and what is not were not joined. */
+  function grouped(apart?: ReadonlySet<number>): number[][] {
+    const linksOf = (id: number): number[] | undefined => {
+      const e = things.get(id);
+      return e && electric(e) ? (s.built(e)!.links ?? []).filter((x) => !apart || apart.has(x) === apart.has(id)) : undefined;
+    };
     const known = new Set<number>();
-    groups = [];
+    const out: number[][] = [];
     for (const [id, e] of things) {
       if (known.has(id) || !electric(e)) continue;
       const members = joined(id, linksOf).toSorted((a, b) => a - b);
       for (const m of members) known.add(m);
-      groups.push(members);
+      out.push(members);
     }
-    return groups;
+    return out;
+  }
+  /** Which installation each station was last said to be on. */
+  const named = new Map<number, number>();
+  /** An installation that gains or loses its oldest member has another name: its stations are declared again, or the radio would go on with the battery of before. */
+  function announce(list: readonly number[][]): void {
+    const moved = list.flatMap((g) => g.filter((id) => s.defOf(things.get(id)!)?.radio && named.get(id) !== g[0]).map((id) => [id, g[0]!] as const));
+    for (const [id, name] of moved) named.set(id, name);
+    for (const [id] of moved) ctx.events.emit('structure.changed', { entity: id });
+  }
+  function all(): number[][] {
+    if (groups) return groups;
+    const now = (groups = grouped());
+    announce(now);
+    return now;
   }
   const groupOf = (id: number): Entity[] => (all().find((g) => g.includes(id)) ?? []).map((m) => things.get(m)!);
 
@@ -76,14 +92,24 @@ export function power(s: Survival, craft: Craft) {
     const data = s.built(e)!;
     const { supplyW, source, capacityWh } = def.power ?? {};
     const until = source === 'fuel' && whole && data.until !== undefined ? data.until + (fuelIn(e).reduce((wh, f) => wh + f.wh * f.qty, 0) / supplyW!) * HOUR : data.until;
-    return { on: on(e), drawW: draws(e), ...(supplyW !== undefined && { supplyW }), ...(source && { source }), ...(capacityWh && { capacityWh }), ...(until !== undefined && { until }) };
+    const work = workOf(e);
+    return { on: on(e), drawW: def.power?.drawW ?? 0, ...(work && { work }), ...(supplyW !== undefined && { supplyW }), ...(source && { source }), ...(capacityWh && { capacityWh }), ...(until !== undefined && { until }) };
   };
   const charge = (members: readonly Entity[]): number => members.reduce((wh, e) => wh + (s.built(e)!.chargeWh ?? 0), 0);
+  /** Batteries whose charge has changed since they were last saved. Flushing them each second would write every lamp of every base for ever. */
+  const unsaved = new Set<Entity>();
+  function saveCharges(): void {
+    for (const e of unsaved) ctx.touch(e);
+    unsaved.clear();
+  }
   function store(members: readonly Entity[], wh: number): void {
     const capacity = members.reduce((sum, e) => sum + (s.defOf(e)!.power?.capacityWh ?? 0), 0);
     for (const e of members) {
       const own = s.defOf(e)!.power?.capacityWh;
-      if (own) s.built(e)!.chargeWh = (wh * own) / capacity;
+      const data = s.built(e)!;
+      if (!own || data.chargeWh === (wh * own) / capacity) continue;
+      data.chargeWh = (wh * own) / capacity;
+      unsaved.add(e);
     }
   }
   /** What an installation is worth at this moment, for the radio too. */
@@ -97,20 +123,37 @@ export function power(s: Survival, craft: Craft) {
     const now = s.now();
     const since = from ?? at.get(id) ?? now;
     for (const e of members) burn(e, since, now);
-    const before = reading(members, false);
     const { x, y } = members[0]!.pos;
-    const after = advancePower({ chargeWh: before.chargeWh, capacityWh: before.capacityWh, at: since }, before.load, now, x, y);
+    let after = { chargeWh: charge(members), capacityWh: loadOf(members.map((e) => member(e, false))).capacityWh, at: since, on: 1, supplied: true };
+    const late = new Set<Entity>();
+    let least = LOOK_MS;
+    // From the end of a queue to the next: one that lacked current ends later, and goes on drawing. Steps that grow, for a month without any.
+    do {
+      const begun = after.at;
+      const busy = members.filter((e) => atWork(e, begun));
+      const to = Math.min(now, Math.max(Math.min(...busy.map((e) => workOf(e)!.until)), begun + least));
+      // A queue that lacks current is still there at the end of a longer step.
+      const load = loadOf(members.map((e) => member(e, false)).map((m, i) => (m.work && busy.includes(members[i]!) ? { ...m, work: { ...m.work, until: Math.max(m.work.until, to) } } : m)));
+      after = advancePower(after, load, to, x, y);
+      for (const e of busy) {
+        // One that is switched off waits all along.
+        const lost = Math.round((on(e) ? 1 - after.on : 1) * (after.at - begun));
+        if (!lost) continue;
+        delayQueue(s.built(e)!.jobs!, lost);
+        late.add(e);
+      }
+      if (late.size) least = Math.min(least * 2, STEP_MS);
+    } while (after.at < now);
     at.set(id, now);
     store(members, after.chargeWh);
     const percent = after.capacityWh ? Math.round((after.chargeWh / after.capacityWh) * 100) : undefined;
     for (const e of members) {
-      const producing = !draws(e) && (s.defOf(e)!.power?.supplyW ?? 0) > 0;
+      const producing = !s.defOf(e)!.power?.drawW && (s.defOf(e)!.power?.supplyW ?? 0) > 0;
       const { source } = s.defOf(e)!.power ?? {};
       const supplied = producing && (source === 'fuel' || source === 'crank') ? (s.built(e)!.until ?? 0) > now : after.supplied;
       const shown = { on: on(e), supplied, ...(s.defOf(e)!.power?.capacityWh && percent !== undefined && { charge: percent }) };
       if (JSON.stringify(shown) !== JSON.stringify(e.comps.power)) ctx.entities.set(e, { power: shown });
-      if (s.defOf(e)!.workshop) craft.advance(e, draws(e) ? Math.round((1 - after.on) * (now - since)) : 0);
-      if (since !== now) ctx.touch(e);
+      if (s.defOf(e)!.workshop) craft.advance(e, late.has(e));
     }
   }
   /** Tells the radio, which goes on alone while nobody is here, and takes off what the antennas drank. */
@@ -155,7 +198,7 @@ export function power(s: Survival, craft: Craft) {
     if (best) join(e, best, true);
   }
   ctx.intent('power.link', (p, { from, to, on: linked }) => {
-    const [a, b] = [ctx.entities.get(from), ctx.entities.get(to)];
+    const [a, b] = [s.seen(p, from), s.seen(p, to)];
     if (!a || !b || a === b) return s.warn(p, 'error.gone');
     if (a.ghost || b.ghost) return s.warn(p, 'error.acrossBorder');
     if (!things.has(a.id) || !things.has(b.id) || !electric(a) || !electric(b)) return s.warn(p, 'power.notElectric');
@@ -172,23 +215,26 @@ export function power(s: Survival, craft: Craft) {
     info(p, a);
   });
   function info(p: Player, e: Entity): void {
+    // A fire: how long it still burns.
+    if (isFire(e)) return void ctx.send(p.id, 'power.info', { entity: e.id, supplyW: 0, drawW: 0, chargeWh: 0, capacityWh: 0, autonomy: Math.round(Math.max((s.built(e)!.until ?? 0) - s.now(), 0) / 1000), links: [] });
     const members = groupOf(e.id);
     if (!members.length) return;
     const r = reading(members, false);
-    const supplyW = supplyAt(r.load, s.now(), e.pos.x, e.pos.y);
-    const left = r.capacityWh ? autonomy(r.chargeWh, r.load.drawW, supplyW) : undefined;
-    ctx.send(p.id, 'power.info', { entity: e.id, supplyW, drawW: r.load.drawW, chargeWh: r.chargeWh, capacityWh: r.capacityWh, ...(left !== undefined && { autonomy: left }), links: (s.built(e)!.links ?? []).slice(0, 32) });
+    const drawW = drawnAt(r.load, s.now());
+    const supplyW = supplyAt(r.load, s.now(), e.pos.x, e.pos.y) + drawW - r.load.drawW;
+    const left = r.capacityWh ? autonomy(r.chargeWh, drawW, supplyW) : undefined;
+    ctx.send(p.id, 'power.info', { entity: e.id, supplyW, drawW, chargeWh: r.chargeWh, capacityWh: r.capacityWh, ...(left !== undefined && { autonomy: left }), links: (s.built(e)!.links ?? []).slice(0, 32) });
   }
   ctx.intent('power.info', (p, { entity }) => {
     const e = things.get(entity);
-    if (e && electric(e) && reaches(p.pos, e.pos, REACH + 1) && ctx.canPerceive(p, e) && !ctx.allowed('structure.use', p, e)) info(p, e);
+    if (e && reaches(p.pos, e.pos, REACH + 1) && ctx.canPerceive(p, e) && !ctx.allowed('structure.use', p, e)) info(p, e);
   });
   const cranks = new Map<number, number>();
   ctx.intent('power.crank', (p, { entity, on: turning }) => {
     if (!turning) return void cranks.delete(p.id);
-    const e = ctx.entities.get(entity);
+    const e = s.seen(p, entity);
     if (!e || !things.has(e.id) || s.defOf(e)?.power?.source !== 'crank') return s.warn(p, 'error.gone');
-    if (!reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e)) return s.warn(p, 'error.tooFar');
+    if (!reaches(p.pos, e.pos, REACH)) return s.warn(p, 'error.tooFar');
     const veto = ctx.allowed('structure.use', p, e);
     if (veto) return s.warn(p, veto);
     cranks.set(p.id, e.id);
@@ -220,20 +266,20 @@ export function power(s: Survival, craft: Craft) {
     const box = ctx.inventory.container(container)!;
     const stack = box.slots[slot]!;
     const item = content.items.byId(stack.item)!;
-    const e = ctx.entities.get(entity);
+    const e = s.seen(p, entity);
     if (!e || (e.kind !== 'structure' && e.kind !== 'vehicle')) return false;
     const def = s.defOf(e);
     const engine = s.vehicleOf(e)?.engine;
     const holdsWh = item.battery?.capacityWh ?? item.radio?.batteryWh;
     const bank = def?.power?.capacityWh;
-    const electricCar = engine && s.vehicleOf(e)!.cost.some((c) => c.item === 'electric-motor');
+    const electricCar = engine && runsOnBatteries(s.vehicleOf(e)!);
     const fuels = item.fuelWh !== undefined && (isFireDef(def) || def?.power?.source === 'fuel' || (engine && !electricCar && item.fuelWh >= 1000));
     const charges = holdsWh !== undefined && (bank || electricCar);
     if (!fuels && !charges) return false;
     const refuse = (key: string): true => (s.warn(p, key), true);
     if (e.ghost) return refuse('error.acrossBorder');
     if (!s.built(e)) return false;
-    if (!reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e)) return refuse('error.tooFar');
+    if (!reaches(p.pos, e.pos, REACH)) return refuse('error.tooFar');
     const veto = e.kind === 'vehicle' ? ctx.allowed('ride.mount', p, e) : ctx.allowed('structure.use', p, e);
     if (veto) return refuse(veto);
     const data = s.built(e)!;
@@ -257,6 +303,7 @@ export function power(s: Survival, craft: Craft) {
       if (Math.abs(wh) < 0.1) return refuse(has < 0.1 ? 'power.flat' : 'power.full');
       ctx.inventory.patch(box, slot, { load: Math.round((has - wh) * 10) });
       store(members, stored + wh);
+      saveCharges();
       changed(e.id);
       ctx.toast(p.id, 'success', wh < 0 ? 'power.charged' : 'power.poured', { item: { t: 'item', v: item.id } });
     } else if (def?.power?.source === 'fuel') {
@@ -320,6 +367,7 @@ export function power(s: Survival, craft: Craft) {
       advance(members);
       if (late) void report(members);
     }
+    if (late) saveCharges();
     for (const e of things.values()) if (isFire(e)) flame(e);
     for (const e of craft.stations.values()) if (!things.has(e.id)) craft.advance(e);
   });
@@ -330,10 +378,18 @@ export function power(s: Survival, craft: Craft) {
   ctx.onReset(() => {
     things.clear();
     at.clear();
+    named.clear();
+    unsaved.clear();
     cranks.clear();
     before.clear();
     groups = undefined;
   });
+  function lose(id: number): void {
+    const e = things.get(id);
+    if (e) unsaved.delete(e);
+    for (const map of [things, at, named]) map.delete(id);
+    groups = undefined;
+  }
   function add(e: Entity): void {
     if (!s.built(e) || !(electric(e) || isFire(e))) return;
     things.set(e.id, e);
@@ -352,11 +408,9 @@ export function power(s: Survival, craft: Craft) {
       }
       changed(e.id);
     },
-    /** Just built: what it holds to begin with. */
-    first(e: Entity, data: Built): void {
-      const def = s.defOf(e)!;
-      if (def.power?.capacityWh) data.chargeWh = def.power.capacityWh * FIRST_CHARGE;
-      if (isFire(e)) data.until = s.now() + HOUR / 2;
+    /** Just built. */
+    first(e: Entity): void {
+      if (isFire(e)) s.built(e)!.until ??= s.now() + HOUR / 2;
       add(e);
       plug(e);
       if (isFire(e)) flame(e);
@@ -364,11 +418,10 @@ export function power(s: Survival, craft: Craft) {
     },
     /** The zone is back after a while: everything catches up at once. */
     catchUp(ids: ReadonlySet<number>, elapsed: number): void {
-      for (const g of all()) if (g.some((id) => ids.has(id))) {
-        const members = g.map((id) => things.get(id)!);
-        advance(members, s.now() - elapsed);
-        void report(members);
-      }
+      // What the neighbouring zone holds has not slept as long: each side catches up alone, then they meet.
+      for (const g of grouped(ids)) if (ids.has(g[0]!)) advance(g.map((id) => things.get(id)!), s.now() - elapsed);
+      groups = undefined;
+      for (const g of all()) if (g.some((id) => ids.has(id))) void report(g.map((id) => things.get(id)!));
       for (const id of ids) {
         const e = things.get(id) ?? craft.stations.get(id);
         if (!e || electric(e)) continue;
@@ -380,9 +433,7 @@ export function power(s: Survival, craft: Craft) {
       const e = things.get(id);
       if (!e) return;
       const links = e.ghost ? [] : (s.built(e)?.links ?? []);
-      things.delete(id);
-      at.delete(id);
-      groups = undefined;
+      lose(id);
       for (const other of links) {
         const o = things.get(other);
         if (!o) continue;
@@ -392,11 +443,13 @@ export function power(s: Survival, craft: Craft) {
       }
       if (links.length) changed(...links.filter((x) => things.has(x)));
     },
-    /** The zone goes to sleep: the radio keeps the last word. */
-    forget(id: number): void {
-      things.delete(id);
-      at.delete(id);
-      groups = undefined;
+    /** The zone goes to sleep: the radio keeps the last word, of this side alone. */
+    sleep(ids: ReadonlySet<number>): void {
+      const sides = grouped(ids);
+      announce(sides);
+      for (const g of sides) if (ids.has(g[0]!)) void report(g.map((id) => things.get(id)!));
+      saveCharges();
+      for (const id of ids) lose(id);
     },
   };
 }

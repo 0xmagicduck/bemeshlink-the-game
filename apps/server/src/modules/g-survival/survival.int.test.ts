@@ -1,46 +1,18 @@
 import { content } from '@bml/content';
-import { FLAG, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, lonLatToTile, zoneIdAt, zoneOf } from '@bml/shared';
+import { FLAG, type Vec } from '@bml/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
-import { createContext } from '../../core/context.ts';
-import { type Game, TestClient, plainWorld, startGame } from '../../core/testing.ts';
+import type { Game, TestClient } from '../../core/testing.ts';
+import { at, def, give, item, last, meadow, place, recipe, refusal, slotOf, wait } from './meadow.ts';
 
-/** A meadow without anything: each test takes its own corner of it. */
+let world: Awaited<ReturnType<typeof meadow>>;
 let game: Game;
 let ctx: ServerContext;
-let home: Vec;
 /** Stands in for a member of a clan who may not empty its chests. */
 let noTaking = 0;
-const clients: TestClient[] = [];
-const item = (key: string): number => content.items.need(key).id;
-const def = (key: string): number => content.structures.need(key).id;
-const recipe = (key: string): number => content.recipes.need(key).id;
-const corner = (n: number): Vec => ({ x: home.x + n * 70 + 0.5, y: home.y + 0.5 });
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-async function person(at: Vec, kit: Record<string, number> = {}): Promise<TestClient> {
-  const c = await TestClient.guest(game.ports[0]!, at);
-  clients.push(c);
-  await give(c, kit);
-  return c;
-}
-async function give(c: TestClient, kit: Record<string, number>): Promise<void> {
-  for (const [key, qty] of Object.entries(kit)) {
-    const before = c.count(item(key));
-    await c.command('give', item(key), qty);
-    await c.until(key, () => c.count(item(key)) >= before + qty);
-  }
-}
-/** Last thing said on a subject, without consuming it. */
-const last = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K] | undefined => c.log.findLast((m) => m.name === name)?.data as ServerMessages[K] | undefined;
-const refusal = async (c: TestClient, key: string): Promise<void> => void (await c.next('toast', (t) => t.text.key === key));
-async function place(c: TestClient, key: string, dx: number, dy = 0, rot = 0): Promise<number> {
-  await wait(260);
-  const before = new Set(c.entities.keys());
-  c.send('build.place', { structure: def(key), x: Math.floor(c.pos.x) + dx, y: Math.floor(c.pos.y) + dy, rot });
-  return c.until(`${key} built (${JSON.stringify(last(c, 'toast')?.text)})`, () => [...c.entities].find(([id, e]) => !before.has(id) && e.kind === 'structure')?.[0]);
-}
-const slotOf = (c: TestClient, key: string): { container: number; slot: number } => [...c.containers].flatMap(([container, b]) => b.slots.flatMap((s, slot) => (s?.item === item(key) ? [{ container, slot }] : [])))[0]!;
-const object = (at: Vec, key: string, dx: number, dy = 0): void => void ctx.tiles.set({ x: Math.floor(at.x) + dx, y: Math.floor(at.y) + dy, level: 0, object: content.objects.need(key).id });
+const corner = (n: number): Vec => world.corner(n);
+const person = (spot: Vec, kit?: Record<string, number>): Promise<TestClient> => world.person(spot, kit);
+const object = (spot: Vec, key: string, dx: number, dy?: number): void => world.object(spot, key, dx, dy);
 /** Puts a whole stack in the last slot of the belt. */
 async function toBelt(c: TestClient, key: string): Promise<void> {
   const [container, belt] = [...c.containers].find(([, b]) => b.kind === 'hotbar')!;
@@ -48,28 +20,13 @@ async function toBelt(c: TestClient, key: string): Promise<void> {
   c.send('inv.move', { from: slotOf(c, key), to: { container, slot }, qty: c.count(item(key)) });
   await c.until(`${key} at the belt`, () => c.containers.get(container)!.slots[slot]?.item === item(key));
 }
-const at = (c: TestClient, dx: number, dy = 0): { x: number; y: number } => ({ x: Math.floor(c.pos.x) + dx, y: Math.floor(c.pos.y) + dy });
 
 beforeAll(async () => {
-  const grass = content.grounds.need('grass').id;
-  game = await startGame('survival', 1, {}, async (core) => {
-    await plainWorld(core);
-    const real = core.terrainSource;
-    core.terrainSource = async (zone, level) => {
-      const t = await real(zone, level);
-      return level ? t : { ...t, ground: t.ground.map(() => grass), objects: t.objects.map(() => 0), pois: [] };
-    };
-  });
-  ctx = createContext(game.cores[0]!, 'l-accounts');
+  world = await meadow('survival');
+  ({ game, ctx } = world);
   ctx.guard('item.move', (p) => (p.id === noTaking ? 'build.noTake' : undefined));
-  const t = lonLatToTile({ lon: 4.3517, lat: 50.8466 });
-  const z = zoneOf(zoneIdAt(t.x, t.y));
-  home = { x: z.x * ZONE_TILES + 60, y: z.y * ZONE_TILES + 250 };
 });
-afterAll(async () => {
-  await Promise.all(clients.map((c) => c.close()));
-  await game.stop();
-});
+afterAll(() => world.stop());
 
 test('one starts without a radio, gathers by hand, needs the right tool, and learns by doing', async () => {
   const c = await person(corner(0));

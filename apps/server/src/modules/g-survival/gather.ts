@@ -110,6 +110,17 @@ export function gather(s: Survival, skills: Skills, harvest: (p: Player, crop: E
     for (const side of isWide(def.id) ? [x - 1, x + 1] : []) ctx.tiles.set({ x: side, y, level, object: 0 });
     if (regrowMinutes) for (const tx of isWide(def.id) ? [x, x - 1, x + 1] : [x]) data.grow[String(tileKey(tx, y, level))] = { at: s.now() + regrowMinutes * GAME_MINUTE_MS, on: tx === x ? on : 0 };
   }
+  /** Somebody builds there: what grew comes back once the place is free again, in its time. */
+  function cleared({ x, y, level }: Pos): void {
+    const def = content.objects.byId(ctx.tiles.get(x, y, level)?.object ?? 0);
+    const zone = zoneOf(x, y);
+    if (!def || !zone) return;
+    const { grow } = zoneData(zone);
+    const key = String(tileKey(x, y, level));
+    grow[key] = { at: grow[key]?.at ?? s.now() + (def.gather?.regrowMinutes ?? 0) * GAME_MINUTE_MS, on: 0 };
+    ctx.tiles.set({ x, y, level, object: 0 });
+    ctx.touch(zone);
+  }
   function regrow(zone: Zone): void {
     const data = zoneData(zone);
     for (const [key, { at, on }] of Object.entries(data.grow)) {
@@ -178,5 +189,5 @@ export function gather(s: Survival, skills: Skills, harvest: (p: Player, crop: E
       ctx.touch(e);
     }
   });
-  return { busy: (p: Player): boolean => works.has(p.id), stop };
+  return { busy: (p: Player): boolean => works.has(p.id), stop, cleared };
 }

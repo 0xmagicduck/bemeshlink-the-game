@@ -1,6 +1,6 @@
 import { content, stackSize } from '@bml/content';
 import type { ItemStack, RecipeDef } from '@bml/shared';
-import { type Job, MAX_TIMES, advanceQueue, delayQueue, schedule } from '@bml/shared/rules/g-survival/index';
+import { type Job, MAX_TIMES, advanceQueue, restored, schedule } from '@bml/shared/rules/g-survival/index';
 import { reaches } from '@bml/shared';
 import { type Entity, PHASE, type Player, type Veto } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
@@ -38,10 +38,10 @@ export function craft(s: Survival, skills: Skills) {
     }
   }
   const atHand = (p: Player, id: number): Entity | Veto => {
-    const e = ctx.entities.get(id);
+    const e = s.seen(p, id);
     if (!e || !spec(e) || (!e.ghost && !s.built(e))) return 'error.gone';
     if (e.ghost) return 'error.acrossBorder';
-    if (!reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e)) return 'error.tooFar';
+    if (!reaches(p.pos, e.pos, REACH)) return 'error.tooFar';
     return ctx.allowed('structure.use', p, e) ?? e;
   };
   /** One more piece, with the care of who made it. */
@@ -64,12 +64,11 @@ export function craft(s: Survival, skills: Skills) {
     for (const o of recipe.output) ctx.events.emit('item.gained', { player: by.id, item: o.item, qty: o.qty, how: 'craft' });
     ctx.events.emit('recipe.crafted', { player: by.id, recipe: recipe.key, times: 1 });
   }
-  /** Brings a workshop to now. `lateMs`: how long it had no current since the last time. */
-  function advance(e: Entity, lateMs = 0): void {
+  /** Brings a workshop to now. `late`: it had no current for a while, and its queue has just been put back. */
+  function advance(e: Entity, late = false): void {
     const data = s.built(e);
     const box = output(e);
     if (!data?.jobs?.length || !box) return;
-    if (lateMs > 0) delayQueue(data.jobs, lateMs);
     const changed = advanceQueue(data.jobs, s.now(), (job) => {
       const recipe = content.recipes.need(job.recipe);
       const made = pieces(recipe, ctx.players.get(job.by));
@@ -78,7 +77,7 @@ export function craft(s: Survival, skills: Skills) {
       done(job, recipe);
       return true;
     });
-    if (lateMs > 0 || changed) {
+    if (late || changed) {
       ctx.touch(e);
       show(e);
     }
@@ -110,13 +109,14 @@ export function craft(s: Survival, skills: Skills) {
     if (recipe.tool && !tool) return s.warn(p, 'gather.needTool', { tool: { t: 'key', v: `tool.${recipe.tool}` }, tier: 1 });
     // A tool does as many pieces as it has strength left: nobody gets ten boards out of its last stroke.
     const uses = tool ? Math.min(times, tool.stack.wear ?? tool.def.tool!.durability) : times;
-    if (!s.pay(p, recipe.input.map(({ item, qty }) => ({ item, qty: qty * uses })))) return;
+    const kept = s.pay(p, recipe.input.map(({ item, qty }) => ({ item, qty: qty * uses })));
+    if (!kept) return;
     if (tool) {
       const again = toolOf(ctx, p, recipe.tool!);
       if (again) wearTool(s, p, again, uses);
     }
     const speed = (e ? spec(e)!.speed : 1) * (1 + (recipe.skill ? skills.bonus(p, recipe.skill.key, 'speed') : 0));
-    jobs.push({ recipe: recipe.key, times: uses, unitMs: Math.round((recipe.seconds * 1000) / speed), startedAt: s.now(), by: p.id });
+    jobs.push({ recipe: recipe.key, times: uses, unitMs: Math.round((recipe.seconds * 1000) / speed), startedAt: s.now(), by: p.id, ...(kept.length && { kept }) });
     ctx.touch(e ?? p);
     s.act(p, 'craft');
     if (e) {
@@ -142,8 +142,8 @@ export function craft(s: Survival, skills: Skills) {
       tell(p, e);
     } else tell(p);
   });
-  /** What had been put in, for the pieces not made. */
-  const back = (jobs: readonly Job[]): ItemStack[] => jobs.flatMap((j) => content.recipes.need(j.recipe).input.map(({ item, qty }) => ({ item: content.items.need(item).id, qty: qty * j.times })));
+  /** What had been put in, for the pieces not made, as it was. */
+  const back = (jobs: readonly Job[]): ItemStack[] => jobs.flatMap((j) => restored(content.recipes.need(j.recipe).input.map(({ item, qty }) => ({ item: content.items.need(item).id, qty: qty * j.times })), j.kept));
   ctx.intent('craft.collect', (p, { station }) => {
     const e = atHand(p, station);
     if (typeof e === 'string' || !e) return s.warn(p, e ?? 'error.gone');

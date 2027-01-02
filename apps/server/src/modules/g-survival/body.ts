@@ -114,11 +114,11 @@ export function body(s: Survival, skills: Skills, rights: Rights, working: (p: P
   }
   ctx.intent('rest', (p, { on, entity }) => {
     if (!on) return getUp(p);
-    const bed = entity === undefined ? undefined : ctx.entities.get(entity);
+    const bed = entity === undefined ? undefined : s.seen(p, entity);
     if (entity !== undefined) {
       if (!bed || !(s.defOf(bed)?.category === 'bed' || s.defOf(bed)?.furniture?.use === 'sleep')) return s.warn(p, 'error.gone');
       if (bed.ghost) return s.warn(p, 'error.acrossBorder');
-      if (!reaches(p.pos, bed.pos, REACH) || !ctx.canPerceive(p, bed)) return s.warn(p, 'error.tooFar');
+      if (!reaches(p.pos, bed.pos, REACH)) return s.warn(p, 'error.tooFar');
       const veto = ctx.allowed('structure.use', p, bed);
       if (veto) return s.warn(p, veto);
     }
@@ -157,7 +157,9 @@ export function body(s: Survival, skills: Skills, rights: Rights, working: (p: P
     const felt = feltCelsius(air, clothes(p), data.wet / 100);
     data.warmth = settle(data.warmth, felt, ms);
 
-    const effort: Effort = !p.comps.ride && moved > WALK_SPEED * 1.15 ? 2 : working(p) ? 1.5 : 1;
+    const carrier = p.comps.ride && ctx.entities.get(p.comps.ride.carrier);
+    const pulls = moved > 0 && carrier?.kind === 'vehicle' && s.vehicleOf(carrier)?.hands;
+    const effort: Effort = !carrier && moved > WALK_SPEED * 1.15 ? 2 : pulls || working(p) ? 1.5 : 1;
     const moods = data.buffs.map((b) => MOODS[b.key]).filter((m) => m !== undefined);
     const share = (k: 'hunger' | 'fatigue' | 'heal'): number => moods.reduce((n, m) => n * (m[k] ?? 1), 1);
     const lost = needsLost(ms / 1000, effort, felt);
@@ -330,11 +332,11 @@ export function body(s: Survival, skills: Skills, rights: Rights, working: (p: P
   });
   /** Somebody else is hurt. */
   ctx.use('inv.useOn', 50, (p, { container, slot, entity }) => {
-    const target = ctx.entities.get(entity);
+    const target = s.seen(p, entity);
     const def = content.items.byId(ctx.inventory.container(container)!.slots[slot]!.item)!;
     const c = def.consume;
     if (target?.kind !== 'player' || !c || (!c.cures && !(c.health && c.health > 0))) return false;
-    if (!reaches(p.pos, target.pos, REACH) || !ctx.canPerceive(p, target)) return s.warn(p, 'error.tooFar'), true;
+    if (!reaches(p.pos, target.pos, REACH)) return s.warn(p, 'error.tooFar'), true;
     ctx.inventory.takeSlot(ctx.inventory.container(container)!, slot, 1);
     ctx.effect(target.id, 'heal', { amount: Math.max(c.health ?? 0, 0), ...(c.cures && { cures: c.cures }) });
     s.act(p, 'use');
