@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { LAMPS, SPRING } from '@bml/content/p-mines/rocks';
 import { type Pos, type ServerMessages, distance, hash, tileKey, wrapX } from '@bml/shared';
-import { AIR, EXPLOSIVE, FULL, GAS_TILES, VAST, WATER, airBelow, airLoss, gasLeft, oxygenAt, waterAt } from '@bml/shared/rules/p-mines/index';
+import { AIR, EXPLOSIVE, GAS_TILES, VAST, WATER, airBelow, airLoss, gasLeft, oxygenAt, waterAt } from '@bml/shared/rules/p-mines/index';
 import { PHASE, type Player, type ServerContext } from '../../core/api.ts';
 import type { Machines } from './machines.ts';
 import type { Spot, Store } from './store.ts';
@@ -19,7 +19,8 @@ const GAS_MS = 15_000;
 const LAKE = 3000;
 const VENTILATED = 70;
 const BLAST = { damage: 45, tiles: 5 };
-type Lake = { tiles: Set<number>; drains: boolean };
+/** One body of water has one height, whatever feeds it. `flow` and `pumped`: litres a minute since `at`. `stale`: its shape has changed, and it is counted again. */
+type Lake = { tiles: Set<number>; drains: boolean; percent: number; at: number; flow: number; pumped: number; stale?: true };
 
 /** Litres a minute of a spring: it is where it is, and does not change its mind. */
 export const flowOf = (s: Tile): number => SPRING[0] + (hash(s.x, s.y, s.level) % (SPRING[1] - SPRING[0]));
@@ -30,19 +31,39 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
   const told = new Map<number, Reading>();
   const burnt = new Map<number, number>();
   const memo = new Map<number, number>();
-  const stale = (): void => [lakes, memo].forEach((m) => m.clear());
+  const stale = (): void => {
+    memo.clear();
+    for (const lake of lakes.values()) if (!lake.stale) close(lake);
+  };
   ctx.onReset(() => [lakes, told, burnt, memo].forEach((m) => m.clear()));
   ctx.events.on('tile.dug', ({ at }) => {
     memo.clear();
     const t = tileAt(at);
-    for (const [spring, lake] of lakes) {
+    for (const lake of new Set(lakes.values())) {
+      if (lake.stale) continue;
       const beside = AROUND.map((d) => ({ ...offset(t, d), level: t.level })).filter((n) => isOpen(ctx, n)).map((n) => lake.tiles.has(tileKey(wrapX(n.x), n.y, n.level)));
-      // One more tile at the edge of the water. Two galleries that meet are counted again.
-      if (beside.length && beside.every(Boolean) && !objectAt(ctx, t)?.leads) lake.tiles.add(tileKey(t.x, t.y, t.level));
-      else if (beside.some(Boolean) || lake.tiles.has(tileKey(t.x, t.y, t.level))) lakes.delete(spring);
+      const key = tileKey(t.x, t.y, t.level);
+      // One more tile at the edge of the water, which spreads. Two galleries that meet are counted again.
+      if (beside.length && beside.every(Boolean) && !lake.tiles.has(key) && !objectAt(ctx, t)?.leads) {
+        settle(lake);
+        lake.percent *= lake.tiles.size / (lake.tiles.size + 1);
+        lake.tiles.add(key);
+      } else if (beside.some(Boolean) || lake.tiles.has(key)) close(lake);
     }
   });
   for (const name of ['roof.collapsed', 'structure.built', 'structure.removed', 'structure.changed'] as const) ctx.events.on(name, stale);
+  // The level above is no longer guessed.
+  ctx.zones.onLevel(() => memo.clear());
+  ctx.zones.onUnload((zone) => {
+    for (const s of springs()) {
+      if (s.zone !== zone.id) continue;
+      const lake = lakes.get(s.key);
+      if (lake && !lake.stale) settle(lake);
+      // Its date too, or what the pumps did would be done again at the next visit.
+      store.spot(s, {});
+      lakes.delete(s.key);
+    }
+  });
   for (const name of ['player.left', 'player.departed'] as const) ctx.events.on(name, ({ player }) => [told, burnt].forEach((m) => m.delete(player)));
   ctx.events.on('player.connected', ({ player }) => void told.delete(player));
 
@@ -80,39 +101,81 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
 
   // ---- Water -------------------------------------------------------------------------------------------------------
   const springs = (): Spot[] => [...store.spots.values()].filter((s) => s.water !== undefined);
+  /** Brings a lake up to now with what fed and emptied it until now, then looks at what does from here on. */
+  const settle = (lake: Lake): void => {
+    const now = ctx.clock.now();
+    lake.percent = waterAt({ ...lake, tiles: lake.tiles.size }, now - lake.at);
+    lake.at = now;
+    const its = springs().filter((s) => lake.tiles.has(s.key));
+    lake.flow = its.reduce((sum, s) => sum + flowOf(s), 0);
+    lake.pumped = machines.pumped(lake.tiles);
+    for (const s of its) {
+      // Written down when it shows: a full gallery costs nothing.
+      const moved = Math.round(s.water!) !== Math.round(lake.percent);
+      Object.assign(s, { water: lake.percent, at: now });
+      if (moved) store.spot(s, {});
+    }
+  };
+  const close = (lake: Lake): void => {
+    settle(lake);
+    lake.stale = true;
+  };
   const lakeOf = (s: Spot): Lake | undefined => {
     const known = lakes.get(s.key);
-    if (known || !isOpen(ctx, s)) return known;
+    if (known && !known.stale) return known;
+    if (!isOpen(ctx, s)) {
+      // Under a fall it gives nothing. On a level that sleeps, it goes on, and is caught up when somebody comes.
+      if (ctx.tiles.get(s.x, s.y, s.level)) s.at = ctx.clock.now();
+      return undefined;
+    }
     // Two springs in one gallery: one body of water.
-    for (const other of lakes.values()) if (other.tiles.has(s.key)) return lakes.set(s.key, other), other;
-    const lake: Lake = { tiles: new Set([s.key]), drains: false };
+    for (const lake of lakes.values()) if (!lake.stale && lake.tiles.has(s.key)) {
+      lake.percent = Math.max(lake.percent, s.water!);
+      settle(lake);
+      lakes.set(s.key, lake);
+      return lake;
+    }
+    const tiles = new Set([s.key]);
+    let drains = false;
     const queue: Tile[] = [s];
     for (const t of queue) {
-      if (objectAt(ctx, t)?.leads === 'down' || lake.tiles.size > LAKE) {
-        lake.drains = true;
+      if (objectAt(ctx, t)?.leads === 'down' || tiles.size > LAKE) {
+        drains = true;
         break;
       }
       for (const d of AROUND) {
         const n = { ...offset(t, d), level: t.level };
         n.x = wrapX(n.x);
         const key = tileKey(n.x, n.y, n.level);
-        if (lake.tiles.has(key) || !isOpen(ctx, n)) continue;
-        lake.tiles.add(key);
+        if (tiles.has(key) || !isOpen(ctx, n)) continue;
+        tiles.add(key);
         queue.push(n);
       }
     }
-    lakes.set(s.key, lake);
+    const its = springs().filter((o) => tiles.has(o.key));
+    const before = [...new Set(its.flatMap((o) => lakes.get(o.key) ?? []))];
+    // Galleries that have just met share their water. After a sleep, what feeds them now fed them all along.
+    const lake: Lake = {
+      tiles, drains, flow: 0, pumped: machines.pumped(tiles),
+      percent: before.length ? Math.min(Math.max(...before.map((l) => l.percent)), before.reduce((sum, l) => sum + l.percent * l.tiles.size, 0) / tiles.size) : Math.max(...its.map((o) => o.water!)),
+      at: before.length ? ctx.clock.now() : Math.max(...its.map((o) => o.at)),
+    };
+    for (const o of its) {
+      lake.flow += flowOf(o);
+      lakes.set(o.key, lake);
+    }
+    settle(lake);
     return lake;
-  };
-  const levelOf = (s: Spot, now: number): number => {
-    const lake = lakeOf(s);
-    // Its level is asleep, or the spring is under a fall: nothing moves until somebody looks.
-    if (!lake) return s.water!;
-    return waterAt({ percent: s.water!, flow: flowOf(s), pumped: machines.pumped(lake.tiles), tiles: lake.tiles.size, drains: lake.drains }, now - s.at);
   };
   const water = (at: Tile): number => {
     const key = tileKey(at.x, at.y, at.level);
-    return Math.min(Math.round(springs().reduce((sum, s) => (s.level === at.level && lakeOf(s)?.tiles.has(key) ? sum + levelOf(s, ctx.clock.now()) : sum), 0)), FULL);
+    for (const s of springs()) {
+      const lake = s.level === at.level ? lakeOf(s) : undefined;
+      if (!lake?.tiles.has(key)) continue;
+      settle(lake);
+      return Math.round(lake.percent);
+    }
+    return 0;
   };
 
   const read = (pos: Pos): Reading => {
@@ -194,17 +257,19 @@ export function breathing(ctx: ServerContext, store: Store, machines: Machines, 
     if (r.water >= WATER.swim) ctx.effect(p.id, 'vitals', { warmth: -2, fatigue: -1 });
   };
   let turn = 0;
+  let blew = '';
   const last = { water: 0, gas: 0 };
   const due = (what: keyof typeof last, now: number, every: number): boolean => (now < last[what] || now - last[what] >= every) && ((last[what] = now), true);
   ctx.system(PHASE.survival, (now) => {
     // A tenth of them at each tick: each one once a second.
     turn = (turn + 1) % TURNS;
     for (const p of ctx.players.list()) if (p.id % TURNS === turn && !p.frozen) feel(p, now);
-    if (due('water', now, WATER_MS)) for (const s of springs()) {
-      const level = levelOf(s, now);
-      if (!lakes.has(s.key)) continue;
-      // Written down when it shows: a full gallery costs nothing.
-      if (Math.abs(level - s.water!) >= 1) store.spot(s, { water: level, at: now });
+    if (due('water', now, WATER_MS)) {
+      for (const s of springs()) lakeOf(s);
+      for (const lake of new Set(lakes.values())) if (!lake.stale) settle(lake);
+      const wind = machines.wind();
+      if (wind !== blew) memo.clear();
+      blew = wind;
     }
     if (due('gas', now, GAS_MS)) for (const s of store.spots.values()) if (s.gas > 0 && ctx.tiles.get(s.x, s.y, s.level)) store.spot(s, { gas: gasLeft(s.gas, now - s.at, oxygen(s) > VENTILATED), at: now });
   });

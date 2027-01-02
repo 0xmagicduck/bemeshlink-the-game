@@ -1,10 +1,10 @@
 import { content, stackSize } from '@bml/content';
 import { INSTRUMENTS, type Instrument } from '@bml/content/p-mines/rocks';
-import { type Pos, type ServerMessages, advancePower, distance, hash, tileKey } from '@bml/shared';
-import { type Vein, VEIN_REACH, drillRun, prospect, veinTiles } from '@bml/shared/rules/p-mines/index';
-import { type Entity, PHASE, type ServerContext } from '../../core/api.ts';
+import { type Pos, type ServerMessages, advancePower, distance, hash, tileKey, wrapX, zoneIdAt } from '@bml/shared';
+import { type Vein, VEIN_REACH, drillRun, prospect, soundedFrom, veinTiles } from '@bml/shared/rules/p-mines/index';
+import { type Entity, PHASE, type Player, type ServerContext } from '../../core/api.ts';
 import type { Store } from './store.ts';
-import { type Carried, type Tile, carried, defOf, mayUse, tileAt, wear } from './tools.ts';
+import { type Carried, type Tile, carried, defOf, mayUse, seen, tileAt, wear } from './tools.ts';
 
 /** `power`: what fed it when somebody was there, to know how long it turned once everybody had left. */
 type Work = { at: number; wear: number; power?: { chargeWh: number; capacityWh: number; load: Parameters<typeof advancePower>[1]; at: number } };
@@ -15,6 +15,8 @@ const ASLEEP_MS = 60_000;
 const KIT = 50;
 const KITS: Record<string, number> = { 'repair-kit': 3, 'machine-kit': 5 };
 const LISTEN_MS = 3000;
+/** What a neighbouring process has to say about the rock on its side comes within that, real time. */
+const NEIGHBOUR_MS = 250;
 export type Machines = ReturnType<typeof working>;
 
 /** What turns in a mine: drills, pumps, fans, and the instruments that say where to put them. */
@@ -59,7 +61,7 @@ export function working(ctx: ServerContext, store: Store) {
     for (const e of ctx.zones.entities(zone)) if (known.delete(e.id) && run(e, ctx.clock.now())) ctx.touch(e);
   });
   ctx.use('build.toggle', 30, (p, { entity, on }) => {
-    const e = ctx.entities.get(entity);
+    const e = seen(ctx, p, entity);
     const def = e && defOf(e);
     if (def?.category !== 'mine' || !def.power) return false;
     if (!mayUse(ctx, p, e)) return true;
@@ -119,7 +121,7 @@ export function working(ctx: ServerContext, store: Store) {
     }
   });
   ctx.use('inv.useOn', 30, (p, { container, slot, entity }) => {
-    const e = ctx.entities.get(entity);
+    const e = seen(ctx, p, entity);
     const c = ctx.inventory.container(container);
     const kit = content.items.byId(c?.slots[slot]?.item ?? 0);
     const def = e && defOf(e);
@@ -142,35 +144,71 @@ export function working(ctx: ServerContext, store: Store) {
   const listened = new Map<number, number>();
   for (const name of ['player.left', 'player.departed'] as const) ctx.events.on(name, ({ player }) => void listened.delete(player));
   ctx.intent('prospect', (p) => {
+    if (p.pos.level > 0) return ctx.toast(p.id, 'warning', 'mines.notRock');
     const now = ctx.clock.now();
     if (now - (listened.get(p.id) ?? -Infinity) < LISTEN_MS) return;
     const order = Object.keys(INSTRUMENTS) as Instrument[];
     const held = ctx.inventory.held(p)?.stack;
     const charge = (c: Carried): number => c.stack.load ?? (c.def.battery?.capacityWh ?? 0) * 10;
-    const usable = [...carried(ctx, p)].filter((c) => c.def.key in INSTRUMENTS && (!INSTRUMENTS[c.def.key as Instrument].drainWh || charge(c) >= INSTRUMENTS[c.def.key as Instrument].drainWh * 10));
+    const all = [...carried(ctx, p)].filter((c) => c.def.key in INSTRUMENTS);
+    const usable = all.filter((c) => (!INSTRUMENTS[c.def.key as Instrument].drainWh || charge(c) >= INSTRUMENTS[c.def.key as Instrument].drainWh * 10));
     const c = usable.find((u) => u.stack === held) ?? usable.toSorted((a, b) => order.indexOf(a.def.key as Instrument) - order.indexOf(b.def.key as Instrument))[0];
-    if (!c) return ctx.toast(p.id, 'warning', 'mines.noInstrument');
+    if (!c) return ctx.toast(p.id, 'warning', all.length ? 'mines.flat' : 'mines.noInstrument');
     listened.set(p.id, now);
     const { range, levels, spread, drainWh } = INSTRUMENTS[c.def.key as Instrument];
     if (drainWh) ctx.inventory.patch(c.container, c.slot, { load: charge(c) - drainWh * 10 });
     else if (c.def.tool) wear(ctx, p, c);
     ctx.entities.set(p, { act: { kind: drainWh ? 'use' : 'swing', seq: ((p.comps.act?.seq ?? 0) + 1) % 256, dir: p.comps.act?.dir ?? 64 } });
-    const here: Pos = p.pos;
+    // From the surface, the least of them hears the first rock.
+    const here = { ...soundedFrom(p.pos), level: p.pos.level };
+    const ask = { at: here, range, top: Math.min(here.level + levels, -1), bottom: Math.max(Math.min(here.level - levels, -1), -15) };
+    const found = listen(ask);
+    const mine = new Set([...ctx.zones.list()].map((z) => z.id));
+    if ([-range, range].every((dx) => [-range, range].every((dy) => mine.has(zoneIdAt(wrapX(here.x + dx), here.y + dy))))) return report(p, here, spread, found);
+    const ref = ctx.newId();
+    replies.set(ref, found);
+    ctx.bus.send('all', 'mine.listen', { ref, ...ask });
+    setTimeout(() => {
+      if (replies.delete(ref)) report(p, here, spread, found);
+    }, NEIGHBOUR_MS);
+  });
+  type Ask = { at: Pos; range: number; top: number; bottom: number };
+  const listen = ({ at, range, top, bottom }: Ask): Vein[] => {
     const found: Vein[] = [];
-    for (let level = here.level + levels; level >= here.level - levels; level--) if (level < 0 && level >= -15) found.push(...store.near({ ...here, level }, range));
+    for (let level = top; level >= bottom; level--) found.push(...store.near({ ...at, level }, range));
+    return found;
+  };
+  const replies = new Map<number, Vein[]>();
+  ctx.onReset(() => replies.clear());
+  ctx.bus.on('mine.listen', ({ ref, ...ask }, from) => {
+    const veins = from === ctx.config.process ? [] : listen(ask);
+    if (veins.length) ctx.bus.send({ process: from }, 'mine.heard', { ref, veins });
+  });
+  ctx.bus.on('mine.heard', ({ ref, veins }) => void replies.get(ref)?.push(...veins));
+  const report = (p: Player, here: Pos, spread: number, found: Vein[]): void => {
     const readings = found
       .toSorted((a, b) => distance(a, here) + Math.abs(a.level - here.level) * 12 - distance(b, here) - Math.abs(b.level - here.level) * 12)
       // The nearest: more would be a map, and nobody could read it.
       .slice(0, 4)
-      .map((v) => prospect({ ...v, x: v.x + 0.5, y: v.y + 0.5 }, here, spread, (hash(v.id % 0x7fffffff, Math.floor(here.x / 8), Math.floor(here.y / 8)) % 2001) / 1000 - 1));
-    ctx.send(p.id, 'prospect.result', { at: Math.round(now), readings });
-  });
+      .map((v) => prospect({ ...v, x: v.x + 0.5, y: v.y + 0.5 }, here, spread, (hash(v.id % 0x7fffffff, here.x, here.y) % 2001) / 1000 - 1));
+    ctx.send(p.id, 'prospect.result', { at: Math.round(ctx.clock.now()), readings });
+  };
 
   const running = (kind: 'vent' | 'pump'): Entity[] => [...all()].filter((e) => defOf(e)?.[kind] && powered(e));
   return {
     run,
     powered,
+    /** Changes when a fan starts or stops, whatever the reason: lot G says nothing when a battery runs dry. */
+    wind: (): string => running('vent').map((e) => e.id).join(),
     fans: ({ level, ...at }: Tile): (Tile & { radius: number })[] => running('vent').filter((e) => e.pos.level === level && distance(e.pos, at) < 160).map((e) => ({ ...tileAt(e.pos), radius: defOf(e)!.vent!.radius })),
     pumped: (tiles: Set<number>): number => running('pump').reduce((sum, e) => (tiles.has(tileKey(Math.floor(e.pos.x), Math.floor(e.pos.y), e.pos.level)) ? sum + defOf(e)!.pump!.litresPerMinute : sum), 0),
   };
+}
+
+declare module '@bml/shared/registry' {
+  interface BusMessages {
+    /** To whoever simulates the other side of a border: what lies in the rock around this place? */
+    'mine.listen': { ref: number; at: Pos; range: number; top: number; bottom: number };
+    'mine.heard': { ref: number; veins: Vein[] };
+  }
 }

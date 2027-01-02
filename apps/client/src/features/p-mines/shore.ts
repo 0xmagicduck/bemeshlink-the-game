@@ -21,10 +21,16 @@ export function rockShare(rock: (x: number, y: number) => boolean, x: number, y:
   // The noise of the shader starts again at each chunk, 1024 tiles at most from zero.
   const near = (v: number): number => ((Math.floor(v / CHUNK) * CHUNK) % 1024) + v - Math.floor(v / CHUNK) * CHUNK;
   const [wx, wy] = [near(x) * 0.9, near(y) * 0.9];
-  const [qx, qy] = [x - 0.5 + (wave(wx, wy) - 0.5) * 0.7, y - 0.5 + (wave(wx + 37, wy + 37) - 0.5) * 0.7];
+  const [ox, oy] = [(wave(wx, wy) - 0.5) * 0.7, (wave(wx + 37, wy + 37) - 0.5) * 0.7];
+  const [qx, qy] = [x - 0.5 + ox, y - 0.5 + oy];
   const [bx, by] = [Math.floor(qx), Math.floor(qy)];
   const [sx, sy] = [spline(qx - bx), spline(qy - by)];
   let share = 0;
   for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) if (rock(bx + i - 1, by + j - 1)) share += sx[i]! * sy[j]!;
-  return 1 - (1 - share) * 1.3;
+  share = 1 - (1 - share) * 1.3;
+  const [tx, ty] = [Math.floor(x), Math.floor(y)];
+  // A pillar, or a wall of one tile: in no block of two by two.
+  if (!rock(tx, ty) || [-1, 1].some((i) => [-1, 1].some((j) => rock(tx + i, ty) && rock(tx, ty + j) && rock(tx + i, ty + j)))) return share;
+  const [dx, dy] = [x - tx - 0.5 + ox * 0.3, y - ty - 0.5 + oy * 0.3];
+  return Math.max(share, 0.95 - Math.hypot(rock(tx + Math.sign(dx), ty) ? 0 : dx, rock(tx, ty + Math.sign(dy)) ? 0 : dy));
 }

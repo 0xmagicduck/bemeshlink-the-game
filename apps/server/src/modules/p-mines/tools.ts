@@ -1,6 +1,6 @@
 import { content, tileSolid } from '@bml/content';
 import { STRATA } from '@bml/content/p-mines/rocks';
-import { type Pos, type ToolKind, type Vec, reaches, warBetween, buildingProtection } from '@bml/shared';
+import { type Pos, type ToolKind, type Vec, distance, reaches, warBetween, buildingProtection } from '@bml/shared';
 import type { Container, Entity, Player, ServerContext } from '../../core/api.ts';
 
 export const REACH = 3;
@@ -52,6 +52,13 @@ export function wear(ctx: ServerContext, p: Player, { container, slot, stack, de
   ctx.toast(p.id, 'warning', 'mines.toolBroken', { item: { t: 'item', v: def.id } });
 }
 
+/** As far as a client is told about things, at the least. */
+const SEEN = 64;
+/** What his screen may show. For the rest, he gets the answer given for an id that does not exist. */
+export function seen(ctx: ServerContext, p: Player, id: number): Entity | undefined {
+  const e = ctx.entities.get(id);
+  return e && distance(e.pos, p.pos) <= SEEN && ctx.canPerceive(p, e) ? e : undefined;
+}
 /** An object of the mine he can put his hands on. */
 export function within(ctx: ServerContext, p: Player, e: Entity | undefined): e is Entity {
   const size = e && defOf(e)?.size;

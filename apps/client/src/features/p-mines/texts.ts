@@ -9,7 +9,7 @@ const fr: Dictionary = {
   'mines.noShaft': 'On ne creuse pas de puits à cet endroit.', 'mines.seamTier': 'Ce filon résiste. Il faut un meilleur pic.',
   'mines.lampLast': '{item} : éteint. Vous prenez une autre lampe.', 'mines.lampOut': '{item} : éteint. Il ne vous reste pas d’autre lampe.',
   'mines.kitTooSmall': 'Cette trousse est trop légère pour une machine pareille.', 'mines.asNew': 'Elle n’a besoin de rien.', 'mines.mended': 'Graissée, resserrée. Elle repart pour un moment.',
-  'mines.noInstrument': 'Il faut un marteau de prospecteur, une tarière ou un détecteur.', 'mines.liftFromTop': 'La cage pend à son treuil. C’est lui qu’il faut démonter, en haut.',
+  'mines.noInstrument': 'Il faut un marteau de prospecteur, une tarière ou un détecteur.', 'mines.flat': 'Le détecteur est à plat. Il faut le recharger.', 'mines.liftFromTop': 'La cage pend à son treuil. C’est lui qu’il faut démonter, en haut.',
   'mines.liftBusy': 'La cage est en route.', 'mines.liftNowhere': 'La cage ne va pas plus loin. Creusez encore.', 'mines.noPower': 'Pas de courant.', 'mines.needsRail': 'Un wagonnet se monte sur un rail.',
   'mines.sign.dust': 'De la poussière tombe du plafond.', 'mines.sign.creak': 'Le plafond craque.', 'mines.sign.cracks': 'Le plafond se fend. Sortez de dessous !', 'mines.collapsed': 'Le plafond est tombé.',
   'mines.blast': 'Le grisou a pris feu.', 'mines.spring': 'L’eau entre dans la galerie.',
@@ -19,7 +19,7 @@ const fr: Dictionary = {
   'mines.echo': 'Écho de la roche', 'mines.echo.none': 'La roche sonne plein. Rien à portée.', 'mines.echo.above': 'au-dessus', 'mines.echo.here': 'à ce niveau', 'mines.echo.below': 'en dessous',
   'mines.rich.1': 'traces', 'mines.rich.2': 'maigre', 'mines.rich.3': 'correct', 'mines.rich.4': 'riche', 'mines.rich.5': 'très riche',
   'mines.to.0': 'est', 'mines.to.1': 'sud-est', 'mines.to.2': 'sud', 'mines.to.3': 'sud-ouest', 'mines.to.4': 'ouest', 'mines.to.5': 'nord-ouest', 'mines.to.6': 'nord', 'mines.to.7': 'nord-est',
-  'mines.drill.running': 'fore', 'mines.drill.off': 'coupée', 'mines.drill.noPower': 'sans courant', 'mines.drill.full': 'caisse pleine', 'mines.drill.worn': 'foret usé', 'mines.drill.exhausted': 'filon épuisé',
+  'mines.drill.running': 'fore', 'mines.drill.off': 'coupée', 'mines.drill.noPower': 'sans courant', 'mines.drill.full': 'caisse pleine', 'mines.drill.worn': 'foret usé', 'mines.drill.blunt': 'foret émoussé', 'mines.drill.nearlyWorn': 'foret presque usé', 'mines.drill.exhausted': 'filon épuisé',
   'mines.fragment.pitLog': '12 novembre. Poste de nuit. Plus de téléphone depuis lundi, et la surface ne répond plus à l’émetteur. On a tendu le câble jusqu’au niveau trois, comme pour un coup de grisou. Il marche. Personne au bout. J’ai écrit au Registre que le câble est bon. Si quelqu’un descend un jour : il est bon.',
 };
 const en: Dictionary = {
@@ -31,7 +31,7 @@ const en: Dictionary = {
   'mines.noShaft': 'You cannot sink a shaft here.', 'mines.seamTier': 'This vein is too hard. You need a better pick.',
   'mines.lampLast': '{item}: out. You take another lamp.', 'mines.lampOut': '{item}: out. You have no other lamp.',
   'mines.kitTooSmall': 'This kit is too light for a machine like that.', 'mines.asNew': 'It needs nothing.', 'mines.mended': 'Greased and tightened. Good for another while.',
-  'mines.noInstrument': 'You need a prospecting hammer, an auger or a detector.', 'mines.liftFromTop': 'The cage hangs from its winch. Take that down, up top.',
+  'mines.noInstrument': 'You need a prospecting hammer, an auger or a detector.', 'mines.flat': 'The detector is flat. It needs charging.', 'mines.liftFromTop': 'The cage hangs from its winch. Take that down, up top.',
   'mines.liftBusy': 'The cage is on its way.', 'mines.liftNowhere': 'The cage goes no further. Dig some more.', 'mines.noPower': 'No power.', 'mines.needsRail': 'A cart is assembled on a rail.',
   'mines.sign.dust': 'Dust is falling from the roof.', 'mines.sign.creak': 'The roof is creaking.', 'mines.sign.cracks': 'The roof is splitting. Get out from under it!', 'mines.collapsed': 'The roof has come down.',
   'mines.blast': 'The firedamp has caught fire.', 'mines.spring': 'Water is coming into the gallery.',
@@ -41,7 +41,7 @@ const en: Dictionary = {
   'mines.echo': 'Echo of the rock', 'mines.echo.none': 'The rock rings solid. Nothing in reach.', 'mines.echo.above': 'above', 'mines.echo.here': 'on this level', 'mines.echo.below': 'below',
   'mines.rich.1': 'traces', 'mines.rich.2': 'poor', 'mines.rich.3': 'fair', 'mines.rich.4': 'rich', 'mines.rich.5': 'very rich',
   'mines.to.0': 'east', 'mines.to.1': 'south-east', 'mines.to.2': 'south', 'mines.to.3': 'south-west', 'mines.to.4': 'west', 'mines.to.5': 'north-west', 'mines.to.6': 'north', 'mines.to.7': 'north-east',
-  'mines.drill.running': 'drilling', 'mines.drill.off': 'off', 'mines.drill.noPower': 'no power', 'mines.drill.full': 'bin full', 'mines.drill.worn': 'worn bit', 'mines.drill.exhausted': 'vein exhausted',
+  'mines.drill.running': 'drilling', 'mines.drill.off': 'off', 'mines.drill.noPower': 'no power', 'mines.drill.full': 'bin full', 'mines.drill.worn': 'worn bit', 'mines.drill.blunt': 'blunt bit', 'mines.drill.nearlyWorn': 'bit nearly worn out', 'mines.drill.exhausted': 'vein exhausted',
   'mines.fragment.pitLog': '12 November. Night shift. No telephone since Monday, and the surface no longer answers the set. We ran the cable down to level three, as if for a firedamp blast. It works. Nobody at the other end. I have written in the Register that the cable is sound. If someone comes down one day: it is sound.',
 };
 export const texts = { fr, en };

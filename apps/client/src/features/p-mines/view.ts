@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { LAMPS, ORES } from '@bml/content/p-mines/rocks';
 import { type ServerMessages, type Vec, deltaX, hash } from '@bml/shared';
-import { flame } from '@bml/shared/rules/p-mines/index';
+import { flame, soundedFrom } from '@bml/shared/rules/p-mines/index';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { ClientEntity } from '../../core/api.ts';
 import { rockShare } from './shore.ts';
@@ -85,7 +85,7 @@ export function draw(m: Mine): void {
     const known = warnings.find((o) => Math.hypot(deltaX(o.pos.x, w.pos.x), o.pos.y - w.pos.y) < 4);
     warnings = [...warnings.filter((o) => o !== known), { ...w, until: performance.now() + 10_000, next: 0 }];
     if (known?.sign !== w.sign) ctx.ui.toast(w.sign === 'cracks' ? 'error' : 'warning', `mines.sign.${w.sign}`);
-    sound.cue(`mine.${w.sign}`, { at: w.pos, intensity: w.sign === 'cracks' ? 1 : w.sign === 'creak' ? 0.6 : 0.3 });
+    // Lot M listens to these two messages by itself: no cue from here, or they would be heard twice.
     if (w.sign !== 'dust') scene.push(0, w.sign === 'cracks' ? 3 : 1.5);
   });
   ctx.on('mine.collapse', ({ pos, radius }) => {
@@ -93,7 +93,6 @@ export function draw(m: Mine): void {
     on((at) => scene.burst(at, { color: Math.random() < 0.5 ? 0x5f7a80 : DUST, count: 5, speed: 60, ms: 900, size: 3 }), pos, radius + 1, 34);
     scene.push(0, 3);
     veil = calm.matches ? 0 : 1;
-    sound.cue('mine.collapse', { at: pos, intensity: 1 });
     ctx.ui.toast('error', 'mines.collapsed');
   });
   ctx.on('effect', ({ key, pos }) => {
@@ -176,13 +175,16 @@ export function draw(m: Mine): void {
   ctx.on('prospect.result', (r) => {
     const me = state.me.peek();
     if (!me) return;
-    echo.value = { ...r, until: performance.now() + 20_000, from: { x: me.shown.x, y: me.shown.y } };
+    echo.value = { ...r, until: performance.now() + 20_000, from: soundedFrom(me.shown) };
     sound.cue(r.readings.length ? 'mine.echo' : 'mine.dull', { at: me.shown, intensity: Math.max(0, ...r.readings.map((o) => o.richness)) / 5 });
   });
   /** An open angle from where one struck: a direction, never a place. */
   const wedges = ({ readings, from }: NonNullable<typeof echo.value>): void => {
     const px = Math.max(Math.round(view.scale / ART), 1);
     const c = scene.toScreen(from);
+    // Where the rock was struck: the angles open from there, not from where one has walked since.
+    for (const [dx, dy] of [[0, 0], ...AROUND] as const) marks.rect(Math.round((c.x + dx * px * 3) / px) * px, Math.round((c.y + dy * px * 3) / px) * px, px * 2, px * 2);
+    marks.fill({ color: 0xe0eee6, alpha: 0.8 });
     readings.forEach(({ ore, dir, spread, depth, richness }) => {
       const [mid, half] = [(dir / 128) * Math.PI, (spread / 128) * Math.PI];
       const dot = (angle: number, at: number, size: number): void => void marks.rect(Math.round((c.x + Math.cos(angle) * at) / px) * px, Math.round((c.y + Math.sin(angle) * at) / px) * px, px * size, px * size);
@@ -224,8 +226,9 @@ export function draw(m: Mine): void {
     const me = state.me.peek()?.shown;
     const near = me && [...drills.values()].flatMap((d) => { const e = state.entities.get(d.entity); return e && Math.hypot(deltaX(me.x, e.shown.x), e.shown.y - me.y) < 3 ? [{ d, e }] : []; })[0];
     plate.visible = !!near;
-    if (!near) return;
-    const text = `${ctx.t(`mines.drill.${near.d.state}`)}\n${near.d.stored} / ${near.d.capacity}${near.d.ore ? `  ${ctx.name(content.items.byId(near.d.ore))}` : ''}`;
+    const text = near && m.plateOf(near.d);
+    m.plate.value = text;
+    if (!near || !text) return;
     if (plateText.text !== text) {
       plateText.text = text;
       const [w, h] = [Math.ceil(plateText.width) + 16, Math.ceil(plateText.height) + 10];

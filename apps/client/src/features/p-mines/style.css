@@ -13,3 +13,4 @@
 .mine-echo small { display: block; font-size: 0.8125rem; }
 /* A player who reconnects in a gallery reads the walking hint and the air at once. */
 body:has(.mine-breath) .hint { top: max(8.5rem, calc(env(safe-area-inset-top) + 8rem)); }
+.mine-plate { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }

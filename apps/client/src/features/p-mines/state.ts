@@ -7,6 +7,8 @@ import type { ClientContext } from '../../core/api.ts';
 
 export type Carried = { container: number; slot: number; stack: ItemStack; key: string; held: boolean };
 export type Mine = ReturnType<typeof mine>;
+/** From there on, a worn bit is worth a kit. */
+export const BLUNT = 50;
 const FRESH: ServerMessages['mine.air'] = { oxygen: 100, gas: 0, water: 0, ventilated: true };
 
 /** What one knows of the mine: what the body feels, what the instruments say, what the hands do. */
@@ -27,6 +29,13 @@ export function mine(ctx: ClientContext) {
   };
   return {
     ctx, air, echo, digging, drills, carried, lamp,
+    /** What the plate of the nearest drill says: painted beside it, and read aloud from the page. */
+    plate: signal<string | undefined>(undefined),
+    plateOf: ({ state, stored, capacity, ore, wear }: ServerMessages['mine.drill']): string => [
+      ctx.t(`mines.drill.${state}`),
+      `${stored} / ${capacity}${ore ? `  ${ctx.name(content.items.byId(ore))}` : ''}`,
+      ...(state !== 'worn' && wear >= BLUNT ? [ctx.t(wear >= 80 ? 'mines.drill.nearlyWorn' : 'mines.drill.blunt')] : []),
+    ].join('\n'),
     level: (): number => ctx.state.me.value?.comps.pos?.level ?? 0,
     instrument: (): Carried | undefined => { const all = carried().filter((c) => c.key in INSTRUMENTS); return all.find((c) => c.held) ?? all[0]; },
     /** In words, as the body says it. */

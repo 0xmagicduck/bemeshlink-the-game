@@ -60,10 +60,7 @@ function renewal(ctx: ServerContext, store: Store): void {
     const zone = 'zone' in to && [...ctx.zones.list()].find((z) => z.id === to.zone);
     if (!zone || !content.items.byId(ore)) return;
     const wealth = ctx.replica('region').get(regionOf(zone.id))?.resources ?? 1;
-    for (let n = Math.floor(wealth) + Number(ctx.rng.chance(wealth % 1)); n > 0; n--) {
-      store.of(zone, level);
-      store.open(zone, level, ore);
-    }
+    for (let n = Math.floor(wealth) + Number(ctx.rng.chance(wealth % 1)); n > 0; n--) store.order(zone, level, ore);
   });
 }
 

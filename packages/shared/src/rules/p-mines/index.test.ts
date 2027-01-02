@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { AIR, FALL_MS, FULL, STALE, TILE_LITRES, airLoss, drillRun, gasLeft, oreWeight, oxygenAt, prospect, propReaches, roofStrain, signAt, spans, veinContent, veinTiles, waterAt } from './index.ts';
+import { AIR, FALL_MS, FULL, STALE, TILE_LITRES, airLoss, drillRun, gasLeft, oreWeight, oxygenAt, prospect, propReaches, roofStrain, signAt, soundedFrom, spans, veinContent, veinTiles, waterAt } from './index.ts';
 
 /** A plan of a level: `.` is dug. */
 const plan = (...rows: string[]) => (x: number, y: number): boolean => rows[y]?.[x] === '.';
@@ -82,6 +82,14 @@ test('an instrument gives a direction inside its spread, and never a distance', 
   const r = prospect(v, { x: 100, y: 100, level: -2 }, 10, -1);
   expect(r).toEqual({ ore: 9, dir: 247, spread: 10, depth: 'here', richness: 3 });
   expect(prospect({ ...v, x: 110 }, { x: 100, y: 100, level: -1 }, 10, -1)).toEqual({ ...r, depth: 'below' });
+});
+
+test('a few steps around one place teach nothing more: the whole square gets the same answer', () => {
+  const v = { id: 1, level: -2, x: 112.5, y: 104.5, ore: 9, richness: 3, remaining: 10 };
+  const from = [0, 1, 2, 3.9].flatMap((x) => [0, 1, 2, 3.9].map((y) => soundedFrom({ x: 100 + x, y: 100 + y })));
+  expect(new Set(from.map((at) => JSON.stringify(at)))).toEqual(new Set([JSON.stringify({ x: 102, y: 102 })]));
+  expect(prospect(v, { ...from[0]!, level: -2 }, 40, 0).dir).toBe(10);
+  expect(soundedFrom({ x: 104, y: 99.9 })).toEqual({ x: 106, y: 98 });
 });
 
 test('a drill alone for a week has done what it would have done watched, and stops for its reasons', () => {

@@ -48,6 +48,8 @@ export const feature: ClientFeature = {
       );
     };
     ctx.ui.hud('topRight', { order: 30, component: Breath });
+    /** The plate of a drill is painted in the world: here are its words, for whoever listens to the page. */
+    ctx.ui.hud('topLeft', { order: 41, component: () => <p class="mine-plate" role="status">{m.plate.value}</p> });
     /** What the hammer, the auger or the detector said: a way, a depth, how much. Gone with the echo. */
     const Echo = () => {
       const heard = m.echo.value;

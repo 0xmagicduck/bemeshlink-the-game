@@ -3,7 +3,7 @@ import { type Pos, distance, wrapX } from '@bml/shared';
 import { MAX_PUSH, PUSH_TILES } from '@bml/shared/rules/p-mines/index';
 import { type Entity, PHASE, type Player, type ServerContext } from '../../core/api.ts';
 import type { Machines } from './machines.ts';
-import { AROUND, REACH, type Tile, centre, defOf, isOpen, mayUse, objectAt, offset, tileAt } from './tools.ts';
+import { AROUND, REACH, type Tile, centre, defOf, isOpen, mayUse, objectAt, offset, seen, tileAt } from './tools.ts';
 
 /** `top`: on a landing, the winding gear it hangs from. `level`: where the cage is. */
 type Lift = { top?: number; level?: number; to?: number; arrivesAt?: number };
@@ -45,9 +45,11 @@ export function hauling(ctx: ServerContext, machines: Machines) {
   };
   const show = (top: Entity): void => {
     const { level = top.pos.level, to, arrivesAt = 0 } = liftOf(top);
-    for (const e of landings(top)) {
-      // 1: the cage is here. 0: an empty shaft and a rope.
-      ctx.entities.set(e, { stage: e.pos.level === level && to === undefined ? 1 : 0 });
+    const all = landings(top);
+    for (const [n, e] of all.entries()) {
+      // 0: an empty shaft and a rope. Otherwise the cage is here, and goes both ways (1), down (2), up (3) or nowhere yet (4).
+      const ways = n === 0 ? (all.length > 1 ? 2 : 4) : n < all.length - 1 ? 1 : 3;
+      ctx.entities.set(e, { stage: e.pos.level === level && to === undefined ? ways : 0 });
       ctx.sendNear(e.pos, SIGHT, 'lift.state', { entity: e.id, level, ...(to !== undefined && { to }), arrivesAt });
     }
   };
@@ -70,7 +72,10 @@ export function hauling(ctx: ServerContext, machines: Machines) {
   // Built while the level under it slept: the cage is hung when somebody first goes there.
   ctx.zones.onLevel((zone, level) => {
     if (level >= 0) return;
-    for (const e of ctx.zones.entities(zone)) if (defOf(e)?.lift && liftOf(e).top === undefined && e.pos.level > level && e.pos.level - level <= defOf(e)!.lift!.depth) lower(e);
+    for (const e of ctx.zones.entities(zone)) if (defOf(e)?.lift && liftOf(e).top === undefined && e.pos.level > level && e.pos.level - level <= defOf(e)!.lift!.depth) {
+      lower(e);
+      show(e);
+    }
   });
   ctx.events.on('structure.removed', ({ structure, at }) => {
     const depth = content.structures.get(structure)?.lift?.depth;
@@ -83,7 +88,7 @@ export function hauling(ctx: ServerContext, machines: Machines) {
   });
   ctx.guard('structure.remove', (_p, e) => (defOf(e)?.lift && !e.ghost && liftOf(e).top !== undefined ? 'mines.liftFromTop' : undefined));
   ctx.intent('lift.go', (p, { entity, level: asked }) => {
-    const e = ctx.entities.get(entity);
+    const e = seen(ctx, p, entity);
     if (!e || !defOf(e)?.lift) return ctx.toast(p.id, 'warning', 'error.gone');
     if (!mayUse(ctx, p, e)) return;
     const top = topOf(e);
@@ -151,7 +156,7 @@ export function hauling(ctx: ServerContext, machines: Machines) {
     ctx.entities.set(p, { act: { kind: 'use', seq: ((p.comps.act?.seq ?? 0) + 1) % 256, dir } });
   });
   ctx.intent('rail.switch', (p, { entity, dir }) => {
-    const e = ctx.entities.get(entity);
+    const e = seen(ctx, p, entity);
     if (!e || defOf(e)?.key !== 'rail-switch') return ctx.toast(p.id, 'warning', 'error.gone');
     if (mayUse(ctx, p, e)) ctx.entities.set(e, { stage: dirOf(dir) });
   });
@@ -183,8 +188,7 @@ export function hauling(ctx: ServerContext, machines: Machines) {
         continue;
       }
       if (toMiddle > -0.01) {
-        const rail = railAt(t);
-        if (rail && defOf(rail)!.key === 'ore-sorter' && machines.powered(rail) && sort(e, rail)) return halt(e, cart);
+        if (sort(e, t)) return halt(e, cart);
         const way = steer(t, cart.dir);
         const ahead = way === undefined ? undefined : centre(next(t, way));
         if (way === undefined || ctx.entities.near(ahead!, 0.7, 'vehicle').some((v) => v.id !== e.id)) return halt(e, cart);
@@ -198,12 +202,16 @@ export function hauling(ctx: ServerContext, machines: Machines) {
   };
   const halt = (e: Entity, cart: Cart): void => {
     cart.left = 0;
-    if (!e.ghost) ctx.touch(e);
+    if (e.ghost) return;
+    // Its push may end there as well as go through.
+    sort(e, tileAt(e.pos));
+    ctx.touch(e);
   };
-  /** Empties the cart in the chests beside it: with their like first, then wherever there is room. True when something moved. */
-  const sort = (cart: Entity, sorter: Entity): boolean => {
+  /** On a sorter that turns, empties the cart in the chests beside it: with their like first, then wherever there is room. True when something moved. */
+  const sort = (cart: Entity, t: Tile): boolean => {
+    const sorter = railAt(t);
+    if (!sorter || defOf(sorter)!.key !== 'ore-sorter' || !machines.powered(sorter)) return false;
     const from = ctx.inventory.of(cart, 'vehicle');
-    const t = tileAt(sorter.pos);
     const owner = sorter.comps.build?.owner;
     const chests = AROUND.flatMap((d) => ctx.entities.structuresAt(wrapX(t.x + d[0]), t.y + d[1], t.level)).filter((e) => !e.ghost && !e.frozen && e.comps.build?.owner === owner).flatMap((e) => ctx.inventory.of(e, 'chest') ?? []);
     let moved = false;

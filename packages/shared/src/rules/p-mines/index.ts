@@ -124,6 +124,9 @@ export function oreWeight(ore: { weight: number; levels: readonly [number, numbe
   return ore.weight * (ore.countries[biome] ?? 1) * (ore.height === 0 ? 1 : (height > 150) === (ore.height > 0) ? 1.6 : 0.6);
 }
 
+const SOUNDING = 4;
+/** Where an instrument speaks from: the middle of a square of four tiles. The same answer all over it, otherwise a few steps would give the place. */
+export const soundedFrom = ({ x, y }: Vec): Vec => ({ x: (Math.floor(x / SOUNDING) + 0.5) * SOUNDING, y: (Math.floor(y / SOUNDING) + 0.5) * SOUNDING });
 export type Reading = { ore: number; /** 256 per turn */ dir: number; spread: number; depth: 'above' | 'here' | 'below'; richness: number };
 /** A direction and a richness, never a distance. `error`: -1 to 1, drawn once for this vein, so that asking again teaches nothing. */
 export function prospect(v: Vein, from: { x: number; y: number; level: number }, spread: number, error: number): Reading {

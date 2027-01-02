@@ -3,7 +3,9 @@ import { type Pos, type ServerMessageName, type ServerMessages, type Vec, ZONE_T
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
+import { PUSH_TILES, TILE_LITRES } from '@bml/shared/rules/p-mines/index';
 import { type Game, TestClient, plainWorld, startGame } from '../../core/testing.ts';
+import { flowOf } from './air.ts';
 
 /** Two processes, side by side; the border between them is the east side of every even column. Lots G, H and I are played by stand-ins. */
 let game: Game;
@@ -395,7 +397,226 @@ test('a vein that gives its last ore opens another one elsewhere in the region',
   const c = zoneOrigin(there);
   await at(ada, { x: c.x + 200.5, y: c.y + 200.5, level: 0 });
   await wait(1000);
+  // From the surface nobody knows what was dug there: it is opened when its level wakes.
+  expect(await veins()).toBe(0);
+  await at(ada, { x: c.x + 200.5, y: c.y + 200.5, level: -5 });
+  await wait(500);
   await Promise.all(game.cores.map((g) => g.persistence.flush()));
   expect(await veins()).toBeGreaterThan(0);
   expect(await letters()).not.toContain(there);
 });
+
+const water = (c: TestClient): number => last(c, 'mine.air')?.water ?? 0;
+test('a pump that stops after a day lets the water in little by little, one that starts takes as long, and it holds back what it can', async () => {
+  const o = await gallery(ada, 0, -2, 40, 20);
+  room(o.x, o.y, 20, 3, -2, 'shale-floor');
+  const springs = [[10, 1], [3, 2], [5, 2], [12, 2], [15, 0], [18, 2]] as const;
+  await ada.command('mine.test', 'spring', '', 10, 1);
+  await ada.command('mine.test', 'place', 'mine-pump', 1, 1);
+  await wait(6000);
+  await ada.command('clock', 1, 1440);
+  await wait(6000);
+  expect(water(ada)).toBe(0);
+  await ada.command('mine.test', 'remove', '', 1, 1);
+  await wait(7000);
+  expect(water(ada)).toBeLessThan(5);
+  await ada.command('clock', 1, 1440);
+  await ada.until('a full gallery', () => water(ada) === 90, 10_000);
+  await ada.command('mine.test', 'place', 'mine-pump', 1, 1);
+  await wait(7000);
+  expect(water(ada)).toBeGreaterThan(80);
+  // It empties it in the end, and five springs more are too many for it.
+  await ada.command('clock', 1, 240);
+  await ada.until('a dry gallery', () => water(ada) === 0, 10_000);
+  for (const [dx, dy] of springs.slice(1)) await ada.command('mine.test', 'spring', '', dx, dy);
+  await wait(6000);
+  const flow = springs.reduce((sum, [dx, dy]) => sum + flowOf({ x: o.x + dx, y: o.y + dy, level: -2 }), 0) - 120;
+  expect(flow).toBeGreaterThan(40);
+  await ada.command('clock', 1, 10);
+  await ada.until('the water rises', () => water(ada) > 5, 10_000);
+  expect(Math.abs(water(ada) - (flow * 10 * 100) / (60 * TILE_LITRES))).toBeLessThan(6);
+}, 90_000);
+
+test('a mine that slept with a pump stopped just before is not flooded since the day the pump started', async () => {
+  const o = await gallery(ada, 2, -2, 200, 200);
+  room(o.x, o.y, 20, 3, -2, 'shale-floor');
+  await ada.command('mine.test', 'spring', '', 10, 1);
+  await ada.command('mine.test', 'place', 'mine-pump', 1, 1);
+  await wait(6000);
+  await ada.command('clock', 1, 1440);
+  await ada.command('mine.test', 'remove', '', 1, 1);
+  await at(ada, { x: origin(0).x + 100, y: origin(0).y + 100, level: 0 });
+  await ada.until('its zone sleeps', () => !game.cores.some((c) => c.world.zones.has(zone(2))), 20_000);
+  ada.log.length = 0;
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: -2 });
+  await ada.until('the air', () => last(ada, 'mine.air'), 10_000);
+  await wait(6000);
+  expect(water(ada)).toBeLessThan(10);
+}, 60_000);
+
+test('a fan that loses its current leaves the gallery without air, and nobody has to dig to find out', async () => {
+  const o = await gallery(ada, 0, -2, 40, 470);
+  room(o.x, o.y, 90, 1, -2, 'shale-floor');
+  fed.answer = true;
+  await ada.command('mine.test', 'place', 'mine-fan', 2, 0);
+  await ada.until('wind', () => (last(ada, 'mine.air')?.oxygen ?? 0) > 90, 10_000);
+  fed.load = { drawW: 100, supplyW: 0, solarW: 0, windW: 0 };
+  await ada.until('no more air', () => last(ada, 'mine.air')!.oxygen < 20, 12_000);
+  fed.load = { drawW: 0, supplyW: 2000, solarW: 0, windW: 0 };
+  await ada.until('wind again', () => last(ada, 'mine.air')!.oxygen > 90, 12_000);
+}, 60_000);
+
+test('a roof over the border of two processes falls once, each side its own, and hurts nobody twice', async () => {
+  const edge = origin(0).x + ZONE_TILES;
+  const o = { x: edge - 3, y: origin(0).y + 250 };
+  await ada.command('give', item('steel-pickaxe'), 1);
+  const bob = await TestClient.guest(game.ports[1]!, { x: edge + 20, y: o.y });
+  await at(bob, { x: edge + 3.5, y: o.y + 3.5, level: -2 });
+  await at(ada, { x: edge - 1.5, y: o.y + 1.5, level: -2 });
+  room(edge - 3, o.y, 3, 7, -2, 'shale-floor');
+  core({ x: edge - 1, y: o.y }).world.setTile({ x: edge - 1, y: o.y + 3, level: -2, ground: ground('shale'), object: 0 });
+  room(edge, o.y, 7, 7, -2, 'shale-floor');
+  await wait(1500);
+  ada.log.length = bob.log.length = 0;
+  hurt.length = 0;
+  expect(await dig(ada, edge - 1, o.y + 3)).toBeUndefined();
+  await ada.command('clock', 8, 0);
+  await bob.until('the fall', () => all(bob, 'mine.collapse').length, 20_000);
+  // Ten times what the signs last, in the time of the game.
+  await wait(20_000);
+  await ada.command('clock', 1, 0);
+  const fallen = (x0: number, w: number): number => Array.from({ length: w * 7 }, (_, i) => groundKey({ x: x0 + (i % w), y: o.y + Math.floor(i / w), level: -2 })).filter((g) => g === 'fallen-rock').length;
+  expect(fallen(edge, 7)).toBeGreaterThan(20);
+  const falls = all(bob, 'mine.collapse').length;
+  expect(falls).toBeLessThan(4);
+  expect(hurt.filter((h) => h.target === bob.id && h.kind === 'crush').length).toBeLessThanOrEqual(falls);
+  await bob.close();
+}, 90_000);
+
+test('a dig tells nothing of what somebody keeps on a level one does not see, and never closes a way that was there', async () => {
+  const o = { x: origin(0).x + 400, y: origin(0).y + 60 };
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: -1 });
+  await ada.command('mine.test', 'place', 'plank-chest', 1, 0);
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  for (let y = -2; y <= 2; y++) for (let x = -2; x <= 4; x++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
+  await wait(300);
+  law.owner = 999;
+  for (const [dx, dy] of [[0, 0], [1, 0], [1, 1]] as const) expect(await dig(ada, o.x + dx, o.y + dy, 'down')).toBe('claim.notYours');
+  delete law.owner;
+  // Where he may dig, it takes the whole work to learn that something is in the way.
+  await ada.command('clock', 8, 0);
+  expect(await dig(ada, o.x + 1, o.y, 'down')).toBe('error.wayBlocked');
+  expect(all(ada, 'gather.state').some((s) => s.active)).toBe(true);
+  // An incline that goes on below: the shaft would have taken its place.
+  const mouth = { x: o.x + 1, y: o.y + 1, level: -1 };
+  core(o).world.setTile({ ...mouth, ground: ground('weathered-floor'), object: content.objects.need('mine-mouth').id });
+  expect(await dig(ada, mouth.x, mouth.y, 'down')).toBe('error.wayBlocked');
+  // And when nobody has been down since the zone woke.
+  await at(ada, { x: origin(4).x + 100, y: origin(4).y + 100, level: 0 });
+  await ada.until('its zone sleeps', () => !game.cores.some((c) => c.world.zones.has(zone(0))), 30_000);
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  expect(key(mouth)).toBeUndefined();
+  expect(await dig(ada, mouth.x, mouth.y, 'down')).toBe('error.wayBlocked');
+  expect(key(mouth)).toBe('mine-mouth');
+  await ada.command('clock', 1, 0);
+}, 90_000);
+
+test('shut in under a base where nothing opens above, one goes on through the full rock, and never into a room of theirs', async () => {
+  const o = await gallery(ada, 0, -1, 440, 100);
+  room(o.x, o.y, 7, 1, -1, 'weathered-rock');
+  room(o.x, o.y, 1, 1, -1, 'weathered-floor');
+  // A room of the neighbour, one tile of rock further east.
+  room(o.x + 2, o.y, 1, 1, -1, 'weathered-floor');
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
+  law.owner = 999;
+  await ada.command('clock', 8, 0);
+  expect(await dig(ada, o.x - 1, o.y)).toBe('claim.notYours');
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  await ada.command('mine.test', 'place', 'plank-chest', 0, 0);
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: -1 });
+  expect(await dig(ada, o.x, o.y, 'up')).toBe('error.wayBlocked');
+  expect(await dig(ada, o.x + 1, o.y)).toBe('claim.notYours');
+  expect(await dig(ada, o.x - 1, o.y)).toBeUndefined();
+  // From there the sky is free again: up, and no longer sideways.
+  ada.send('move', { seq: 1e6, dx: 0, dy: 0, run: false });
+  await at(ada, { x: o.x - 0.5, y: o.y + 0.5, level: -1 });
+  expect(await dig(ada, o.x - 2, o.y)).toBe('claim.notYours');
+  expect(await dig(ada, o.x - 1, o.y, 'up')).toBeUndefined();
+  await ada.command('clock', 1, 0);
+}, 60_000);
+
+test('an instrument hears the first rock from the surface and the one across the border, says when it is flat, and repeats itself around a place', async () => {
+  const edge = origin(1).x + ZONE_TILES;
+  const sound = async (): Promise<ServerMessages['prospect.result'] | string> => {
+    await wait(3100);
+    ada.log.length = 0;
+    ada.send('prospect', {});
+    return ada.until('an answer', () => last(ada, 'prospect.result') ?? last(ada, 'toast')?.text.key);
+  };
+  for (const [container, { slots }] of ada.containers) for (const [slot, s] of slots.entries()) if (s) ada.send('inv.drop', { container, slot, qty: s.qty });
+  const spot = { x: Math.floor((edge - 12) / 4) * 4, y: origin(1).y + 300 };
+  // On the other side: the vein, and somebody to put it there.
+  await at(ada, { x: edge + 10.5, y: spot.y + 2.5, level: -1 });
+  await ada.command('mine.test', 'vein', 'silver', 0, 0, 5);
+  await at(ada, { x: spot.x + 0.5, y: spot.y + 0.5, level: 0 });
+  await ada.command('give', item('prospecting-hammer'), 1);
+  await ada.until('the hammer', () => ada.count(item('prospecting-hammer')) === 1);
+  const silver = (r: Awaited<ReturnType<typeof sound>>) => (typeof r === 'string' ? undefined : r.readings.find((v) => v.ore === item('silver')));
+  const first = silver(await sound());
+  expect(first).toMatchObject({ richness: 5, depth: 'below' });
+  await at(ada, { x: spot.x + 3.5, y: spot.y + 3.2, level: 0 });
+  await wait(300);
+  expect(silver(await sound())).toEqual(first);
+  const [container, slot] = [...ada.containers].flatMap(([id, c]) => c.slots.flatMap((s, i) => (s?.item === item('prospecting-hammer') ? [[id, i] as const] : [])))[0]!;
+  ada.send('inv.drop', { container, slot, qty: 1 });
+  const ctx = contexts.find((c) => c.players.get(ada.id))!;
+  ctx.inventory.give(ctx.players.get(ada.id)!, { item: item('ore-detector'), qty: 1, load: 0 });
+  expect(await sound()).toBe('mines.flat');
+}, 60_000);
+
+test('a cart whose push ends on the sorter is emptied there', async () => {
+  const o = { x: origin(0).x + 440, y: origin(0).y + 440 };
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  for (let x = -1; x <= 12; x++) for (let y = -1; y <= 2; y++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
+  for (let x = 0; x <= PUSH_TILES; x++) await ada.command('mine.test', 'place', x === PUSH_TILES ? 'ore-sorter' : 'mine-rail', x, 1);
+  await ada.command('mine.test', 'place', 'plank-chest', PUSH_TILES, 2);
+  const ctx = contexts[game.cores.indexOf(core(o))]!;
+  const cart = ctx.entities.spawn({ kind: 'vehicle', def: content.vehicles.need('mine-cart').id, pos: { x: o.x + 0.5, y: o.y + 1.5, level: 0 }, comps: { hp: { now: 300, max: 300 } }, containers: [{ kind: 'vehicle', slots: 24 }] })!;
+  ctx.inventory.add(ctx.inventory.of(cart, 'vehicle')!, { item: item('coal'), qty: 30 });
+  await ada.until('the cart', () => ada.entities.has(cart.id));
+  ada.send('cart.push', { entity: cart.id, dir: 0 });
+  const chest = core(o).world.structuresAt(o.x + PUSH_TILES, o.y + 2, 0)[0]!;
+  await ada.until('sorted', () => ctx.inventory.count(chest, item('coal')) === 30, 10_000);
+});
+
+test('whoever tries ids gets the same answer for a far machine and for nothing; a cage says where it goes from here', async () => {
+  const o = { x: origin(0).x + 200, y: origin(0).y + 60 };
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  for (let x = -1; x <= 4; x++) for (let y = -1; y <= 2; y++) core(o).world.setTile({ x: o.x + x, y: o.y + y, level: 0, ground: ground('meadow'), object: 0 });
+  for (const level of [-1, -2]) {
+    await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level });
+    room(o.x, o.y, 3, 1, level, level === -1 ? 'weathered-floor' : 'shale-floor');
+  }
+  await at(ada, { x: o.x + 0.5, y: o.y + 0.5, level: 0 });
+  for (const [key, dx] of [['mine-lift', 1], ['rail-switch', 2], ['mine-pump', 3]] as const) await ada.command('mine.test', 'place', key, dx, 0);
+  const [lift, turnout, pump] = [1, 2, 3].map((dx) => core(o).world.structuresAt(o.x + dx, o.y, 0)[0]!.id) as [number, number, number];
+  const stages = (): (number | undefined)[] => [0, -1, -2].map((level) => core(o).world.structuresAt(o.x + 1, o.y, level)[0]?.comps.stage);
+  expect(stages()).toEqual([2, 0, 0]);
+  for (const [level, seen] of [[-15, [0, 0, 3]], [-1, [0, 1, 0]]] as const) {
+    const from = core(o).world.structuresAt(o.x + 1, o.y, ada.pos.level)[0]!.id;
+    await ada.until('the cage', () => ada.entities.has(from));
+    ada.send('lift.go', { entity: from, level });
+    await ada.until('there', () => ada.pos.level === Math.max(level, -2), 15_000);
+    expect(stages()).toEqual(seen);
+  }
+  await at(ada, { x: o.x + 200.5, y: o.y + 300.5, level: 0 });
+  const answer = async (send: () => void): Promise<string> => {
+    ada.log.length = 0;
+    send();
+    return (await ada.next('toast')).text.key;
+  };
+  for (const [there, none] of [[lift, 'lift.go'], [turnout, 'rail.switch'], [pump, 'build.toggle']] as const) {
+    const ask = (entity: number) => answer(() => (none === 'lift.go' ? ada.send(none, { entity, level: 0 }) : none === 'rail.switch' ? ada.send(none, { entity, dir: 0 }) : ada.send(none, { entity, on: false })));
+    expect(await ask(there)).toBe(await ask(987_654_321));
+  }
+}, 60_000);

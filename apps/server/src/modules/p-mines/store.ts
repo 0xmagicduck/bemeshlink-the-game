@@ -11,7 +11,7 @@ import { isOpen } from './tools.ts';
  */
 export type Spot = Pos & { key: number; zone: number; /** Strain of the roof, 0 when it holds */ roof: number; gas: number; water: number | undefined; at: number };
 /** What this lot keeps on a zone. */
-export type ZoneData = { /** Levels whose veins were drawn */ levels?: number[]; /** Levels whose crates were filled */ crates?: number[] };
+export type ZoneData = { /** Levels whose veins were drawn */ levels?: number[]; /** Levels whose crates were filled */ crates?: number[]; /** Veins to open once their level is awake, and what is dug there known */ orders?: { ore: number; level: number }[] };
 const ORE_ID = new Map<string, number>(ORES.map((o) => [o.item, content.items.need(o.item).id]));
 const ORE_BY_ID = new Map<number, Ore>(ORES.map((o) => [ORE_ID.get(o.item)!, o]));
 export const oreOf = (item: number): Ore => ORE_BY_ID.get(item)!;
@@ -39,6 +39,13 @@ export class Store {
       this.veins.set(zone, veins.rows.filter((v) => ORE_BY_ID.has(v.ore)).map((v) => ({ ...v, id: Number(v.id), zone })));
     });
     ctx.zones.onUnload((zone) => void this.#leaving.add(zone.id));
+    ctx.zones.onLevel((zone, level) => {
+      const data = ctx.zones.data<ZoneData>(zone, () => ({}));
+      const due = data.orders?.filter((o) => o.level === level) ?? [];
+      if (!due.length) return;
+      data.orders = data.orders!.filter((o) => o.level !== level);
+      for (const { ore } of due) this.order(zone, level, ore);
+    });
     ctx.onReset(() => [this.spots, this.veins, this.#dirtySpots, this.#dirtyVeins, this.#leaving].forEach((m) => m.clear()));
     ctx.persist<{ spots: (Spot | number)[]; veins: (Vein & { zone: number })[] }>({
       copy: () => {
@@ -122,6 +129,15 @@ export class Store {
     this.#dirtyVeins.add(vein);
     return vein;
   }
+  /** A vein asked for by the director: at once, or when somebody first comes to its level. */
+  order(zone: Zone, level: number, ore: number): void {
+    const { x, y } = zoneOrigin(zone.id);
+    this.#ctx.touch(zone);
+    if (this.#ctx.tiles.get(x, y, level)) {
+      this.of(zone, level);
+      this.open(zone, level, ore);
+    } else (this.#ctx.zones.data<ZoneData>(zone, () => ({})).orders ??= []).push({ ore, level });
+  }
   /** The vein a tile belongs to. */
   at({ x, y, level }: Pos): Vein | undefined {
     const zone = this.#zone(x, y);
@@ -129,7 +145,6 @@ export class Store {
   }
   near(at: Pos, radius: number): Vein[] {
     const found: Vein[] = [];
-    // shortcut: an instrument hears nothing across the border of a process, ask the neighbour by bus when players complain.
     for (const zone of this.#ctx.zones.list()) {
       const o = zoneOrigin(zone.id);
       if (at.x < o.x - radius || at.x > o.x + ZONE_TILES + radius || at.y < o.y - radius || at.y > o.y + ZONE_TILES + radius) continue;
