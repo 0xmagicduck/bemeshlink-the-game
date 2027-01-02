@@ -118,7 +118,8 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   await ada.page.keyboard.press('Escape');
 
   // Shut in, with bare hands: the way out is on a button.
-  await at(o.x + 30.5, o.y + 0.5, -2);
+  // Not under the walls of a cellar, where the way up is refused.
+  await at(o.x + 30.5, o.y + 8.5, -2);
   await ada.command('mine.test', 'room', 'shale-floor', 1, 1);
   await ada.page.keyboard.press('ArrowRight', { delay: 120 });
   await expect(main).toHaveAttribute('aria-label', 'Creuser');
