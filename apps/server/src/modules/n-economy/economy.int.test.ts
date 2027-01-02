@@ -406,7 +406,6 @@ test('goods count once: what he could take back is refused, what does not fit st
   const crate = await build(ada!, 'crate', 1, 0);
   const e = ctx.entities.get(crate)!;
   const open = (access: 'everyone' | 'owner'): void => void ctx.entities.set(e, { build: { ...e.comps.build!, access } });
-  open('everyone');
   ctx.inventory.resize(e, 'chest', 2);
   ctx.touch(e);
   await go(ada!, MARKET);
@@ -415,7 +414,8 @@ test('goods count once: what he could take back is refused, what does not fit st
   const id = await signed(ada!, bob!, { t: 'delivery', goods: g([STONE, 30]), to: PLACE }, g([CELL, 12]), g([CELL, 20]));
   await go(bob!, there);
   const stones = carried(bob!, STONE);
-  // Nothing keeps him from opening it: he would put in and take out the same stone thirty times.
+  // Opened to everyone since: he would put in and take out the same stone thirty times.
+  open('everyone');
   bob!.send('contract.prove', { contract: id, entity: crate });
   await told(bob!, 'economy.contract.openBox');
   expect(carried(bob!, STONE)).toBe(stones);
@@ -607,12 +607,11 @@ test('a charged cell feeds the set he carries, and leaves its case', async () =>
   await eve!.command('give', item('mesh-companion'), 1);
   await eve!.until('the set', () => eve!.count(item('mesh-companion')) === 1);
   await eve!.command('radio.test', 'charge', 10);
-  // His receiver of the first day is as flat: one cell feeds one of them.
   const load = (): number => [...eve!.containers.values()].flatMap((b) => b.slots).reduce((n, s) => n + ((s && content.items.byId(s.item)?.radio && s.load) || 0), 0);
-  await eve!.until('nearly flat', () => load() === 20);
+  await eve!.until('nearly flat', () => load() === 10);
   const cells = carried(eve!, CELL);
   eve!.send('inv.use', slotOf(eve!, 'bag', CELL));
-  await eve!.until('two watt-hours more', () => load() === 40 && carried(eve!, CELL) === cells - 1 && eve!.count(item('empty-cell')) === 1);
+  await eve!.until('two watt-hours more', () => load() === 30 && carried(eve!, CELL) === cells - 1 && eve!.count(item('empty-cell')) === 1);
 });
 
 test('a merchant tires, and remembers who came', () => {

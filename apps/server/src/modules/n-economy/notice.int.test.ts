@@ -166,10 +166,9 @@ test('an escort: together at the start, together at the end; if who is escorted 
   game.cores[0]!.emit('player.died', { player: ada!.id, cause: { key: 'x', params: [] } });
   await paper(bob!, (v) => v.id === second && v.state === 'expired');
   // She gets up, comes back with empty hands, and finds her pay where she had left it.
-  await ada!.until('up again', () => {
-    ada!.send('respawn', { at: 'here' });
-    return !((ada!.entities.get(ada!.id)?.comps.flags ?? 0) & FLAG.dead);
-  });
+  const down = (): boolean => !!((ada!.entities.get(ada!.id)?.comps.flags ?? 0) & FLAG.dead);
+  await ada!.until('on the ground', down);
+  await ada!.until('up again', () => (ada!.send('respawn', { at: 'here' }), !down()));
   await go(ada!, west!);
   await ada!.command('give', CELL, 60);
   await ada!.until('cells again', () => carried(ada!, CELL) >= 60);
