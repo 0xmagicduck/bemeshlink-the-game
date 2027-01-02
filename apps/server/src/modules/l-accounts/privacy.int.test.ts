@@ -140,7 +140,7 @@ test('whatever a client asks, no frame tells where somebody out of sight is, nor
       }
       const place = typeof value === 'number' ? placeIn(path) : undefined;
       if (!place) continue;
-      const audience = 'at' in place ? PLACES[place.at] : undefined;
+      const audience = 'at' in place ? PLACES[place.at] ?? PLACES[place.at.replace(/^snapshot\.(?:enter|change)\.comps\./, 'comps.')] : undefined;
       expect(audience, `${where} is not in the list of places`).toBeDefined();
     }
     for (const { x, y, path } of pairs(name, data)) {
