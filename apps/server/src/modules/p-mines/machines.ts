@@ -50,11 +50,12 @@ export function working(ctx: ServerContext, store: Store) {
 
   // ---- Power ----------------------------------------------------------------------------------------------------------
   const asked = (e: Entity) => ctx.ask('power', { entity: e.id });
-  /** Switched on and fed. Without lot G nobody answers for the power, and everything turns. */
+  const feeds = (e: Entity, p: NonNullable<Work['power']>): boolean => advancePower(p, p.load, ctx.clock.now(), e.pos.x, e.pos.y).supplied;
+  /** Switched on and fed. Nobody answers for what the map or a test has put there, and it turns. */
   const powered = (e: Entity): boolean => {
     if (e.comps.power?.on === false) return false;
     const p = asked(e);
-    return !p || advancePower(p, p.load, ctx.clock.now(), e.pos.x, e.pos.y).supplied;
+    return !p || feeds(e, p);
   };
   // What was computed since the last ore is kept: a drill that waited for a week must not be paid for it.
   ctx.zones.onUnload((zone) => {
@@ -87,17 +88,17 @@ export function working(ctx: ServerContext, store: Store) {
     if (!drill || !bin) return undefined;
     const work = workOf(e);
     const asleep = now - work.at > ASLEEP_MS && work.power;
-    const on = e.comps.power?.on === false ? 0 : asleep ? advancePower(asleep, asleep.load, now, e.pos.x, e.pos.y).on : powered(e) ? 1 : 0;
+    // When its zone goes to sleep, lot G has already let go of it: its last word counts.
+    const p = asked(e) ?? work.power;
+    const on = e.comps.power?.on === false ? 0 : asleep ? advancePower(asleep, asleep.load, now, e.pos.x, e.pos.y).on : !p || feeds(e, p) ? 1 : 0;
     const vein = veinOf(e);
     const pile = vein ? stackSize(vein.ore) : 1;
     const room = vein ? bin.slots.reduce((n, s) => n + (!s ? pile : s.item === vein.ore ? pile - s.qty : 0), 0) : 1;
     const r = drillRun({ at: work.at, now, on, oreMs: drill.secondsPerOre * 1000, wear: work.wear, wearPerOre: drill.wearPerOre, room, remaining: vein?.remaining ?? 0 });
     if (vein) for (let left = r.ores; left > 0; left -= pile) ctx.inventory.add(bin, { item: vein.ore, qty: Math.min(left, pile) });
     if (vein && r.ores && store.take(vein, r.ores)) ctx.events.emit('mine.exhausted', { ore: vein.ore, at: e.pos });
-    const p = asked(e);
     Object.assign(work, { at: r.at, wear: r.wear });
     if (p) work.power = { chargeWh: p.chargeWh, capacityWh: p.capacityWh, load: p.load, at: p.at };
-    else if (!asleep) delete work.power;
     // Saved at each ore, and when the reason to stop changes: a drill that waits writes nothing.
     if (r.ores) ctx.touch(e);
     const stored = bin.slots.reduce((n, s) => n + (s?.qty ?? 0), 0);

@@ -287,7 +287,13 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
     // A wall does not ask for anything as one walks by: one touches it, or aims at it while building.
     const care: Action[] = built && !(def && QUIET.has(def.category)) && m.mayTend(e) ? [{ label: 'thing.care', run: () => open(e, 'care') }] : [];
     if (e.kind === 'vehicle') return [...(content.vehicles.byId(e.def)?.hands ? hitch(e) : []), ...(content.vehicles.byId(e.def)?.slots ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []), ...care];
-    if (!def || def.category === 'mine' || def.category === 'stall' || def.category === 'treasury') return [];
+    if (!def || def.category === 'stall' || def.category === 'treasury') return [];
+    // Lot P says what the hand does with a machine of a mine. Its bin, its lines and its upkeep are as for the rest, further down the menu.
+    if (def.category === 'mine') return [
+      ...(def.slots ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []),
+      ...(built && electric(def) && e.comps.power ? [{ label: 'power.title', run: () => open(e, 'power') }] : []),
+      ...care,
+    ].map((a) => ({ ...a, aside: true }));
     const toggle = (label: string, to: boolean): Action => ({
       label,
       run: () => {
