@@ -157,7 +157,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     toast: (player, level, key, params) => core.toast(player, level, key, params),
 
     inventory: inventory.api,
-    events: { on: (name, handler) => push(hooks.events, name, handler as never), emit: (name, data) => core.emit(name, data) },
+    events: { on: (name, handler, last) => push(last ? hooks.lastEvents : hooks.events, name, handler as never), emit: (name, data) => core.emit(name, data) },
     bus: {
       on: (name, handler) => bus.on(`lot:${name}`, handler as never),
       send: (to, name, data) => {
