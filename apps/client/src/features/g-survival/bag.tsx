@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { REPAIR_KITS } from '@bml/content/e-content/balance';
 import { GEAR_SLOTS, type ItemStack } from '@bml/shared';
+import { useLayoutEffect } from 'preact/hooks';
 import type { ClientContainer, ClientContext } from '../../core/api.ts';
 import { Button, Crease, createSlots } from '../../core/kit.tsx';
 import type { Build } from './build.tsx';
@@ -71,6 +72,10 @@ export function bag(ctx: ClientContext, m: Model, { Title }: Catalogue, build: B
   /** What is held: its name, what it is for, and what to do with it. `box`: the chest that is open beside the pockets, where one only takes and stores. */
   const Held = ({ box: chest }: { box?: ClientContainer }) => {
     const now = held.value;
+    // Its bar comes up from below: what one has just touched must not go under it.
+    useLayoutEffect(() => {
+      if (now) document.querySelector(`.sheet [data-container="${now.container}"][data-slot="${now.slot}"]`)?.scrollIntoView({ block: 'nearest' });
+    }, [now?.container, now?.slot]);
     const def = now && content.items.byId(now.stack.item);
     if (!now || !def) return <Crease class="detail"><p class="quiet">{t('bag.hint')}</p></Crease>;
     const own = ctx.state.containers.value.get(now.container)?.entity === undefined;

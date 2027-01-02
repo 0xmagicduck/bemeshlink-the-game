@@ -370,3 +370,16 @@ test('traps, fuel, engines and carts', async () => {
   c.send('ride.hitch', { carrier: bike, cart });
   await c.until('hitched', () => ctx.entities.get(bike)!.comps.carrier?.tows === cart);
 }, 120_000);
+
+test('who passes by learns whose land it is, not when it lapses', async () => {
+  const spot = { x: world.corner(4).x, y: world.corner(4).y + 100 };
+  const c = await person(spot, costOf('claim-post'));
+  c.send('claim.acknowledge', {});
+  const post = await place(c, 'claim-post', 1);
+  const passer = await person({ x: spot.x - 6, y: spot.y });
+  for (const [who, builds] of [[c, true], [passer, false]] as const) {
+    who.send('claim.info', { entity: post });
+    const info = await who.next('claim.info', (i) => i.builds === builds);
+    expect([info.radius > 0, info.owner !== '', info.upkeepUntil > 0]).toEqual([true, true, builds]);
+  }
+});

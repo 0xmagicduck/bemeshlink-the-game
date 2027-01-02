@@ -434,7 +434,9 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
   });
   function tellClaim(p: Player, e: Entity): void {
     const { claim, by } = s.built(e)!;
-    ctx.send(p.id, 'claim.info', { entity: e.id, owner: by ?? '', radius: s.defOf(e)!.claim!.radius, upkeepUntil: claim!.upkeepUntil, shared: rights.athome(p.id, e) ? claim!.shared.slice(0, 32) : [], shielded: rights.shielded(e), mine: e.comps.build?.owner === p.id, builds: rights.mayBuild(p.id, e.pos) });
+    const builds = rights.mayBuild(p.id, e.pos);
+    // When it lapses is nobody else's business: one would wait for the day.
+    ctx.send(p.id, 'claim.info', { entity: e.id, owner: by ?? '', radius: s.defOf(e)!.claim!.radius, upkeepUntil: builds ? claim!.upkeepUntil : 0, shared: rights.athome(p.id, e) ? claim!.shared.slice(0, 32) : [], shielded: rights.shielded(e), mine: e.comps.build?.owner === p.id, builds });
   }
   ctx.intent('claim.info', (p, { entity }) => {
     // From as far as one sees the post: who builds wants to know whose land it is before he is refused.

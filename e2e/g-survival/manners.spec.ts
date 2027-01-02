@@ -41,8 +41,10 @@ test('a chest in the hand: one touch takes or stores, and the bag stays in view'
   const store = page.getByRole('button', { name: 'Ranger ici' });
   await expect(store).toBeInViewport();
   // The thing in hand does not hide where it comes from.
-  const [slot, detail] = [await page.getByRole('button', { name: 'Silex, 7' }).boundingBox(), await page.locator('.detail-held').boundingBox()];
-  expect(slot!.y + slot!.height).toBeLessThanOrEqual(detail!.y + 1);
+  await expect.poll(async () => {
+    const [slot, detail] = [await page.getByRole('button', { name: 'Silex, 7' }).boundingBox(), await page.locator('.detail-held').boundingBox()];
+    return slot!.y + slot!.height - detail!.y;
+  }).toBeLessThanOrEqual(1);
   await store.click();
   const inside = page.getByRole('group', { name: 'Contenu' }).getByRole('button', { name: 'Silex, 7' });
   await inside.click();

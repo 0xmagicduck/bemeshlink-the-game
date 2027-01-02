@@ -81,6 +81,14 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
       aimed = 'walk';
       const dir = ((ctx.state.me.peek()?.comps.dir ?? 64) / 128) * Math.PI;
       heading = straight({ x: Math.cos(dir), y: Math.sin(dir) });
+      // Aimed and judged before the button shows: a quick hand would put it at the spot of before, or nowhere.
+      const me = m.here();
+      const what = shapeOf(def);
+      size = what.size;
+      if (me) {
+        ahead(me);
+        refused.value = judge(what, 0, me);
+      }
       ghost.value = { id, rot: 0 };
     };
     if (!('category' in def) || !def.claim) return go();
@@ -137,6 +145,11 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   });
   let size = { w: 1, h: 1 };
   const around = (p: Vec): Vec => ({ x: Math.floor(p.x - (size.w - 1) / 2), y: Math.floor(p.y - (size.h - 1) / 2) });
+  /** Before one's feet, on the side one looks to. */
+  const ahead = (here: Vec): void => {
+    const far = 0.9 + Math.max(size.w, size.h) / 2;
+    at = { x: Math.floor(here.x + heading.x * far - (size.w - 1) / 2), y: Math.floor(here.y + heading.y * far - (size.h - 1) / 2) };
+  };
   ctx.onTap(50, (to) => {
     if (!ghost.peek()) return false;
     const spot = around(to);
@@ -233,10 +246,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     before = here;
     const p = aimed === 'mouse' ? ctx.scene.pointer() : undefined;
     if (p) at = around(p);
-    else if (aimed === 'walk') {
-      const far = 0.9 + Math.max(size.w, size.h) / 2;
-      at = { x: Math.floor(here.x + heading.x * far - (size.w - 1) / 2), y: Math.floor(here.y + heading.y * far - (size.h - 1) / 2) };
-    }
+    else if (aimed === 'walk') ahead(here);
     const why = judge(what, g.rot, view.centre);
     // Until the server has answered, then as long as it stands there.
     const done = !!last && last.x === at.x && last.y === at.y && (performance.now() - last.at < 1000 || why?.key === 'build.no.taken');

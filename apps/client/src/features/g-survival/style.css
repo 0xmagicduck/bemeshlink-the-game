@@ -15,6 +15,7 @@
 .belt-row { margin: 0 -0.5rem; }
 .belt-row h3 { padding-inline-start: 0.5rem; }
 .belt-row .slots-grid { gap: 2px; grid-template-columns: repeat(8, 1fr); }
+.sheet-body:has(.detail-held) .slot-cell { scroll-margin-bottom: 13rem; }
 .held-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .held-choices > * { flex: 1 1 5.5rem; padding-inline: 0.5rem; }
 .quiet { color: var(--muted); }
