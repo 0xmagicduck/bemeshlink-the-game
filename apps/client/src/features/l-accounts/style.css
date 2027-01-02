@@ -49,6 +49,9 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 0.5rem 0.75rem; 
 .lead > p + p { margin-top: 0.5rem; }
 .known { justify-self: start; align-self: start; padding-inline: 0; text-decoration: underline; text-underline-offset: 0.25rem; text-decoration-color: var(--contour); }
 .title-form .row > .btn:first-child { padding-inline-start: 0; }
+/* Under the other when they do not fit side by side: on the same edge. */
+.title .lead ~ .row { gap: 0.5rem 1.25rem; }
+.title .lead ~ .row > .btn-quiet { padding-inline: 0; }
 
 /* Said letter by letter into a microphone, as one gives a position: six groups under a ruler. */
 .code { display: grid; place-items: center; min-height: 100%; padding: 1.5rem 1rem; background: var(--sheet); }
