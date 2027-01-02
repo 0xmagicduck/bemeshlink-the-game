@@ -15,7 +15,7 @@ Mis à jour dans chaque PR juste avant son merge. Pour reprendre : lire `AGENTS.
 | 2 | D. radio | fait | #39 |
 | 2 | F. art | fait | #38 |
 | 2 | Livraison des messages pendant un changement de processus | fait | #42 |
-| 3 | G. survie, artisanat, base | à faire | |
+| 3 | G. survie, artisanat, base | fait | #46 |
 | 3 | H. mobs, combat, PvP | à faire | |
 | 3 | I. clans et alliances | à faire | |
 | 3 | J. directeur de monde | à faire | |
@@ -40,8 +40,7 @@ Phase 3 : relire, finir et fusionner les lots, G d'abord. Chaque lot remplace le
 ## Ce qui est provisoire après la phase 2
 
 - Aucun son (M).
-- Radio : les stations se posent par une commande d'essai et fonctionnent sans énergie (G).
-- Comptes invités seulement (L) ; pas de faim, d'artisanat, de construction ni de mort (G, H).
+- Comptes invités seulement (L) ; la faim, le froid et les blessures ne tuent pas encore (H).
 - Étages, pièces et montures : le mécanisme est fait et testé ; le contenu se limite à une galerie, une maison, une rampe, un cheval et une charrette par zone ou par essai (P, Q, R).
 - Mise en page et identité de `docs/DESIGN.md` posées, écrans encore peu nombreux (C, K).
 
@@ -49,7 +48,7 @@ Phase 3 : relire, finir et fusionner les lots, G d'abord. Chaque lot remplace le
 
 - Carte (A) : l'extrait du dépôt ne détaille que les villes de départ et les lieux de test ; la Belgique se télécharge à part (885 Mo), la planète (141 Go) n'a jamais été essayée. Changer de carte après le début d'un monde déplace murs et routes : le serveur le signale sans l'empêcher.
 - Serveur (B) : 500 bots dont 100 au même endroit pendant 5 min, tick p95 de 27,0 et 14,9 ms selon le processus, maximum 60,2 ms (objectif : p95 sous 50 ms). La première vue d'une base toute en verre coûte encore environ 60 ms. Un essai de chaos (graine 33) a été une fois anormalement lent, sans explication ; quatre reprises normales depuis.
-- Client (C) : jamais essayé sur un vrai téléphone ni avec un vrai lecteur d'écran. Le sac (G) garde sa propre grille : passer à `createSlots` du kit. 200 personnes, nuit et pluie, 1440×900 : 5,0 ms par image en médiane, 7,5 ms au 95e centile sur un M1 Pro.
+- Client (C) : jamais essayé sur un vrai téléphone ni avec un vrai lecteur d'écran. 200 personnes, nuit et pluie, 1440×900 : 5,0 ms par image en médiane, 7,5 ms au 95e centile sur un M1 Pro.
 - Radio (D) : aucun test ne fait parler deux joueurs en ondes courtes. Un vrai indicatif collé à un prénom (« F4ABCPaul ») passe le filtre.
 - Art (F) : les captures montrent des structures et des tenues injectées dans le client ; à revoir en jeu après G.
 - Après un redémarrage de PostgreSQL puis de Valkey sous charge, un client peut afficher une quantité périmée ; la base, elle, est juste (#41).
