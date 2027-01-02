@@ -150,7 +150,6 @@ export const feature: ClientFeature = {
       if (kind === 'throw' || (kind === 'shoot' && mouse && !entity && distance(me()!.shown, at) > HAND_TILES)) return strike(at), true;
       return false;
     });
-    ctx.actions((e) => (e.kind === 'corpse' && (content.mobs.byId(e.def) || content.bosses.byId(e.def)) ? [{ label: 'corpse.search', run: () => (ctx.send('container.open', { entity: e.id }), ctx.ui.open('bag')) }] : []));
 
     // ---- What the server says --------------------------------------------------------------------------------------------
     ctx.on('combat.ammo', (m) => {

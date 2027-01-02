@@ -12,7 +12,10 @@ lang.subscribe((l) => {
   document.documentElement.lang = l;
 });
 
+/** One owner per text, as for keys: otherwise the last feature loaded would speak for the other. */
 export function addTexts(texts: { fr: Dictionary; en: Dictionary }): void {
+  const taken = Object.keys(texts.fr).filter((key) => (dictionaries.fr[key] ?? texts.fr[key]) !== texts.fr[key]);
+  if (taken.length) throw new Error(`texts given twice: ${taken.join(', ')}`);
   Object.assign(dictionaries.fr, texts.fr);
   Object.assign(dictionaries.en, texts.en);
 }

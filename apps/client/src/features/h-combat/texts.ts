@@ -7,7 +7,6 @@ export const fr: Dictionary = {
   'fight.busy': 'En combat, {seconds} s', 'fight.untouchable': 'Intouchable, {seconds} s', 'fight.beginner': 'À l’abri des joueurs, {hours} h',
   'fight.phase': 'phase {n} sur {all}',
   'boss.health': 'Ce qu’il reste à {boss}',
-  'corpse.search': 'Fouiller',
 
   'protection.noWar': 'Votre clan n’est pas en guerre avec celui-ci. Ce mur ne cède pas.',
   'protection.outsideSlot': 'La guerre est déclarée, mais ce n’est pas l’heure des raids.',
@@ -32,7 +31,7 @@ export const fr: Dictionary = {
   'shop.changed': 'Le prix vient de changer. Voici le nouveau.', 'shop.soldOut': 'Il n’en reste pas assez.', 'shop.tooDear': 'Pas assez de piles chargées.', 'shop.notMine': 'Ce n’est pas son affaire. Essayez un autre comptoir.', 'shop.worthless': 'Cela ne vaut pas une pile. Revenez avec davantage.',
 
   'death.mob': 'Tué : {mob}.', 'death.player': 'Tué par {name}.',
-  'death.blunt': 'Un coup de trop.', 'death.blade': 'Une lame.', 'death.pierce': 'Un trait, sans voir d’où il venait.', 'death.fire': 'Brûlé.', 'death.explosion': 'Trop près de l’explosion.', 'death.shock': 'Le courant est passé.', 'death.poison': 'Le venin a fait son chemin.', 'death.cold': 'Le froid, lentement.', 'death.heat': 'La chaleur, sans ombre.', 'death.hunger': 'La faim.', 'death.thirst': 'La soif.', 'death.bleed': 'Une plaie que personne n’a pansée.', 'death.fall': 'Une chute.', 'death.crush': 'Écrasé.', 'death.suffocation': 'L’air a manqué.',
+  'death.blunt': 'Un coup de trop.', 'death.blade': 'Une lame.', 'death.pierce': 'Un trait, sans voir d’où il venait.', 'death.fire': 'Brûlé.', 'death.explosion': 'Trop près de l’explosion.', 'death.shock': 'Le courant est passé.', 'death.fall': 'Une chute.', 'death.crush': 'Écrasé.', 'death.suffocation': 'L’air a manqué.',
 };
 export const en: Dictionary = {
   'fight.title': 'Fighting', 'fight.strike': 'Strike', 'fight.shoot': 'Shoot', 'fight.throw': 'Throw', 'fight.block': 'Block', 'fight.reload': 'Load', 'fight.sneak': 'Crouch',
@@ -41,7 +40,6 @@ export const en: Dictionary = {
   'fight.busy': 'In a fight, {seconds} s', 'fight.untouchable': 'Untouchable, {seconds} s', 'fight.beginner': 'Safe from players, {hours} h',
   'fight.phase': 'phase {n} of {all}',
   'boss.health': 'What {boss} has left',
-  'corpse.search': 'Search',
 
   'protection.noWar': 'Your clan is not at war with this one. The wall does not give.',
   'protection.outsideSlot': 'War is declared, but this is not the hour for raids.',
@@ -66,5 +64,5 @@ export const en: Dictionary = {
   'shop.changed': 'The price has just changed. Here is the new one.', 'shop.soldOut': 'There are not enough left.', 'shop.tooDear': 'Not enough charged cells.', 'shop.notMine': 'Not their trade. Try another counter.', 'shop.worthless': 'That is not worth one cell. Come back with more.',
 
   'death.mob': 'Killed: {mob}.', 'death.player': 'Killed by {name}.',
-  'death.blunt': 'One blow too many.', 'death.blade': 'A blade.', 'death.pierce': 'A shot, from who knows where.', 'death.fire': 'Burnt.', 'death.explosion': 'Too close to the blast.', 'death.shock': 'The current went through.', 'death.poison': 'The venom found its way.', 'death.cold': 'The cold, slowly.', 'death.heat': 'The heat, and no shade.', 'death.hunger': 'Hunger.', 'death.thirst': 'Thirst.', 'death.bleed': 'A wound that nobody dressed.', 'death.fall': 'A fall.', 'death.crush': 'Crushed.', 'death.suffocation': 'The air ran out.',
+  'death.blunt': 'One blow too many.', 'death.blade': 'A blade.', 'death.pierce': 'A shot, from who knows where.', 'death.fire': 'Burnt.', 'death.explosion': 'Too close to the blast.', 'death.shock': 'The current went through.', 'death.fall': 'A fall.', 'death.crush': 'Crushed.', 'death.suffocation': 'The air ran out.',
 };
