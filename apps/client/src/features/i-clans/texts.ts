@@ -76,11 +76,11 @@ export const fr: Dictionary = {
   'war.over.won': 'La guerre est finie. Elle revient au clan {winner}.',
   'war.over.spent': 'La guerre s’éteint entre {a} et {b}. Personne ne l’a gagnée.',
   'war.over.peace': 'La paix est faite entre {a} et {b}.',
-  'protection.clan': 'C’est à quelqu’un de votre clan.',
-  'protection.ally': 'Une alliance vous lie. Rompez-la d’abord.',
+
+
   'protection.pact': 'Un pacte vous lie encore.',
-  'protection.noWar': 'On n’abat pas ces murs sans une guerre déclarée.',
-  'protection.outsideSlot': 'Ce n’est pas l’heure des raids.',
+
+
   'clan.role.leader': 'Chef',
   'clan.role.officer': 'Officier',
   'clan.role.member': 'Membre',
@@ -449,11 +449,11 @@ export const en: Dictionary = {
   'war.over.won': 'The war is over. It goes to the clan {winner}.',
   'war.over.spent': 'The war between {a} and {b} dies out. Nobody won it.',
   'war.over.peace': 'Peace is made between {a} and {b}.',
-  'protection.clan': 'This is one of your clan.',
-  'protection.ally': 'An alliance binds you. Break it first.',
+
+
   'protection.pact': 'A pact still binds you.',
-  'protection.noWar': 'These walls do not come down without a declared war.',
-  'protection.outsideSlot': 'This is not the hour for raids.',
+
+
   'clan.role.leader': 'Leader',
   'clan.role.officer': 'Officer',
   'clan.role.member': 'Member',

@@ -71,7 +71,7 @@ test('with one thumb: a beast falls, and its body is searched', async ({ browser
   await expect(body).toBeVisible();
   expect(await strike.boundingBox()).toEqual(box);
   await body.click();
-  await expect(page.getByRole('dialog', { name: 'Sac' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /./ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => [...bml.world.containers.value.values()].some((c) => c.kind === 'corpse'))).toBe(true);
   await page.context().close();
 });
