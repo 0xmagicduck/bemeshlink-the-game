@@ -239,7 +239,9 @@ export class Core {
 
   // ---- Simulation --------------------------------------------------------------------------------------------------
   #schedule(next: number): void {
-    this.#loop = setTimeout(() => {
+    // In two steps: timers that fall due together, after a stall, run in any order, and the one of Node that measures it has to be first.
+    this.#loop = setTimeout(() => setImmediate(() => {
+      if (this.stopping) return;
       const started = performance.now();
       this.#step();
       this.ticks.ms.push(performance.now() - started);
@@ -250,7 +252,7 @@ export class Core {
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
       if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));
-    }, Math.max(next - performance.now(), 0));
+    }), Math.max(next - performance.now(), 0));
   }
   #step(): void {
     const now = this.clock.now();
