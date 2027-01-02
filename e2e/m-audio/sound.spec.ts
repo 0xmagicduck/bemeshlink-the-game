@@ -72,13 +72,13 @@ test('nothing is heard before a touch, a mute is total, a volume is kept, and an
   await page.screenshot({ animations: 'disabled', path: shots ? `${shots}/1440-title.png` : info.outputPath('title-wide.png') });
   await page.getByRole('button', { name: 'Couper le son' }).click();
   await expect.poll(() => peak(page)).toBeLessThan(0.00002);
-  await page.keyboard.press('KeyN');
+  await page.keyboard.press('F2');
   await expect.poll(() => peak(page), { timeout: 30_000 }).toBeGreaterThan(0.001);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ animations: 'disabled', path: shots ? `${shots}/390-title.png` : info.outputPath('title.png') });
   await page.getByRole('button', { name: 'Jouer' }).click();
   await page.getByRole('button', { name: 'Choisir une ville' }).waitFor();
-  await page.keyboard.press('KeyN');
+  await page.keyboard.press('F2');
   await expect(page.getByRole('button', { name: 'Remettre le son' })).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: shots ? `${shots}/390-arrival.png` : info.outputPath('arrival.png') });
   await page.context().close();
