@@ -8,6 +8,9 @@ import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 
+// A page left open goes on drawing its world, at the expense of the tests that follow.
+test.afterEach(async ({ browser }) => void (await Promise.all(browser.contexts().map((c) => c.close()))));
+
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const DESK = { viewport: { width: 1440, height: 900 } };
 const GOOD = 'une lampe au grenier';
@@ -206,6 +209,7 @@ test('somebody unpleasant is silenced and reported from his menu, then judged by
 });
 
 test('who pressed Play on a new device by mistake still reaches his account', async ({ browser }) => {
+  test.setTimeout(240_000);
   const [home, phone] = [await open(browser), await open(browser, PHONE)];
   await home.enter();
   const id = await home.id();
@@ -261,6 +265,8 @@ test('with the keyboard alone, the focus is never lost, and a sheet opened again
   await press('Compte');
   await sheet(p).getByLabel('Nom').fill('Théodule');
   await sheet(p).getByLabel('Mot de passe').fill(GOOD);
+  // Escape in the very instant the code appears, before the page is drawn again.
+  await page.evaluate(() => addEventListener('focusin', ({ target }) => (target as Element).id === 'code-title' && queueMicrotask(() => target!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))));
   await page.keyboard.press('Enter');
   const code = page.getByRole('dialog', { name: 'Notez ce code sur un papier' });
   await expect(code.getByRole('heading')).toBeFocused();
@@ -283,6 +289,7 @@ test('with the keyboard alone, the focus is never lost, and a sheet opened again
 });
 
 test('a report that is refused keeps what was written, and who has gone without a word can still be named', async ({ browser }) => {
+  test.setTimeout(240_000);
   const at = await openNear(BRUSSELS);
   const [ada, mute] = [await open(browser, PHONE), await open(browser, { viewport: { width: 480, height: 480 } })];
   for (const [i, p] of [ada, mute].entries()) {

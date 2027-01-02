@@ -204,6 +204,8 @@ test('who leaves takes his data with him, then nothing about him is left', async
   const neighbour = await join(undefined, 2);
   await convert(c, 'Gaspard');
   const [{ account } = { account: 0 }] = await sql<{ account: number }>('SELECT account_id AS account FROM players WHERE id = $1', [c.id]);
+  // What the radio writes about him comes first: a line of ours in its place would make its process drop its state.
+  await expect.poll(() => sql('SELECT 1 FROM radio_callsigns WHERE player_id = $1', [c.id]), { timeout: 10_000 }).toHaveLength(1);
   const filled = await fillEverything(c.id, account);
   expect(filled.length).toBe(PERSONAL.length - 3);
 
@@ -240,6 +242,8 @@ test('who leaves takes his data with him, then nothing about him is left', async
   expect(PERSONAL.filter((p) => p.gone === 'keep').map((p) => `${p.table}.${p.column}`)).toEqual([
     'audit_log.actor_id', 'claims.owner_id', 'radio_nodes.owner_id', 'clans.leader_id', 'contracts.author_id', 'contracts.signer_id', 'transfers.from_id', 'transfers.to_id', 'story_votes.player_id', 'animals.keeper_id',
   ]);
+  // The set of our filling is not one: the radio could not read it at its next start.
+  await sql("DELETE FROM radio_nodes WHERE spec = '{}'");
   const back = await visitor();
   back.send('session.login', { name: 'Gaspard', password: GOOD });
   expect(await refusal(back)).toBe('error.badLogin');

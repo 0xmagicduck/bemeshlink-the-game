@@ -253,8 +253,8 @@ export function makeScreens(ctx: ClientContext, account: Account) {
   /** Once, and never again: nobody here can read it back. */
   function Recovery() {
     const copied = useSignal(false);
-    useEffect(() => {
-      // It is shown once: Escape neither closes it, nor the sheet behind.
+    useLayoutEffect(() => {
+      // It is shown once: Escape neither closes it, nor the sheet behind, from the first instant.
       const hold = (e: KeyboardEvent): void => void (e.key === 'Escape' && e.preventDefault());
       addEventListener('keydown', hold, true);
       return () => removeEventListener('keydown', hold, true);
