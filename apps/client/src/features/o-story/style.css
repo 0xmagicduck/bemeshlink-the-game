@@ -17,6 +17,9 @@
 .story-asks + .story-asks { margin-top: 1.25rem; }
 .story-answers { display: grid; gap: 0.5rem; justify-items: start; }
 .story-answers .btn { text-align: start; max-width: 100%; }
+.story-answers .btn small { display: block; font: 0.8125rem/1.3 var(--faces); }
+.story-answers .story-hand { margin-top: 0.25rem; }
+.story-asks + .story-asks, section + section > h3 { margin-top: 1.25rem; }
 
 .story-page { margin: 0 -1rem; padding: 0 1rem; }
 .story-page[open] { padding-bottom: 1rem; }

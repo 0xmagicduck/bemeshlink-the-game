@@ -1,6 +1,7 @@
 import { content } from '@bml/content';
 import { content as own } from '@bml/content/o-story/index';
 import { type ServerMessages, DAY_MS, distance } from '@bml/shared';
+import { lacking } from '@bml/shared/rules/o-story/index';
 import { computed, effect, signal, untracked } from '@preact/signals';
 import type { ClientContext, ClientEntity, ClientFeature } from '../../core/api.ts';
 import { Button, Crease, Empty, Field, Progress, Tabs } from '../../core/kit.tsx';
@@ -14,6 +15,14 @@ const NOTEBOOK = 'M6 3h12v18H6zM9 3v18M4 7h3M4 12h3M4 17h3M12 8h4M12 12h4';
 const READ_MS = 14_000;
 /** Arm's length, in tiles: the server checks it. */
 const HAND = 4;
+/** The server takes back a question nobody answers. */
+const ASK_MS = 60_000;
+/** Questions that are asked at the other end of a handset. */
+const BOX = new Set(['first-night', 'name-board', 'silent-relay'].map((k) => content.stories.need(k).id));
+type Asked = ServerMessages['story.choices']['list'][number];
+/** What the server adds to the answers: the way to the place, as it is from here. */
+const wayOf = (a: Asked | undefined) => a?.choices.find((c) => c.key === 'way');
+const asks = (a: Asked): boolean => a.choices.some((c) => c.key !== 'way');
 
 export const feature: ClientFeature = {
   i18n: texts,
@@ -22,7 +31,7 @@ export const feature: ClientFeature = {
     const entries = signal<Entry[]>([]);
     const more = signal(false);
     const fresh = signal(0);
-    const choices = signal<ServerMessages['story.choices']['list']>([]);
+    const choices = signal<Asked[]>([]);
     const tab = signal('notes');
     const open = (at: string): void => {
       tab.value = at;
@@ -49,7 +58,7 @@ export const feature: ClientFeature = {
 
     // ---- Notes ----------------------------------------------------------------------------------------------------------------
     const keep = (list: Entry[]): void => {
-      entries.value = [...new Map([...entries.value, ...list].map((n) => [n.id, n])).values()].toSorted((a, b) => b.id - a.id);
+      entries.value = [...new Map([...entries.value, ...list].map((n) => [n.id, n])).values()].toSorted((a, b) => b.at - a.at || b.id - a.id);
     };
     ctx.on('notebook', (m) => {
       keep(m.entries);
@@ -61,7 +70,36 @@ export const feature: ClientFeature = {
       write(ctx.text(n.text), true);
       ctx.sound.cue('story.note');
     });
-    ctx.on('story.choices', ({ list }) => void (choices.value = list));
+    ctx.on('story.choices', ({ list }) => {
+      // The words change on the way: he reads the new ones without opening anything.
+      for (const a of list) {
+        const [now, before] = [wayOf(a), wayOf(choices.value.find((b) => b.story === a.story && b.step === a.step))];
+        if (now && before && ctx.text(now.text) !== ctx.text(before.text) && ui.opened.peek() !== 'notebook') write(ctx.text(now.text), true);
+      }
+      choices.value = list;
+    });
+    const count = (item: number): number => [...state.containers.value.values()].filter((c) => c.entity === undefined).flatMap((c) => c.slots).reduce((n, s) => n + (s?.item === item ? s.qty : 0), 0);
+    /** Those he may give, and those that only lack something: one has to know that they exist. */
+    const Answers = ({ a }: { a: Asked }) => {
+      const way = wayOf(a);
+      const step = content.stories.byId(a.story)?.steps.find((s) => s.key === a.step);
+      return (
+        <div class="story-answers">
+          {asks(a) && step?.choices?.map((c) => {
+            const open = a.choices.find((x) => x.key === c.key);
+            if (open) return <Button key={c.key} onClick={() => ctx.send('story.choose', { story: a.story, step: a.step, choice: c.key })}>{ctx.text(open.text)}</Button>;
+            const lacks = c.when ? lacking(c.when, (k) => count(content.items.need(k).id)) : [];
+            return lacks.length > 0 && <Button key={c.key} disabled><span>{t(c.text)}<small>{t('notebook.lacks', { list: lacks.map((l) => `${l.qty} × ${ctx.name(content.items.need(l.item))}`).join(', ') })}</small></span></Button>;
+          })}
+          {way && (
+            <>
+              <p class="story-hand">{ctx.text(way.text)}</p>
+              <Button tone="quiet" onClick={() => ctx.send('story.choose', { story: a.story, step: a.step, choice: way.key })}>{t('notebook.way')}</Button>
+            </>
+          )}
+        </div>
+      );
+    };
     effect(() => {
       if (state.playing.value) ctx.send('notebook.read', {});
     });
@@ -76,34 +114,31 @@ export const feature: ClientFeature = {
       const list = entries.value;
       const asked = choices.value;
       if (!list.length && !asked.length) return <Empty title={t('notebook.empty')} text={t('notebook.empty.text')} />;
+      // What is read above, with its answers, is not read again below.
+      const above = new Map(asked.map((a) => [a, list.find((n) => n.story === a.story)]));
+      const rest = list.filter((n) => ![...above.values()].includes(n));
       return (
         <>
-          {asked.length > 0 && (
-            <section>
-              <h3>{t('notebook.now')}</h3>
-              {asked.map((a) => {
-                const last = list.find((n) => n.story === a.story);
+          {[[t('notebook.now'), asked.filter(asks)] as const, [t('notebook.headed'), asked.filter((a) => !asks(a))] as const].map(([title, those]) => those.length > 0 && (
+            <section key={title}>
+              <h3>{title}</h3>
+              {those.map((a) => {
+                const last = above.get(a);
                 return (
                   <div key={a.story} class="story-asks">
                     <h4>{ctx.name(content.stories.byId(a.story))}</h4>
                     {last && <p class="story-hand">{ctx.text(last.text)}</p>}
-                    <div class="story-answers">
-                      {a.choices.map((c) => (
-                        <Button key={c.key} onClick={() => ctx.send('story.choose', { story: a.story, step: a.step, choice: c.key })}>{ctx.text(c.text)}</Button>
-                      ))}
-                    </div>
+                    <Answers a={a} />
                   </div>
                 );
               })}
             </section>
-          )}
+          ))}
           <ol class="story-notes">
-            {list.map((n, i) => {
-              const before = list[i - 1];
+            {rest.map((n, i) => {
+              const before = rest[i - 1];
               const day = dayOf(n.at);
               const newDay = !before || dayOf(before.at) !== day;
-              // Already read above, with its answers.
-              if (asked.some((a) => a.story === n.story && list.find((x) => x.story === a.story) === n)) return null;
               return (
                 <li key={n.id} class={newDay ? 'crease' : ''}>
                   {newDay && <h3>{day}</h3>}
@@ -120,12 +155,34 @@ export const feature: ClientFeature = {
 
     // ---- The Register ---------------------------------------------------------------------------------------------------------
     const pages = signal<ServerMessages['fragment.list']['list']>([]);
-    const asks = signal<ServerMessages['fragment.asked'] | undefined>(undefined);
+    const asked = signal<ServerMessages['fragment.asked'] | undefined>(undefined);
+    /** Whom he has asked for the other half, and for which page: nothing is heard of it until an answer comes. */
+    const waiting = signal<{ player: number; page: number } | undefined>(undefined);
+    let patience: ReturnType<typeof setTimeout>;
+    const settle = (): void => {
+      clearTimeout(patience);
+      waiting.value = undefined;
+    };
+    const ask = (player: number, mine: number, theirs: number): void => {
+      ctx.send('fragment.combine', { player, mine, theirs });
+      settle();
+      waiting.value = { player, page: mine };
+      patience = setTimeout(() => {
+        waiting.value = undefined;
+        ui.toast('info', 'pages.noAnswer');
+      }, ASK_MS);
+    };
+    ctx.on('toast', ({ text }) => {
+      if (['story.declined', 'story.noHalf', 'story.tooFar'].includes(text.key)) settle();
+    });
     const contacts = signal<string[]>([]);
-    ctx.on('fragment.list', ({ list }) => void (pages.value = list));
+    ctx.on('fragment.list', ({ list }) => {
+      pages.value = list;
+      if (list.some((p) => p.fragment === waiting.value?.page && p.readable)) settle();
+    });
     ctx.on('radio.contacts', ({ list }) => void (contacts.value = list.filter((c) => c.role === 'companion').map((c) => c.callsign)));
     ctx.on('fragment.asked', (q) => {
-      asks.value = q;
+      asked.value = q;
       if (ui.opened.peek() !== 'notebook') fresh.value++;
       write(t('pages.asked', { name: q.name, page: ctx.name(content.fragments.byId(q.mine)) }), true);
       tab.value = 'pages';
@@ -152,7 +209,7 @@ export const feature: ClientFeature = {
             readable || !other ? (
               <Button key={p.id} onClick={() => ctx.send('fragment.share', { fragment: id, to: { t: 'hand', player: p.id } })}>{t('pages.show', { name: p.comps.name ?? '' })}</Button>
             ) : (
-              <Button key={p.id} tone="primary" onClick={() => ctx.send('fragment.combine', { player: p.id, mine: id, theirs: other.id })}>{t('pages.join', { name: p.comps.name ?? '' })}</Button>
+              <Button key={p.id} tone="primary" disabled={waiting.value?.player === p.id && waiting.value.page === id} onClick={() => ask(p.id, id, other.id)}>{t(waiting.value?.player === p.id && waiting.value.page === id ? 'pages.waiting' : 'pages.join', { name: p.comps.name ?? '' })}</Button>
             ),
           )}
           {readable ? (
@@ -185,14 +242,14 @@ export const feature: ClientFeature = {
       );
     };
     const answer = (accept: boolean): void => {
-      if (asks.value) ctx.send('fragment.answer', { player: asks.value.player, accept });
-      asks.value = undefined;
+      if (asked.value) ctx.send('fragment.answer', { player: asked.value.player, accept });
+      asked.value = undefined;
     };
     const Pages = () => (
       <>
-        {asks.value && (
+        {asked.value && (
           <div class="story-asks">
-            <p>{t('pages.asked', { name: asks.value.name, page: ctx.name(content.fragments.byId(asks.value.mine)) })}</p>
+            <p>{t('pages.asked', { name: asked.value.name, page: ctx.name(content.fragments.byId(asked.value.mine)) })}</p>
             <div class="story-answers">
               <Button tone="primary" onClick={() => answer(true)}>{t('pages.asked.yes')}</Button>
               <Button tone="quiet" onClick={() => answer(false)}>{t('pages.asked.no')}</Button>
@@ -325,7 +382,7 @@ export const feature: ClientFeature = {
       if (!def) return [];
       const look = { label: 'look.start', run: () => write(def.desc?.[ctx.lang.value] ?? '', false) };
       if (def.key !== 'watch-relay') return [look];
-      return [{ label: 'look.handset', run: () => (choices.value.length ? open('notes') : write(t('look.handset.none'), false)) }, look];
+      return [{ label: 'look.handset', run: () => (choices.value.some((a) => BOX.has(a.story) && asks(a)) ? open('notes') : write(t('look.handset.none'), false)) }, look];
     });
     ctx.tileActions((_at, { object }) => {
       const def = content.objects.byId(object);
