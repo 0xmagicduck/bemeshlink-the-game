@@ -275,3 +275,33 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **On se souvient de plusieurs sacs perdus** (huit au plus) et l'on indique le plus proche. Une chute les mains vides le dit, et n'efface pas le sac d'avant.
 - **Chez un autre, on lit à qui est le terrain et son rayon**, rien de l'entretien ni des invités, et les boutons qui seraient refusés ne sont pas offerts. En bâtissant, la limite se voit au-dessus de la nuit et le refus nomme le propriétaire.
 - **Sans le lot H, rien ne tue pour de bon** hors le corps lui-même ; une commande de test (`survival.test`) couche le joueur.
+
+## Lot H : combat, créatures, marchands
+- **Une créature s'annonce avant de frapper** : elle se ramasse 250 à 900 ms selon son comportement, puis frappe là où elle visait. On s'écarte, on pare, ou on prend le coup. Aucun tirage au sort ne décide d'un coup critique : seul compte celui qu'on n'a pas vu venir (accroupi, créature au repos ou joueur de dos), dégâts doublés.
+- **Ce qui est dessiné au sol est ce qui frappe** : l'annonce d'un boss et son coup passent par la même règle (`struck`), appelée par le client et par le serveur. Les hachures gagnent vers le bout à mesure que le coup approche, et restent lisibles la nuit.
+- **Pas de chiffre de dégâts.** Une réglette graduée sous les pieds, seulement pendant un combat, dit ce qui reste. Le corps touché s'éclaire et se fige un instant, l'écran tremble de 3 px au plus (jamais si l'on a demandé moins de mouvement).
+- **Le bouton d'attaque reste en bas à droite** et n'est jamais de la couleur de la lampe : l'action de la lampe est celle du lieu. Un refus s'écrit à côté du pouce.
+- **La visée aidée ne choisit jamais un joueur**, sauf si l'on regarde droit vers lui : on n'ouvre pas les hostilités par accident.
+- **Les créatures ne sont pas sauvegardées et ne passent pas d'un processus à l'autre** : elles se retournent à la frontière. Un tir, lui, la traverse. Un camp vidé reste vide trois heures, et cela est sauvé avec la zone.
+- **Les créatures n'ont pas de recherche de chemin** : elles longent un mur à tâtons. À revoir quand elles devront assiéger des bases.
+- **Une meute se place en cercle, puis attaque d'un coup, chacun de son côté.** Elle fuit quand la moitié est tombée.
+- **Rien de sauvage ne naît à moins de 28 cases d'un joueur (14 sous terre, hors de vue), ni dans une pièce, ni chez quelqu'un, ni autour d'un marchand.** En mode de test, rien ne naît sans qu'on le demande (`combat.test wild` ou `BML_WILD=1`) : les essais des autres lots restent tranquilles. Les marchands non plus : au milieu de la place, leur bouton passait devant celui que l'essai d'un autre lot attendait.
+- **Les machines et les chasseurs d'ondes vont vers qui émet** : l'émission est apprise au moment où un texte part (question `radio.send`, à laquelle le lot ne répond jamais non).
+- **Un scieur de mâts ne descend jamais un mât sous 20 %** : il le dérègle, il ne détruit pas le travail de quelqu'un qui dort. Un voleur pose et emporte de vrais objets, qu'on retrouve où il tombe.
+- **La protection de débutant tombe au premier coup qui porte sur un joueur**, pas à un coup refusé : on ne la perd pas contre un allié ou un autre débutant. Abîmer ce qui appartient à un joueur (mur, véhicule, animal) compte aussi : personne ne fait un raid à l'abri. La minute qui suit un retour tombe au premier coup qui porte, même sur une bête. La protection de débutant ne protège pas des créatures ; l'immunité du retour, si.
+- **Un véhicule vide et un animal apprivoisé sont protégés comme un bâtiment** : guerre déclarée et créneau de raid. Un véhicule occupé l'est comme ses passagers. Une structure sans propriétaire ne s'abîme pas par les joueurs.
+- **Les blessures sont comptées par le lot H** (saignement, poison, brûlure, fracture, boiterie) : le lot G montre l'état et donne les soins, par `heal` avec `cures`. Les effets `buff` du même nom ne doivent donc pas retirer de vie.
+- **Un chargeur ne mélange pas deux munitions** : la pile de l'arme retient laquelle est chargée. Une flèche sur deux environ se ramasse là où elle est tombée.
+- **Trois choses à lancer sont ajoutées** : bouteille incendiaire, bombe à clous, charge de démolition (celle-ci seule entame vraiment un mur). On les lance depuis le sac d'abord : la main reste pleine.
+- **Un marchand montre ses prix avant** : l'achat porte le numéro de la feuille lue, et si un prix ou le stock a changé, on revoit la feuille au lieu de payer. Le multiplicateur du lot N est borné de 0,25 à 4. Son stock revient avec le temps, calculé, même si la zone dort.
+- **Un marchand ne se blesse pas et ne parle que de près** : quatre cases, sans mur entre les deux.
+- **Se baisser et se garder se voient** : le corps plié, l'arme en travers, pour soi comme pour les autres, et la touche reste marquée tant que cela dure, même après une reconnexion. La garde passe par un indicateur d'entité (`guarding`).
+- **On ne pare qu'une fois par seconde** : relever la garde sans arrêt ne rend pas intouchable, la garde simple reste.
+- **Qui est étourdi a trois petits éclats qui tournent au-dessus de lui** : c'est le moment de frapper. Ils restent si l'on a demandé moins de mouvement, immobiles.
+- **Un boss se bat dans son arène et six cases autour.** Au-delà on ne le blesse pas, et le jeu le dit. Il marche vers qui le blesse, même la Grande Oreille que l'on croyait sourde aux coups silencieux. Sans personne autour pendant trois secondes, il se répare de 5 % par seconde.
+- **Une garnison ne naît ni devant quelqu'un (40 cases), ni dans une pièce, ni chez quelqu'un.** L'endroit est revu toutes les cinq secondes : un camp vidé se repeuple après ses trois heures, même si la zone n'a jamais dormi.
+- **La course du sanglier blesse dans le couloir dessiné, et nulle part ailleurs** : neuf cases de long, 0,6 case de part et d'autre.
+- **Une créature reste à longueur de bras, de son côté** : elle ne cache plus celui qu'elle attaque.
+- **Un coup sans effet ne pousse pas et ne fait pas saigner** : les deux voyagent avec les dégâts (`h-combat.blow`). Un feu ne brûle pas à travers un mur.
+- **Une flèche qui passe une frontière entre deux processus retombe du côté d'où elle vient** : un objet ne se crée que chez soi.
+- **On vend par nombre rond de piles** : une flèche vaut moins d'une pile, le comptoir propose donc le plus petit lot qui en vaut une, et l'on ajoute. Le sac passe avant la ceinture, et ce que l'on tient en main est signalé. Après une vente plus rien n'est choisi : une tape de trop ne vend rien.

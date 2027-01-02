@@ -4,7 +4,7 @@ import { ImageSource, Rectangle, Texture } from 'pixi.js';
 import picture from './atlas.png?url';
 import places from './atlas.json?url';
 import { isPerson, who } from './cast.ts';
-import { type Dress, type Traits, layers } from './compose.ts';
+import { type Dress, type Stance, type Traits, layers } from './compose.ts';
 import { FRAME, type PoseName, type Way } from './figure.ts';
 import { type Swap, patterned, recolour } from './dye.ts';
 
@@ -88,12 +88,12 @@ export class Sheet {
   };
 
   /** Somebody, as he is dressed. Ask at each image: what is not asked for is forgotten. */
-  person(dress: Dress, way: Way, pose: PoseName): Texture {
+  person(dress: Dress, way: Way, pose: PoseName, stance: Stance = {}): Texture {
     const { look, gear, held } = dress;
-    const key = [look.body, look.skin, look.hair, look.hairTint, look.top, look.bottom, held, way, pose, ...gear.map((g) => (g ? `${g.item}:${g.tint}` : 0))].join();
+    const key = [look.body, look.skin, look.hair, look.hairTint, look.top, look.bottom, held, way, pose, !!stance.low, !!stance.guard, ...gear.map((g) => (g ? `${g.item}:${g.tint}` : 0))].join();
     let texture = this.#people.get(key);
     this.#people.delete(key);
-    texture ??= this.#compose(dress, way, pose);
+    texture ??= this.#compose(dress, way, pose, stance);
     this.#people.set(key, texture);
     if (this.#people.size > KEPT) {
       const [oldest, forgotten] = this.#people.entries().next().value!;
@@ -107,15 +107,21 @@ export class Sheet {
     [canvas.width, canvas.height] = [w, h];
     canvas.getContext('2d')!.drawImage(this.person(dress, way, 'stand').source.resource as HTMLCanvasElement, x, y, w, h, 0, 0, w, h);
   }
-  #compose(dress: Dress, way: Way, pose: PoseName): Texture {
+  #compose(dress: Dress, way: Way, pose: PoseName, stance?: Stance): Texture {
     const canvas = document.createElement('canvas');
     [canvas.width, canvas.height] = [FRAME.w, FRAME.h];
     const ctx = canvas.getContext('2d')!;
-    for (const { key, x, y, swap } of layers(dress, way, pose, this.#places!.traits, (k) => this.has(`held.${k}.down.0`))) {
+    for (const { key, x, y, swap, turn } of layers(dress, way, pose, this.#places!.traits, (k) => this.has(`held.${k}.down.0`), stance)) {
       const frame = this.#places!.frames[key];
       if (!frame) continue;
-      const [fx, fy, w, h, left, top] = frame;
-      if (!swap) ctx.drawImage(this.#image, fx, fy, w, h, x + left, y + top, w, h);
+      const [fx, fy, w, h, left, top, wide, high] = frame;
+      if (turn) {
+        ctx.save();
+        ctx.translate(x + wide / 2, y + high / 2);
+        ctx.rotate((turn * Math.PI) / 2);
+        ctx.drawImage(this.#image, fx, fy, w, h, left - wide / 2, top - high / 2, w, h);
+        ctx.restore();
+      } else if (!swap) ctx.drawImage(this.#image, fx, fy, w, h, x + left, y + top, w, h);
       else {
         const data = this.#read(frame);
         recolour(data.data, swap);

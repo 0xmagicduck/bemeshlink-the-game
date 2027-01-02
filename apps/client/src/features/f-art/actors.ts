@@ -1,12 +1,12 @@
 import { content } from '@bml/content';
-import { type EntityKind, type Vec, deltaX, footprint } from '@bml/shared';
+import { type EntityKind, FLAG, type Vec, deltaX, footprint } from '@bml/shared';
 import { Container, Sprite, type Texture } from 'pixi.js';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import { ART } from '../../core/ground.ts';
 import { still } from '../../core/motion.ts';
 import { isPerson, who } from './cast.ts';
 import { FOOT, FRAME, type PoseName, type Way } from './figure.ts';
-import type { Dress } from './compose.ts';
+import type { Dress, Stance } from './compose.ts';
 import type { Sheet } from './sheet.ts';
 
 /** Tiles walked between two drawings of a step. */
@@ -29,7 +29,13 @@ function follow(m: Motion, e: ClientEntity, ms: number): Motion {
   const far = Math.hypot(dx, dy);
   m.at = { ...e.shown };
   m.age += ms;
+  const { seq } = m;
   strike(m, e, ms);
+  // One looks where one strikes, even after a step back.
+  if (m.seq !== seq) {
+    const { way, left } = begin(e);
+    [m.way, m.left] = [way, left];
+  }
   // Farther than that in one image, it was carried.
   if (far > 0.0005 && far < 1) {
     m.idle = 0;
@@ -48,6 +54,9 @@ function strike(m: { seq: number | undefined; since: number }, { comps: { act } 
 }
 const poseOf = (step: number, since: number): PoseName => (since < RAISE_MS ? 'raise' : since < HIT_MS ? 'hit' : step === 1 ? 'a' : step === 3 ? 'b' : 'stand');
 
+/** What others must read on a body: bent down or reeling, and what it holds raised across. */
+const stanceOf = ({ comps: { flags = 0 } }: ClientEntity): Stance => ({ low: !!(flags & (FLAG.sneaking | FLAG.stunned)), guard: !!(flags & FLAG.guarding) });
+
 export const NOBODY = { body: 0, skin: 0, hair: 0, hairTint: 0, top: 0, bottom: 0 };
 /** Players are moved by the core, which asks here for their drawing at each image. */
 export function players(sheet: Sheet): (e: ClientEntity, way: Way, step: number, ms: number) => Texture {
@@ -60,7 +69,7 @@ export function players(sheet: Sheet): (e: ClientEntity, way: Way, step: number,
       blows.set(e.id, (b = { seq: e.comps.act?.seq, since: Infinity }));
     }
     strike(b, e, ms);
-    return sheet.person({ look: e.comps.look ?? NOBODY, gear: e.comps.gear ?? [], held: e.comps.held ?? 0 }, way, e.comps.ride ? 'sit' : poseOf(step, b.since));
+    return sheet.person({ look: e.comps.look ?? NOBODY, gear: e.comps.gear ?? [], held: e.comps.held ?? 0 }, way, e.comps.ride ? 'sit' : poseOf(step, b.since), e.comps.ride ? undefined : stanceOf(e));
   };
 }
 
@@ -96,7 +105,7 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
       const known = dressOf(keyOf(e.kind, e.def)!);
       // What the server says he wears wins over how he is known.
       const { look = known.look, gear = known.gear, held = known.held } = e.comps;
-      show(view as Sprite, sheet.person({ look, gear, held }, m.way, e.comps.mood === 'winding' ? 'raise' : poseOf(m.step, m.since)));
+      show(view as Sprite, sheet.person({ look, gear, held }, m.way, e.comps.mood === 'winding' ? 'raise' : poseOf(m.step, m.since), stanceOf(e)));
     },
   };
   // ---- Beasts, mounts and wheels ----------------------------------------------------------------------------------
@@ -112,7 +121,8 @@ export function drawActors({ scene, sprites, state }: ClientContext, sheet: Shee
       const coat = `${key}~${(e.comps.animal?.coat ?? 0) % 4}`;
       if (sheet.has(coat)) key = coat;
       const { mood } = e.comps;
-      const state = mood === 'winding' || m.since < RAISE_MS ? '.attack.0'
+      const state = (e.comps.flags ?? 0) & FLAG.stunned ? '.rest'
+        : mood === 'winding' || m.since < RAISE_MS ? '.attack.0'
         : m.since < HIT_MS ? '.attack.1'
         : m.step ? (sheet.has(`${key}.walk.${m.step}`) ? `.walk.${m.step}` : m.step === 3 ? '.walk.1' : '')
         : mood === 'sleeping' || (!still() && m.age % 2200 > 1400) ? '.rest' : '';

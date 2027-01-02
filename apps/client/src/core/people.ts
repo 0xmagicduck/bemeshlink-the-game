@@ -11,7 +11,8 @@ const STRIDE = 0.42;
 const AHEAD_PX = 30;
 /** Grounds that keep a print, by material, and the colour of it. */
 const PRINTS: Record<string, number> = { sand: 0x3f4f45, dirt: 0x1f3532, mud: 0x1a2c2a, snow: 0x7f9ba6 };
-type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number; act: number | undefined; /** Which way the cart he pulls looks: 1 right, -1 left */ pulls: number };
+type Walk = { at: Vec; way: 'down' | 'up' | 'side'; flip: boolean; gone: number; frame: number; idle: number; /** Last act seen, and how long he still looks where it goes */ seq: number | undefined; busy: number; /** Which way the cart he pulls looks: 1 right, -1 left */ pulls: number };
+const BUSY_MS = 350;
 /** Half a turn is 128: 0 looks east, 64 south. */
 const facing = (turn = 64): Pick<Walk, 'way' | 'flip'> => ({ way: turn > 32 && turn < 96 ? 'down' : turn > 160 && turn < 224 ? 'up' : 'side', flip: turn >= 96 && turn <= 160 });
 
@@ -23,7 +24,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const body = new Sprite(sprites.get('player.down.0'));
       body.anchor.set(0.5, 0.9);
       const c = new Container({ children: [body] });
-      walks.set(c, { at: { ...e.shown }, ...facing(e.comps.dir), gone: 0, frame: 0, idle: 0, act: e.comps.act?.seq, pulls: 1 });
+      walks.set(c, { at: { ...e.shown }, ...facing(e.comps.dir), gone: 0, frame: 0, idle: 0, seq: e.comps.act?.seq, busy: 0, pulls: 1 });
       return c;
     },
     update: (view, e, ms) => {
@@ -48,11 +49,10 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
       } else if ((w.idle += ms) > 90) [w.frame, w.gone] = [0, 0];
-      // Who stands and does something turns to it.
-      if (e.comps.act?.seq !== w.act) {
-        w.act = e.comps.act?.seq;
-        if (w.idle > 90 && !riding) Object.assign(w, facing(e.comps.dir));
-      }
+      // One looks at what one strikes, even walking backwards.
+      const { act } = e.comps;
+      if (act && act.seq !== w.seq) [w.seq, w.busy] = [act.seq, BUSY_MS];
+      if (act && (w.busy -= ms) > 0) Object.assign(w, facing(act.dir));
       // In the saddle, one looks where the mount looks.
       if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
@@ -68,7 +68,6 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       body.rotation = flags & FLAG.dead ? Math.PI / 2 : 0;
     },
   };
-
   function step(w: Walk, at: Vec, left: boolean): void {
     const def = content.grounds.byId(world.tile(Math.floor(at.x), Math.floor(at.y))?.ground ?? 0);
     const material = def?.step ?? '';

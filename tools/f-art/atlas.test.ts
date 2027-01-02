@@ -65,6 +65,12 @@ test('a creature at rest, walking or striking is not the same picture', () => {
   expect(frozen).toEqual([]);
 });
 
+test('somebody bent down or on his guard is not drawn like somebody who stands', () => {
+  const dress: Dress = { look: LOOK, gear: [], held: id('sabre') };
+  const frozen = WAYS.flatMap((way) => ([['low'], ['guard'], ['low', 'guard']] as const).filter((how) => changed(person(all, dress, way, 'stand'), person(all, dress, way, 'stand', Object.fromEntries(how.map((h) => [h, true])))) < 60).map((how) => `${way} ${how.join()}`));
+  expect(frozen).toEqual([]);
+});
+
 /** Light, not an outline: on the side of a frame, it has been cut. */
 const lit = (v: number): boolean => v > RADIO && (v - RADIO - 1) % TONES > 0;
 test('no drawing is cut by the top or the sides of its frame', () => {
