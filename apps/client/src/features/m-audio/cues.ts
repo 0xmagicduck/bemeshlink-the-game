@@ -127,7 +127,7 @@ export const CUES: Record<string, CueDef> = {
   'talk.hear': { bus: 'interface', level: -33, takes: 4, make: () => [soft(D5 / 2, 0, 0.8), n('pink', 'band', 900, 0.8, { attack: 0.02, decay: 0.1, gain: 0.5 })], seen: 'bubble above who speaks' },
 
   /** What the ruler of the music gives to hear: the first letter of the call. */
-  'music.call': { bus: 'music', level: -25, make: () => later(played('piano', 0, 'C'), -0.28), rank: 2, seen: 'the ruler under the thumb' },
+  'music.call': { bus: 'music', level: -23.5, make: () => later(played('piano', 0, 'C'), -0.28), rank: 2, seen: 'the ruler under the thumb' },
 
   // Bag and hands
   'inv.move': { bus: 'effects', level: -36, by: ['material'], takes: 3, make: ({ material }) => [...blow('cloth', 0.3).slice(0, 1), ...later(blow(matterOf(material), 0.2, 0.7), 0.03, 0.7)], seen: 'the slots change' },
