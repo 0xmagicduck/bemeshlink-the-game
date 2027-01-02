@@ -1,9 +1,9 @@
 import { lonLatToTile } from '@bml/shared';
 import pg from 'pg';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Core } from '../../core/core.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
-import { PERSONAL, NOBODY } from './personal.ts';
+import { PERSONAL, NOBODY, exportOf } from './personal.ts';
 
 const AT = { ...lonLatToTile({ lon: 3.7, lat: 51 }), level: 0 };
 const GOOD = 'une lampe au grenier';
@@ -245,6 +245,105 @@ test('who leaves takes his data with him, then nothing about him is left', async
   expect(await refusal(back)).toBe('error.badLogin');
   // Nobody else was touched, and the process still writes.
   await neighbour.alive();
+});
+
+/** Holds the row of an account while something is on its way, changes it, and lets go: what a moderator or another device does in those 20 ms. */
+async function meanwhile(account: number, start: () => void, change: string): Promise<void> {
+  const other = await core.db.connect();
+  await other.query('BEGIN');
+  await other.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [account]);
+  start();
+  await new Promise((r) => setTimeout(r, 400));
+  await other.query(change, [account]);
+  await other.query('COMMIT');
+  other.release();
+}
+const accountOf = async (c: TestClient): Promise<number> => (await sql<{ a: number }>('SELECT account_id AS a FROM players WHERE id = $1', [c.id]))[0]!.a;
+
+test('what is decided while a password is checked counts: suspended, demoted, changed or deleted, he does not get in', async () => {
+  const c = await join(undefined, 40);
+  await convert(c, 'Ulysse');
+  const account = await accountOf(c);
+  for (const [change, answer] of [
+    ["UPDATE accounts SET banned_until = now() + interval '1 hour' WHERE id = $1", 'banned'],
+    ["UPDATE accounts SET role = 'moderator' WHERE id = $1", 'replaced'],
+    ["UPDATE accounts SET password_hash = 'another' WHERE id = $1", 'error.badLogin'],
+  ] as const) {
+    await sql('UPDATE accounts SET banned_until = NULL WHERE id = $1', [account]);
+    const v = await visitor();
+    await meanwhile(account, () => v.send('session.login', { name: 'Ulysse', password: GOOD }), change);
+    const m = await v.until('an answer', () => v.log.find((x) => x.name === 'session.ok' || x.name === 'session.ended' || x.name === 'error'));
+    expect({ ...(m.data as { reason?: string; code?: string }) }, change).toMatchObject(answer.startsWith('error') ? { code: answer } : { reason: answer });
+  }
+  const v = await visitor();
+  await meanwhile(account, () => v.send('session.resume', { token: c.token }), 'UPDATE accounts SET deleted_at = now() WHERE id = $1');
+  expect(await refusal(v)).toBe('error.sessionExpired');
+  await sql('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [account]);
+});
+
+test('whoever gets in during an erasure is put out before his rows go, and his neighbours notice nothing', async () => {
+  const [c, neighbour] = [await join(undefined, 60), await join(undefined, 62)];
+  const account = await accountOf(c);
+  const dropped = vi.spyOn(core, 'log');
+  // A socket that had passed every check, and whose avatar is loaded once the first search is over.
+  let came = false;
+  core.hooks.events.set('player.deleted', [...(core.hooks.events.get('player.deleted') ?? []), (({ player }: { player: number }) => {
+    if (player === c.id) void core.bus.call(core.bus.id, 'player.enter', { player, gateway: core.bus.id }).then(() => (came = true));
+  }) as never]);
+  c.send('account.delete', { confirm: (await sql<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [account]))[0]!.name });
+  expect(await gone(c)).toBe('deleted');
+  await expect.poll(() => sql('SELECT id FROM accounts WHERE id = $1', [account]), { timeout: 30_000 }).toEqual([]);
+  expect(came).toBe(true);
+  for (const { world } of game.cores) expect(world.players.has(c.id)).toBe(false);
+  await neighbour.alive();
+  await core.persistence.flush();
+  expect(dropped.mock.calls.filter(([level, message]) => level === 'error' || message.includes('dropped'))).toEqual([]);
+  expect(neighbour.log.filter((m) => m.name === 'welcome')).toEqual([]);
+  dropped.mockRestore();
+});
+
+test('a name chosen while one changes process is the one the others read', async () => {
+  const [c, neighbour] = [await join(undefined, 80), await join(undefined, 82)];
+  await neighbour.until('sees him', () => neighbour.entities.has(c.id));
+  const p = [...game.cores].map((g) => g.world.players.get(c.id)).find(Boolean)!;
+  p.frozen = true;
+  await convert(c, 'Clotilde');
+  await new Promise((r) => setTimeout(r, 400));
+  p.frozen = false;
+  await neighbour.until('new name', () => neighbour.entities.get(c.id)?.comps.name === 'Clotilde', 5000);
+});
+
+test('a suspended player is told until when and why, and may still take his data or leave', async () => {
+  const c = await join(undefined, 100);
+  const account = await accountOf(c);
+  await c.close();
+  const until = new Date(Date.now() + 90 * 60_000);
+  await sql('UPDATE accounts SET banned_until = $2 WHERE id = $1', [account, until]);
+  await sql(`INSERT INTO audit_log (id, actor_id, action, target_id, detail) VALUES (-1, 1, 'mod.ban', $1, '{"args":["90","Insultes répétées"]}'), (-2, 1, 'mod.ban', $1, '{"args":["-5","refusée"]}')`, [account]);
+  const v = await visitor();
+  v.send('session.resume', { token: c.token });
+  expect(await v.next('session.suspended')).toMatchObject({ guest: true, until: until.getTime(), why: 'Insultes répétées' });
+  expect(await refusal(v)).toBe('error.banned');
+  v.send('spawn.choose', { pos: AT });
+  expect(await refusal(v)).toBe('error.notLoggedIn');
+  v.send('account.export', {});
+  expect((await v.next('account.export')).last).toBe(true);
+  v.send('account.delete', { confirm: (await sql<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [account]))[0]!.name });
+  expect(await gone(v)).toBe('deleted');
+  await expect.poll(() => sql('SELECT id FROM accounts WHERE id = $1', [account]), { timeout: 30_000 }).toEqual([]);
+});
+
+test('the file holds no letter that is still flying, or that was lost', async () => {
+  const c = await join(undefined, 120);
+  for (const [i, outcome] of ['flying', 'arrived', 'lost'].entries()) {
+    await sql("INSERT INTO letters (id, from_player, from_name, loft_id, loft_name, to_player, body, sent_at, due_at, outcome) VALUES ($1, 7, 'Ada', 1, 'Gand', $2, $3, 0, 1, $3), ($1 + 10, $2, 'Lui', 1, 'Gand', 7, 'sent', 0, 1, $3)", [9_000_000 + i, c.id, outcome]);
+  }
+  const file = await exportOf(core.db, await accountOf(c));
+  const [a, b] = [file.letters, file['letters.to_player']] as { body: string }[][];
+  expect(a!.map((l) => l.body)).toEqual(['sent', 'sent', 'sent']);
+  expect(b!.map((l) => l.body)).toEqual(['arrived']);
+  expect(JSON.stringify([a, b])).not.toContain('outcome');
+  await sql('DELETE FROM letters');
 });
 
 test('an erasure that a stop interrupted goes on at the next start', async () => {

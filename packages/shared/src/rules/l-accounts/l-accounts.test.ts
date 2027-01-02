@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 import { CODE_LENGTH, codeGroups, nameKey, nameProblem, passwordProblem, readCode, recoveryCode } from './index.ts';
 
 test('a name is refused when it imitates another, the game, or mixes alphabets', () => {
-  for (const good of ['Léa', 'Anne-Sophie', "L'Ours", 'Nomad-12345', 'Мария', '山田さん', 'Jean_9']) expect(nameProblem(good), good).toBeUndefined();
-  for (const [bad, why] of [['Al', 'Length'], ['---', 'Length'], ['a'.repeat(21), 'Length'], ['Zo<b>é', 'Signs'], ['Pаul', 'Signs'], ['A😀BC', 'Signs'], ['Admin', 'Refused'], ['A.d.m', 'Signs'], ['a d m i n 2', 'Refused'], ['Modérateur', 'Refused'], ['BeMeshLink', 'Refused']] as const) expect(nameProblem(bad), bad).toBe(`error.name${why}`);
+  for (const good of ['Léa', 'Anne-Sophie', "L'Ours", 'Nomad-12345', 'Мария', '山田さん', 'Jean_9', 'Stafford', 'Staffan', 'Supporter', 'Systematik', 'Serverin']) expect(nameProblem(good), good).toBeUndefined();
+  for (const [bad, why] of [['Al', 'Length'], ['---', 'Length'], ['a'.repeat(21), 'Length'], ['Zo<b>é', 'Signs'], ['Pаul', 'Signs'], ['A😀BC', 'Signs'], ['Admin', 'Refused'], ['A.d.m', 'Signs'], ['a d m i n 2', 'Refused'], ['Modérateur', 'Refused'], ['BeMeshLink', 'Refused'], ['Staff', 'Refused'], ['staff 2', 'Refused'], ['S.T.A.F.F', 'Signs'], ['S-t-a-f-f', 'Refused'], ['StaffBML', 'Refused'], ['Support Bob', 'Refused'], ['Système', 'Refused'], ['Le Serveur', 'Refused']] as const) expect(nameProblem(bad), bad).toBe(`error.name${why}`);
   expect(nameKey('  Éric_le-Grand ')).toBe(nameKey('eric le grand'));
 });
 

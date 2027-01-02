@@ -8,13 +8,15 @@ export const nameKey = (name: string): string => name.normalize('NFKD').toLowerC
 
 /** Letters of one script only: an "a" from another alphabet would pass for somebody else. */
 const SCRIPTS = ['Latin', 'Greek', 'Cyrillic', 'Arabic', 'Hebrew', 'Devanagari', 'Hangul', 'Han}\\p{sc=Hiragana}\\p{sc=Katakana'].map((s) => new RegExp(`^(?:[\\p{sc=${s}}ー]|\\P{L})+$`, 'u'));
-/** Who speaks for the game. Within a word, so that "admin2" is refused too. */
-const OFFICIAL = /^(?:admin|moderat|system|bemeshlink|support|staff|server)/;
+/** Who speaks for the game: these begin no other name, and the next ones do ("Stafford"), so they count as a whole word, or beside a figure or the game. */
+const OFFICIAL = /^(?:admin|moderat|bemeshlink)/;
+const ROLE = /^(?:system|systeme|support|staff|server|serveur)(?:\d+|bml|team)?$/;
+const words = (name: string): string[] => name.normalize('NFKD').toLowerCase().replaceAll(/\p{M}/gu, '').split(/[^\p{L}\p{N}]+/u);
 /** i18n key under `error.`, or nothing. */
 export function nameProblem(name: string): string | undefined {
   if (name.length < NAME.min || name.length > NAME.max || nameKey(name).length < NAME.min) return 'error.nameLength';
   if (!/^[\p{L}\p{M}\p{N} '’_-]+$/u.test(name) || !SCRIPTS.some((s) => s.test(name))) return 'error.nameSigns';
-  return OFFICIAL.test(nameKey(name)) ? 'error.nameRefused' : undefined;
+  return OFFICIAL.test(nameKey(name)) || [nameKey(name), ...words(name)].some((w) => ROLE.test(w)) ? 'error.nameRefused' : undefined;
 }
 
 /** What everybody tries first. */

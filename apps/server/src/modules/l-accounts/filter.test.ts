@@ -5,16 +5,18 @@ import { checkPassword, hashPassword } from './secrets.ts';
 
 test('hate goes, whatever its disguise, and ordinary talk stays', () => {
   for (const [said, heard] of [
-    ['sale nègre', 'sale …'], ['N1GG3R!', '…!'], ['n!gger', '…'], ['niggggger', '…'], ['espèce d’enculés', 'espèce d’…'], ['e n c u l é va', '… va'], ['f.d.p', '…'], ['nique ta mère', '…'], ['kill yourself now', '… now'],
+    ['sale nègre', 'sale …'], ['N1GG3R!', '…!'], ['n!gger', '…'], ['niggggger', '…'], ['espèce d’enculés', 'espèce d’…'], ['e n c u l é va', '… va'], ['f.d.p', '…'], ['nique ta mère', '…'], ['kill yourself now', '… now'], ['sale pédale', '…'], ['espèce de mongolien !', '… !'], ['you dyke', '…'],
   ] as const) expect(filterText(said), said).toBe(heard);
   for (const fine of [
     'Je suis en retard, le raton laveur a mangé le pain.', 'Le Niger est loin. Merde, il pleut.', 'J’arrive par l’est avec deux batteries.', 'a b c d', 'Scunthorpe, Essex', 'This is a late raccoon, damn it.', 'Un saut de puce', 'Du pain : un bâtard bien cuit.',
+    'Le canot a une pédale cassée, prends une paire de pédales.', 'Meet me at the dyke near the canal', 'kit spic and span', 'Un cheval mongolien', 'Give me a fag', 'The tranny of this truck is dead',
   ]) expect(filterText(fine)).toBe(fine);
 });
 
 test('what would find somebody outside the game does not pass, a channel key and figures of the game do', () => {
   for (const said of ['lea@example.org', '0470 12 34 56', '+32 470/12.34.56', '06.12.34.56.78', '02 123 45 67', '50.8467, 4.3525', '50,84672 N 4,35234 E']) expect(filterText(`voilà ${said}`), said).toMatch(/^voilà …( E)?$/);
-  for (const fine of ['la clé 0612 3456 7890 abcd ef01 2345 6789 0123', '145,500 MHz puis 7,100', 'canal 869.525', '10000 pierres', 'rendez-vous à 21 h 40', '0123456789abcdef0123456789abcdef']) expect(filterText(fine)).toBe(fine);
+  expect(filterText('le 01/02/2027 0470 12 34 56')).toBe('le 01/02/2027 …');
+  for (const fine of ['la clé 0612 3456 7890 abcd ef01 2345 6789 0123', '145,500 MHz puis 7,100', 'canal 869.525', '10000 pierres', 'rendez-vous à 21 h 40', 'Arrivé le 01/02/2027 18:30', 'Rendez-vous le 02.01.2027 21h', 'RDV 05-02-2027 18:30', 'le 02/01/2027 18 30 45 au relais', '0123456789abcdef0123456789abcdef']) expect(filterText(fine)).toBe(fine);
 });
 
 test('a bucket lets a burst through, then one at a time, and forgets a try that was good', () => {

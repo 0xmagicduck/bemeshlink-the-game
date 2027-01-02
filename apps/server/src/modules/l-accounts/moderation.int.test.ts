@@ -1,10 +1,10 @@
 import { content } from '@bml/content';
-import { lonLatToTile } from '@bml/shared';
+import { ZONE_TILES, lonLatToTile } from '@bml/shared';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Core } from '../../core/core.ts';
-import { type Game, TestClient, startGame } from '../../core/testing.ts';
+import { type Game, TestClient, clearRow, startGame } from '../../core/testing.ts';
 
 const AT = { ...lonLatToTile({ lon: 3.7, lat: 51 }), level: 0 };
 let game: Game;
@@ -82,6 +82,70 @@ test('one names only who is in view or was heard a moment ago', async () => {
   await warned(ada, 'report.sent');
   const [r] = await sql<{ body: string; evidence: { said: { text: string }[] } }>('SELECT body, evidence FROM reports WHERE target_id = $1', [deep.id]);
   expect(r).toMatchObject({ body: 'Il m’a insultée.', evidence: { said: [{ text: 'vilaine' }] } });
+});
+
+test('somebody who was only seen can be named once he is gone: one may follow without a word', async () => {
+  const [ada, mute] = [await join(-80), await join(-77)];
+  await ada.until('him', () => ada.entities.has(mute.id));
+  await wait(4000);
+  await mute.command('tp', AT.x + 2000, AT.y);
+  await ada.until('he is gone', () => !ada.entities.has(mute.id));
+  ada.send('report.send', { who: { t: 'near', player: mute.id }, reason: 'harassment', text: 'Il me\u0000suit.' });
+  await warned(ada, 'report.sent');
+  const [r] = await sql<{ body: string; evidence: { said: unknown[] } }>('SELECT body, evidence FROM reports WHERE target_id = $1', [mute.id]);
+  expect(r).toMatchObject({ body: 'Il me suit.', evidence: { said: [] } });
+});
+
+test('a border between two processes erases no insult', async () => {
+  // Even columns belong to one, odd ones to the other.
+  const border = (Math.floor(AT.x / ZONE_TILES) + 1) * ZONE_TILES;
+  const owner = (c: TestClient): number => game.cores.findIndex((g) => g.world.players.has(c.id));
+  const y = clearRow((x, row) => core.world.blocked(x, row, 0), border - 8, AT.y, 6);
+  const west = await join();
+  await west.command('tp', border - 3, y);
+  const east = await join();
+  await east.command('tp', border + 3, y);
+  const there = (c: TestClient, x: number): boolean => Math.abs(c.pos.x - x) < 3 && c.entities.has(west.id) && c.entities.has(east.id);
+  await west.until('both', () => there(west, border - 3) && there(east, border + 3), 30_000);
+  await wait();
+  expect(owner(west)).not.toBe(owner(east));
+  east.send('talk', { text: 'vilain' });
+  await west.next('talk', (t) => t.text === 'vilain');
+  // He walks over the border himself, and it comes along.
+  const before = owner(west);
+  await west.walk({ x: border + 2, y: y + 0.5 });
+  await west.until('on the other side', () => owner(west) !== before);
+  await east.command('tp', AT.x + 3000, AT.y);
+  await west.until('he is gone', () => !west.entities.has(east.id));
+  await wait();
+  west.send('report.send', { who: { t: 'near', player: east.id }, reason: 'insult', text: '' });
+  await warned(west, 'report.sent');
+  const [r] = await sql<{ evidence: { said: { text: string }[] } }>('SELECT evidence FROM reports WHERE target_id = $1', [east.id]);
+  expect(r!.evidence.said.map((s) => s.text)).toEqual(['vilain']);
+});
+
+test('no command without its line: what cannot be written is not done, and a name typed is not kept', async () => {
+  const [boss, rude] = [await named('admin', 90), await join(92)];
+  rude.send('session.convert', { name: 'Zebulon', password: 'le phare du bout' });
+  await rude.next('session.recovery');
+  const account = await accountOf(rude);
+  const lines = (): Promise<{ action: string; target_id: number | null; detail: unknown }[]> => sql('SELECT action, target_id, detail FROM audit_log WHERE actor_id = (SELECT account_id FROM players WHERE id = $1) ORDER BY id', [boss.id]);
+  await boss.command('mod.mute', 'Zebulon', 3000, 'insultes\u0000');
+  await warned(rude, 'account.muted');
+  rude.send('talk', { text: 'chut' });
+  await warned(rude, 'error.mutedDays');
+  await boss.command('mod.mute', rude.id, 0);
+  await expect(boss.command('mod.player', 'Personne du tout')).rejects.toThrow('mod.nobody');
+  expect(await lines()).toEqual([
+    { action: 'mod.mute', target_id: account, detail: { args: ['3000', 'insultes'] } },
+    { action: 'mod.mute', target_id: account, detail: { args: ['0'] } },
+    { action: 'mod.player', target_id: null, detail: { args: [] } },
+  ]);
+  expect((await boss.command('mod.player', 'Zebulon')).slice(1).map((l) => l.split('\t').slice(1).join(' '))).toEqual(['mod.mute 0', 'mod.mute 3000 insultes']);
+  await sql('ALTER TABLE audit_log RENAME TO audit_away');
+  await expect(boss.command('mod.ban', account, 60, 'sans trace')).rejects.toThrow('mod.noJournal');
+  await sql('ALTER TABLE audit_away RENAME TO audit_log');
+  expect(await sql('SELECT banned_until FROM accounts WHERE id = $1', [account])).toEqual([{ banned_until: null }]);
 });
 
 test('a voice on the radio is blocked and reported without telling whose it is', async () => {

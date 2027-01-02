@@ -17,6 +17,8 @@ type Personal = {
   and?: string;
   /** Columns given back. Without it, they are not: they would tell about somebody else. */
   take?: string;
+  /** Rows given back, when he has not learned of all of them in the game. The erasure takes them all. */
+  known?: string;
   /** `delete` the row, run `set`, or keep it: an id that leads to nobody any more is no personal data. */
   gone: 'delete' | { set: string } | 'keep';
 };
@@ -63,8 +65,9 @@ export const PERSONAL: readonly Personal[] = [
   { table: 'story_votes', column: 'player_id', take: 'chapter, option, at', gone: 'keep' },
   { table: 'animals', column: 'keeper_id', take: 'name, born_at, traits', gone: 'keep' },
   { table: 'loft_visits', column: 'player_id', take: 'visited_at', gone: 'delete' },
-  { table: 'letters', column: 'from_player', take: 'loft_name, body, sent_at, outcome', gone: 'delete' },
-  { table: 'letters', column: 'to_player', take: 'from_name, loft_name, body, sent_at, outcome', gone: 'delete' },
+  // A pigeon takes its time, and may be lost: nobody reads here what has not come, nor learns what became of his own.
+  { table: 'letters', column: 'from_player', take: 'loft_name, body, sent_at', gone: 'delete' },
+  { table: 'letters', column: 'to_player', known: "outcome = 'arrived'", take: 'from_name, loft_name, body, sent_at', gone: 'delete' },
   // Last: everything above is found by its id.
   { table: 'players', column: 'account_id', of: 'account', take: 'name, x, y, level, comps, data, updated_at', gone: 'delete' },
   { table: 'accounts', column: 'id', of: 'account', take: 'name, role, created_at, last_seen_at, banned_until, muted_until', gone: 'delete' },
@@ -98,7 +101,7 @@ export async function exportOf(db: Pool, account: number): Promise<Record<string
   for (const p of await everything(db)) {
     const id = idOf(p, account, rows[0]?.id);
     if (!p.take || id === undefined) continue;
-    const found = await db.query(`SELECT ${p.take} FROM "${p.table}" WHERE ${where(p)}`, [id]);
+    const found = await db.query(`SELECT ${p.take} FROM "${p.table}" WHERE ${where(p)}${p.known ? ` AND ${p.known}` : ''}`, [id]);
     if (found.rows.length) out[p.table in out ? `${p.table}.${p.column}` : p.table] = found.rows;
   }
   return out;
@@ -109,30 +112,37 @@ const SERVICES: readonly ServiceName[] = ['radio', 'clans', 'director', 'economy
 const LEAVING = { tries: 20, ms: 500 };
 const wait = (ms: number): Promise<void> => new Promise((r) => void setTimeout(r, ms).unref());
 
+type Left = { id: number; epoch: number; owner: string | null };
 /** `deleted_at` is written: nobody enters with this account any more. May run twice, and in two processes. */
 export async function erase(ctx: ServerContext, account: number): Promise<void> {
-  const player = (await ctx.db.query<{ id: number }>('SELECT id FROM players WHERE account_id = $1', [account])).rows[0]?.id;
-  // Two messages rather than one: a socket that was on its way in is now there.
-  for (let i = 0; i < LEAVING.tries; i++) {
-    ctx.players.kick(account, 'deleted');
-    if (player === undefined) break;
-    await ctx.players.evict(player).catch(() => undefined);
-    // A row erased under an avatar would make its process drop everything it holds.
-    const { rows } = await ctx.db.query<{ owner: string | null }>('SELECT owner FROM players WHERE id = $1', [player]);
-    if (!rows[0]?.owner) break;
-    await wait(LEAVING.ms);
-  }
+  const putOut = async (): Promise<Left | undefined> => {
+    for (let i = 0; ; i++) {
+      ctx.players.kick(account, 'deleted');
+      const { rows } = await ctx.db.query<Left>('SELECT id, epoch, owner FROM players WHERE account_id = $1', [account]);
+      if (!rows[0]?.owner || i === LEAVING.tries) return rows[0];
+      await ctx.players.evict(rows[0].id).catch(() => undefined);
+      await wait(i ? LEAVING.ms : 0);
+    }
+  };
+  let left = await putOut();
+  const player = left?.id;
   if (player !== undefined) {
     ctx.bus.send('all', 'accounts.deleted', { player });
     // One whose lot is absent does not answer; one that starts later reads tables where he is no more.
     await Promise.allSettled(SERVICES.map((name) => ctx.service(name).call('forget', { player })));
   }
-  await transaction(ctx.db, async (tx) => {
+  // A socket that was on its way in when he was put out may have got there since. A row erased under an avatar would make its process
+  // drop everything it holds, so the row is held, and it is written in it whether somebody has entered: his epoch grows each time.
+  const gone = (): Promise<boolean> => transaction(ctx.db, async (tx) => {
+    const { rows } = await tx.query<Left>('SELECT id, epoch, owner FROM players WHERE account_id = $1 FOR UPDATE', [account]);
+    if (rows[0]?.epoch !== left?.epoch) return false;
     if (player !== undefined) await tx.query('DELETE FROM mail WHERE target = $1', [`player:${player}`]);
     for (const p of await everything(tx)) {
       const id = idOf(p, account, player);
       if (id === undefined || p.gone === 'keep') continue;
       await tx.query(p.gone === 'delete' ? `DELETE FROM "${p.table}" WHERE ${where(p)}` : `UPDATE "${p.table}" SET ${p.gone.set} WHERE ${where(p)}`, [id]);
     }
+    return true;
   });
+  while (!(await gone())) left = await putOut();
 }

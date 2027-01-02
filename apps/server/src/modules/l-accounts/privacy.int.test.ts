@@ -126,7 +126,13 @@ test('whatever a client asks, no frame tells where somebody out of sight is, nor
         // Her station advertises herself on the air: a contact is earned, its place is not.
         const onAir = why === 'just outside the view' && path.startsWith('radio.');
         if (!onAir && typeof value === 'number') expect(value === c.id || c.containers.has(value), `${where} names who is ${why}`).toBe(false);
-        if (typeof value === 'string') expect(value.includes('secret'), `${where} is the voice of who is ${why}`).toBe(false);
+        if (typeof value === 'string') {
+          expect(value.includes('secret'), `${where} is the voice of who is ${why}`).toBe(false);
+          // A text may hold a place, or a number, as well as a field.
+          for (const n of (value.match(/\d{5,}/g) ?? []).map(Number)) {
+            expect(n === c.id || (away && (Math.abs(n - c.pos.x) < 8 || Math.abs(n - c.pos.y) < 8 || n === zoneIdAt(c.pos.x, c.pos.y))), `${where} says who or where somebody is, ${why}`).toBe(false);
+          }
+        }
         if (typeof value !== 'number' || !away) continue;
         const near = Math.abs(value - c.pos.x) < 8 || Math.abs(value - c.pos.y) < 8 || (value === zoneIdAt(c.pos.x, c.pos.y) && zoneIdAt(at.x, at.y) !== value);
         // His own column may be one of hers only if they are together.
