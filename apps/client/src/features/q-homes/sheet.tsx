@@ -136,7 +136,9 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   ctx.on('radio.message', ({ id, from, text }) => {
     // With holes, or in the code of a machine, it is not a letter.
     if (!text.length || text.some((part) => part.t !== 'said')) return;
-    letters.value = [{ id, from, text: text.map((part) => (part.t === 'said' ? part.v : '')).join(' ') }, ...letters.peek()].slice(0, LETTERS);
+    const said = text.map((part) => (part.t === 'said' ? part.v : '')).join(' ');
+    // Two sets on the same frequency hear it twice.
+    letters.value = [{ id, from, text: said }, ...letters.peek().filter((l) => l.text !== said || l.from !== from)].slice(0, LETTERS);
   });
   ctx.on('radio.cards', (e) => {
     const known = new Map([...cards.peek(), ...e.cards].map((c) => [c.id, c]));

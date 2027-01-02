@@ -537,6 +537,22 @@ test('a plan copies a house of two floors, elsewhere, turned, with what the bag 
   await c.until('lawn again', () => at(x + 10, y + 5).length === 0);
 });
 
+test('a wide plan goes back whole from where it was laid', async () => {
+  const { c, x, y } = await settler();
+  c.send('home.edit', { on: true });
+  const pieces = Array.from({ length: 24 }, (_, i) => [structure('plank-wall'), i, 0, 0, 0]);
+  for (let dx = 0; dx < 24; dx++) world().setTile({ x: x + dx, y: y + 1, level: 0, ground: ground('meadow'), object: 0 });
+  await game.cores[0]!.db.query('INSERT INTO home_plans (id, player_id, name, plan) VALUES ($1, $1, $2, $3)', [c.id, 'Mur', JSON.stringify({ w: 24, h: 1, pieces, floors: [] })]);
+  content.structures.need('plank-wall').cost.forEach((k) => give(c, k.item, k.qty * 24));
+  await go(c, x, y);
+  c.send('home.plan.apply', { plan: c.id, x, y: y + 1, rot: 0 });
+  const walls = (): number => Array.from({ length: 24 }, (_, i) => one(x + i, y + 1, 'plank-wall')).filter(Boolean).length;
+  await c.until('a long wall', () => walls() === 24);
+  await c.next('home.edit', (d) => d.undo === 1);
+  c.send('home.undo', {});
+  await c.until('lawn again', () => walls() === 0);
+});
+
 test('warmth, light and people make a room, and the sleeper knows it; a planter gives again, a frame tells', async () => {
   const { c, x, y } = await settler();
   await c.command('weather', 'clear', 0);

@@ -45,6 +45,12 @@ for (const [name, field, options] of [
     await crate.getByRole('tab', { name: 'Murs' }).click();
     await page.waitForTimeout(700);
     await crate.getByRole('button', { name: 'Mur de planches' }).click();
+    if (name === 'computer') {
+      // With a wheel alone, one reaches the end of the crate.
+      await crate.locator('.crate-pick').first().hover();
+      await page.mouse.wheel(0, 600);
+      await expect(crate.locator('.crate-pick').last()).toBeInViewport({ ratio: 0.9 });
+    }
     await tap(x, y);
     await expect(say).toContainText('coin opposé');
     // A wall has one face: nothing to turn.

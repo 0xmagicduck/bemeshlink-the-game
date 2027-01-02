@@ -20,7 +20,7 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   const hands = new Builder(host!);
   const [x, y] = [Math.floor(at.x) - 3, Math.floor(at.y) - 3];
   await hands.stand(x + 3, y + 8);
-  await hands.put('claim-post', x + 3, y + 7);
+  const post = await hands.put('claim-post', x + 3, y + 7);
   await hands.house(x, y, 7, 6, { door: 1, windows: [3, 5] });
   await hands.stand(x + 3, y + 3);
 
@@ -63,6 +63,8 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   await expect.poll(() => page.evaluate(() => [...bml.world.entities.values()].filter((e) => e.comps.paint?.tint === 1).length)).toBe(1);
   await crate.getByRole('button', { name: 'Terminer' }).click();
   await expect(crate).toHaveCount(0);
+  // Back where the keyboard was before the sheet and the crate.
+  await expect(page.getByRole('button', { name: 'Maison' })).toBeFocused();
 
   // The stair opens the floor above, where one builds too.
   await hands.put('plank-stair', x + 5, y + 1);
@@ -119,4 +121,11 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   await friend!.page.getByRole('button', { name: 'Laisser le mot' }).click();
   await expect(friend!.page.getByText('La soupe était bonne.')).toBeVisible();
   await friend!.page.screenshot({ path: info.outputPath('home-note.png') });
+  // With the right to arrange, he hangs something too: the sheet offers it at once.
+  const hang = friend!.page.getByRole('button', { name: 'Accrocher' });
+  await expect(hang).toHaveCount(0);
+  await host!.send('home.rights', { claim: post, who: { t: 'player', id: await friend!.id() }, rights: 15 });
+  await friend!.page.getByLabel('Une phrase').fill('Ici on répond toujours.');
+  await hang.click();
+  await expect(friend!.page.locator('.hung-words')).toHaveText('Ici on répond toujours.');
 });

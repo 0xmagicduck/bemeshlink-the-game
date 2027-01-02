@@ -68,13 +68,22 @@ export function edit(ctx: ClientContext, m: Model) {
   // ---- In and out ------------------------------------------------------------------------------------------------------
   function start(first: Tool = { do: 'none' }): void {
     if (!ctx.state.playing.peek()) return;
+    const sheet = ctx.ui.opened.peek();
     ctx.ui.close();
     const dir = ((ctx.state.me.peek()?.comps.dir ?? 64) / 128) * Math.PI;
     heading = { x: Math.cos(dir), y: Math.sin(dir) };
     aimed = 'walk';
     tool.value = first;
     if (first.do === 'move') [aim.value, aimed] = [corner(ctx.state.entities.get(first.id)!), 'finger'];
-    if (on.peek()) return;
+    // Once the sheet has given the focus back to its button, which the crate then hides.
+    if (sheet) setTimeout(show);
+    else show();
+  }
+  /** What had the focus before the crate. */
+  let opener: Element | null = null;
+  function show(): void {
+    if (on.peek() || !ctx.state.playing.peek()) return;
+    opener = document.activeElement;
     ctx.send('home.edit', { on: true });
     on.value = tab.peek();
     ctx.sound.cue('home.crate.open');
@@ -543,17 +552,12 @@ export function edit(ctx: ClientContext, m: Model) {
     if (now.do === 'cover') return !now.from ? 'home.start' : now.item ? 'home.lay' : 'home.takeUp';
     return now.do === 'copy' ? (now.to ? undefined : now.from ? 'home.copyIt' : 'home.start') : 'home.put';
   };
-  let opener: Element | null = null;
   const measured = (section: HTMLElement | null): void => {
     height.disconnect();
     if (section) height.observe(section);
-    // Once the sheet it was opened from has folded and given the focus back.
-    setTimeout(() => {
-      if (section?.isConnected) {
-        opener = document.activeElement;
-        section.focus({ preventScroll: true });
-      } else if (!section && document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    });
+    section?.focus({ preventScroll: true });
+    // Once the page is up to date: what it gives the focus to is hidden while one arranges.
+    if (!section) setTimeout(() => document.activeElement === document.body && opener instanceof HTMLElement && opener.focus());
   };
   const Crate = () => {
     if (!on.value) return null;

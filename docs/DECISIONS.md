@@ -254,7 +254,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un poêle chauffe tant qu'il brûle et jamais au-delà de 22 degrés** : on l'ouvre moins quand il fait bon. Les murs seuls prennent la moitié du froid, et une porte ouverte en rend une partie.
 - **On donne une clé à quelqu'un, pas à un nom** : il faut l'avoir devant soi, à portée de voix. Les groupes (clan, alliés, tout le monde) se choisissent chez soi. Ranger ou aménager suppose d'entrer.
 - **On ne visite qu'en venant.** Aucune liste de maisons, aucun classement ; un mot laissé chez quelqu'un se lit sur place.
-- **Ce qu'on accroche est à soi** : une carte reçue, une bête abattue, une feuille de carte où l'on a marché, une page qu'on sait lire. Le serveur le vérifie. Une lettre reçue par radio s'encadre en la recopiant.
+- **Ce qu'on accroche est à soi** : une carte reçue, une bête abattue, une feuille de carte où l'on a marché, une page qu'on sait lire. Le serveur le vérifie. Les dernières lettres entendues à la radio se choisissent dans la liste ; les plus anciennes se recopient.
 - **Un texte encadré se lit sur la carte par qui voit le cadre**, et passe par le filtre des textes de joueurs.
 - **Huit styles, seize meubles chacun** (ferme, récupération, atelier, salon d’avant, bord de mer, refuge, transmissions, serre) : chaque style suffit à une maison entière. Un meuble sans usage réel n'existe pas.
 - **Les ruines gardent des pages** : dix-huit notes courtes, posées là où quelqu’un les a laissées, choisies d’après le lieu, les mêmes pour tous. Elles ne donnent ni objet ni position.
@@ -263,3 +263,17 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Pendant qu'on aménage, seule la pièce où l'on est se découvre.** Les autres gardent leur toit : vides à l'écran parce que le serveur en tait le contenu, elles mentiraient. L'onglet « Murs » les découvre toutes, puisqu'on y bâtit.
 - **La caisse reste ouverte quand on change de processus**, mais ce qui était à défaire est oublié : les pas vivent dans la mémoire du serveur quitté.
 - **Un plan se pose par tranches de huit millisecondes** : quatre cents pièces d'un coup arrêtaient le monde des autres un tiers de seconde. Si l'on part en chemin, ce qui est debout le reste.
+- **Un refus ne dit rien de ce qu'on ne voit pas.** Viser une case d'une pièce fermée donne toujours la même réponse, qu'elle soit vide ou pleine, et un numéro caché répond comme un numéro qui n'existe pas. On voit chez soi et sous son propre toit, même du dehors.
+- **Un escalier garde son toit et son palier** : ce toit ne se démonte pas avant lui, et le feu ne perce pas le plancher où l'on débouche. Quand plus aucun chemin ne descend, on redescend avec le plancher.
+- **Le toit d'une ruine porte un étage comme un autre** : une échelle dans une remise d'un seul niveau ouvre un grenier.
+- **On n'emmure personne, soi compris** : un enclos sans porte de soixante-quatre cases ou moins ne se ferme pas tant que quelqu'un s'y trouve, avec ou sans toit. Plus grand, c'est une cour : on la voit se fermer.
+- **Un sol appartient à qui l'a posé**, ou à la maison. On ne l'ôte pas à travers une fenêtre : il faut être dans la pièce, ou n'avoir rien entre la main et lui.
+- **Un invité qui aménage n'emporte rien** : ce qui n'est pas à lui reste sur le terrain où il l'a trouvé.
+- **Une clé reprise l'est partout.** Chaque processus retient ce qu'on lui a dit des clés et le préfère à ce qu'il lit ; celui qui enregistre le redit une fois la base à jour.
+- **Murs et toits se tirent entre deux coins**, comme les sols. Le tour d'une surface garde au sud la place d'une porte quand il n'y en a pas : sinon, on s'enfermerait à chaque maison. Un seul pas pour défaire, et l'on s'arrête où le sac s'arrête.
+- **Un plan se montre avant de se poser** : dessiné là où il irait, ce qui n'a pas sa place barré, ce qui est déjà debout laissé de côté, et seul le reste compté. À deux cases près, il retombe sur la maison commencée. Un mur mal placé l'arrête ; un coffre de travers, non.
+- **Une lampe à flamme est allumée par la main qui la pose.** On la souffle ensuite si l'on veut.
+- **Un cadre vide ou un tapis ne comptent pas comme souvenir** dans le confort. Un ours sculpté, si : il se montre lui-même.
+- **Une feuille marchée porte le nom du lieu le plus proche** (« Bruxelles, au nord-est »), tiré de l'atlas public, et montre ses courbes de niveau. Un numéro de feuille ne rappelle rien à personne.
+- **Le bureau radio est une vraie station VHF**, faite avec un poste portable et son fouet : il porte plus loin que lui, moins qu'une station à antenne dirigée, et prend le mât voisin comme toute station.
+- **Ce qu'on vient de poser ne se reprend pas au même bouton** : il faut toucher le meuble. Un doigt qui tape deux fois ne défait rien.

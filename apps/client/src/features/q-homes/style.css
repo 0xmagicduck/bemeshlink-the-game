@@ -63,8 +63,8 @@
 @media (min-width: 56rem) {
   .crate { grid-template-columns: 17rem minmax(0, 1fr) auto; align-items: end; gap: 0 1.5rem; max-width: 80rem; }
   .crate-head { flex-direction: column; align-self: stretch; justify-content: space-between; gap: 0.25rem; }
-  /* A mouse does not push a row sideways: it goes on below, with something to hold. */
-  .crate-tray { margin: 0; padding-inline: 0; mask-image: none; flex-wrap: wrap; align-content: flex-start; height: 8rem; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--contour) transparent; }
+  /* A mouse does not push a row sideways: it goes on below, cut in the middle of a row, with something to hold. */
+  .crate-tray { margin: 0; padding-inline: 0; mask-image: none; flex-wrap: wrap; align-content: flex-start; height: 6.5rem; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--contour) transparent; }
   .crate .tabs { margin: 0; padding: 0; }
   .crate-hand { min-width: 21rem; padding-bottom: 0.375rem; }
   .crate-name { min-height: 0; }

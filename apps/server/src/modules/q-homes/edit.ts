@@ -9,6 +9,8 @@ import { EDIT_REACH, type Home, type Memory, centreOf, defOf, tilesOf } from './
 const MAX_STEPS = 50;
 /** One may turn back on what one did from the other side of the room, or from the floor below. */
 const UNDO_REACH = 16;
+/** A plan is laid from its edge, and goes back from there. */
+const PLAN_REACH = PLAN_TILES_MAX * 1.5 + EDIT_REACH;
 const COVER_REACH = 9;
 const PAINTED = new Set<StructureDef['category']>(['wall', 'door', 'window', 'roof', 'floor', 'furniture', 'decor', 'bed', 'storage', 'light']);
 
@@ -152,7 +154,7 @@ export function edit(h: Home): void {
   /** Hands reach the floor of the room one is in, over its furniture; from elsewhere, nothing may be in the way, not even a pane. */
   const touches = (p: Player, at: Pos): boolean => reaches(p.pos, at, COVER_REACH) && ctx.canPerceive(p, at) && (ctx.roomOf(p.pos) === ctx.roomOf(at) || lineClear(p.pos, at, (x, y, level) => ctx.tiles.blocked(x, y, level)));
   /** Lays a covering, one for each tile, or takes up what was laid with item 0. Gives back what was there. */
-  function cover(p: Player, item: number, tiles: readonly Pos[], back = false): { laid: Pos[]; before: number; why?: string } {
+  function cover(p: Player, item: number, tiles: readonly Pos[], back?: number): { laid: Pos[]; before: number; why?: string } {
     const def = item ? content.items.byId(item) : undefined;
     const [open, inside] = [def && content.grounds.get(def.key), def && content.grounds.get(`${def.key}-in`)];
     if (item && (!def || !open?.covering || !inside)) return { laid: [], before: 0, why: 'error.gone' };
@@ -167,7 +169,7 @@ export function edit(h: Home): void {
       else {
         const ground = content.grounds.byId(now.ground);
         const old = zone.laid[key];
-        if (back ? distance(p.pos, centre) > UNDO_REACH : !touches(p, centre)) {
+        if (back ? distance(p.pos, centre) > back : !touches(p, centre)) {
           why ??= 'error.tooFar';
           continue;
         }
@@ -278,11 +280,11 @@ export function edit(h: Home): void {
     else if ('id' in step && step.id === was) step.id = id;
   }
   /** The reason it cannot be undone, or nothing. */
-  function back(p: Player, step: Simple): string | undefined {
-    if (step.do === 'cover') return cover(p, step.item, step.tiles, true).why;
+  function back(p: Player, step: Simple, far: number): string | undefined {
+    if (step.do === 'cover') return cover(p, step.item, step.tiles, far).why;
     if (step.do === 'place') {
       const def = content.structures.byId(step.def)!;
-      if (distance(p.pos, centreOf(def, step.at, step.rot)) > UNDO_REACH) return 'error.tooFar';
+      if (distance(p.pos, centreOf(def, step.at, step.rot)) > far) return 'error.tooFar';
       const why = h.refusal(p, def, step.at, step.rot);
       if (why) return why;
       const made = ctx.ask('structure.place', { player: p.id, structure: step.def, at: step.at, rot: step.rot });
@@ -294,13 +296,13 @@ export function edit(h: Home): void {
     }
     const e = ctx.entities.get(step.id);
     if (!e || e.ghost) return 'error.gone';
-    if (distance(e.pos, p.pos) > UNDO_REACH) return 'error.tooFar';
+    if (distance(e.pos, p.pos) > far) return 'error.tooFar';
     if (e.comps.build?.owner !== p.id && !h.decorates(p, e.pos)) return 'home.no.right';
     if (step.do === 'take') {
       if (e.containers.some((c) => c.slots.some(Boolean))) return 'home.no.full';
       return ctx.allowed('structure.remove', p, e) ?? ctx.ask('structure.take', { player: p.id, entity: e.id })?.why;
     }
-    if (step.do === 'move') return move(p, e, step.to, UNDO_REACH);
+    if (step.do === 'move') return move(p, e, step.to, far);
     if (step.do === 'display') ctx.entities.set(e, { display: step.display });
     else {
       ctx.entities.set(e, { paint: step.paint ?? { tint: 0, pattern: 0 } });
@@ -330,7 +332,7 @@ export function edit(h: Home): void {
       await sliced(p, step.do === 'all' ? step.steps.toReversed() : [step], (one) => {
         undoing = true;
         try {
-          why = back(p, one) ?? why;
+          why = back(p, one, step.do === 'all' ? PLAN_REACH : UNDO_REACH) ?? why;
         } finally {
           undoing = false;
           leaving.clear();
