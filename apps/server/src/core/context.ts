@@ -306,9 +306,11 @@ function registerCore(core: Core): void {
     hooks.commands.set(name, {
       test: true,
       async handler(session, args) {
-        const host = session.player !== undefined && hostOf(core, session.player);
-        if (!host) throw new Error('no player');
-        await bus.call(host, 'test.player', [session.player, name, args]);
+        const host = (): string | undefined => (session.player === undefined ? undefined : hostOf(core, session.player));
+        // Between two processes, nobody has him for a moment.
+        for (let i = 0; i < 40 && session.player !== undefined && !host(); i++) await new Promise((r) => void setTimeout(r, 50));
+        if (!host()) throw new Error('no player');
+        await bus.call(host()!, 'test.player', [session.player, name, args]);
       },
     });
   }
