@@ -500,7 +500,8 @@ export function creatures(ctx: ServerContext, hands: () => Attacks) {
       if (!moved && t > b.until && t > b.cool) {
         return chase(b, p, t, 1.5);
       }
-      [b.go, b.pace] = [ahead(p.pos, (t / 50 + b.e.id * 40) % 256, 5), 0.6];
+      // Round him from where it is: a place chosen across the circle would take it over his head.
+      [b.go, b.pace] = [ahead(p.pos, dirOf(p.pos, b.e.pos) + 40 * b.side, 5), 0.6];
       mood(b, 'alert');
     },
     mow(b, seen, t) {

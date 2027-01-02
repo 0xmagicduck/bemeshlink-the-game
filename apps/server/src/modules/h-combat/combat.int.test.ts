@@ -639,13 +639,17 @@ test('a boar strikes in the lane that is drawn, and nowhere else', async () => {
 
 test('no creature climbs on the one it fights', async () => {
   const c = await join(fresh());
-  const body = setInterval(() => void (real(c).comps.hp!.now = 100), 50);
+  const body = setInterval(() => {
+    const me = real(c);
+    if (me) me.comps.hp!.now = 100;
+  }, 50);
   for (const key of ['toll-keeper', 'watch-unit', 'brown-bear', 'parcel-drone']) {
     const [foe] = await spawn(c, key, 1, 4);
     c.log.length = 0;
     await c.until(`${key} strikes`, () => all(c, 'combat.hit').some((h) => h.target === c.id), 20_000);
     let nearest = Infinity;
-    for (let n = 0; n < 50; n++) {
+    // The drone goes round him: seen from every side.
+    for (let n = 0; n < (key === 'parcel-drone' ? 140 : 50); n++) {
       await wait(50);
       nearest = Math.min(nearest, distance(foe!.pos, real(c).pos));
     }
