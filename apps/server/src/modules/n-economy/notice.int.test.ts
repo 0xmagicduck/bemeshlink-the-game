@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type ClientMessages, type Goods, type ServerMessageName, type ServerMessages, type Vec, distance, zoneIdAt } from '@bml/shared';
+import { type ClientMessages, FLAG, type Goods, type ServerMessageName, type ServerMessages, type Vec, distance, zoneIdAt } from '@bml/shared';
 import { TOWNS, nearestTown, placeOfTown } from '@bml/shared/rules/n-economy/places';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { createContext } from '../../core/context.ts';
@@ -156,7 +156,7 @@ test('an escort: together at the start, together at the end; if who is escorted 
   bob!.send('contract.prove', { contract: id });
   await go(bob!, west!);
   bob!.send('stall.open', { entity: stall });
-  await bob!.until('kept', async () => (await list(bob!)).some((v) => v.id === id && v.state === 'kept'));
+  await expect.poll(async () => (await list(bob!)).some((v) => v.id === id && v.state === 'kept'), { timeout: 10_000 }).toBe(true);
   await go(ada!, west!);
 
   const second = await offer();
@@ -165,6 +165,13 @@ test('an escort: together at the start, together at the end; if who is escorted 
   await new Promise((r) => setTimeout(r, 1200));
   game.cores[0]!.emit('player.died', { player: ada!.id, cause: { key: 'x', params: [] } });
   await paper(bob!, (v) => v.id === second && v.state === 'expired');
+  // She gets up, comes back with empty hands, and finds her pay where she had left it.
+  const down = (): boolean => !!((ada!.entities.get(ada!.id)?.comps.flags ?? 0) & FLAG.dead);
+  await ada!.until('on the ground', down);
+  await ada!.until('up again', () => (ada!.send('respawn', { at: 'here' }), !down()));
+  await go(ada!, west!);
+  await ada!.command('give', CELL, 60);
+  await ada!.until('cells again', () => carried(ada!, CELL) >= 60);
   const cells = carried(ada!, CELL);
   ada!.send('contract.collect', { contract: second });
   await ada!.until('her pay back', () => carried(ada!, CELL) === cells + 6);
@@ -210,7 +217,7 @@ test('a silent repeater of the author is worth a pay once it answers again; one 
   const power = async (on: boolean): Promise<void> => {
     const node = ctx.entities.get(repeater)!.comps.node!.id;
     ada!.send('radio.power', { node, on });
-    await ada!.until(on ? 'answering' : 'silent', async () => (await game.cores[0]!.services.call('radio', 'linked', { from: [repeater], to: [repeater] })) === on);
+    await expect.poll(() => game.cores[0]!.services.call('radio', 'linked', { from: [repeater], to: [repeater] }), { timeout: 10_000 }).toBe(on);
   };
   const post = await build(ada!, 'market-stall', 2, 2);
   for (const c of [ada!, bob!]) c.send('stall.open', { entity: post });
