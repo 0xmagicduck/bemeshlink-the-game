@@ -168,8 +168,8 @@ export class ClientWorld {
     for (const id of s.leave) this.#forget(id);
     if (s.self) this.#reconcile(s.self);
     const me = this.entities.get(this.#id);
-    // A new object: signals compare by identity.
-    this.me.value = me && { id: me.id, kind: me.kind, def: me.def, comps: me.comps, shown: me.shown };
+    // A new object: signals compare by identity. The place is the one of now: between two snapshots one walks, and a cage arrives.
+    this.me.value = me && { id: me.id, kind: me.kind, def: me.def, comps: me.comps, get shown() { return me.shown; } };
     this.revision.value++;
   }
   /**

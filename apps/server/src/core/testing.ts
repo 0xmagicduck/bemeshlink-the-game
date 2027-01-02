@@ -53,8 +53,8 @@ export class TestClient {
   closed = false;
   #waiters = new Set<() => void>();
 
-  constructor(port: number) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  constructor(port: number, headers?: Record<string, string>) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
     this.ws.binaryType = 'nodebuffer';
     this.ws.on('message', (bytes: Buffer) => {
       for (const m of serverProtocol.decodeAll(bytes)) this.#receive(m as Received);

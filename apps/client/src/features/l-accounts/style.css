@@ -24,3 +24,53 @@
   .arrival figure { order: 1; }
   .arrival-text { align-content: center; padding: 2rem; }
 }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.between { justify-content: space-between; }
+.stack { display: grid; gap: 0.875rem; align-content: start; }
+.stack > .btn { justify-self: start; }
+.named { font: 500 1.375rem/1.2 var(--names); color: var(--text); overflow-wrap: anywhere; }
+textarea { font: inherit; color: inherit; width: 100%; padding: 0.5rem 0.75rem; border: 0; border-bottom: 2px solid var(--contour); background: var(--deep); resize: vertical; }
+.away-for-good { color: var(--hurt); }
+.secret { display: grid; grid-template-columns: 1fr auto; align-items: start; }
+/* On the line of the field, under its label. */
+.secret > .btn { margin-top: 1.4375rem; }
+.find { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; align-items: end; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.title-form { align-items: center; }
+.title-form::after { inset: 0; background: color-mix(in srgb, var(--deep) 84%, transparent); }
+.title-form .title-text { width: 100%; max-width: 24rem; gap: 0.875rem; padding-bottom: 1rem; }
+.title-form .title-text > :not(.btn, .row) { width: 100%; }
+.title-form h1 { font-size: 2rem; }
+.start { outline: none; }
+.lead > p + p { margin-top: 0.5rem; }
+.known { justify-self: start; align-self: start; padding-inline: 0; text-decoration: underline; text-underline-offset: 0.25rem; text-decoration-color: var(--contour); }
+.title-form .row > .btn-quiet:first-child { padding-inline-start: 0; }
+.stack + .row { margin-top: 0.875rem; }
+/* Under the other when they do not fit side by side: on the same edge. */
+.title .lead ~ .row { gap: 0.5rem 1.25rem; }
+.title .lead ~ .row > .btn-quiet { padding-inline: 0; }
+
+/* Said letter by letter into a microphone, as one gives a position: six groups under a ruler. */
+.code { display: grid; place-items: center; min-height: 100%; padding: 1.5rem 1rem; background: var(--sheet); }
+.code-text { display: grid; gap: 1rem; width: 100%; max-width: 30rem; }
+.code h1 { font-size: 1.875rem; }
+.code-groups { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.125rem; margin: 0.5rem 0; padding: 0; user-select: all; }
+.code-groups li { padding: 1rem 0 0.75rem; text-align: center; font-size: clamp(1.25rem, 6.2vw, 1.875rem); font-weight: 700; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; background: repeating-linear-gradient(90deg, var(--contour) 0 1px, transparent 1px 9px) 0 0 / 100% 0.375rem no-repeat, linear-gradient(var(--muted), var(--muted)) 0 0 / 1px 0.75rem no-repeat, var(--deep); }
+
+.arrival-manual { grid-template-rows: minmax(15rem, 1fr) auto; }
+.aim { position: relative; display: grid; min-height: 0; background: var(--deep); }
+.aim .atlas { height: 100%; }
+.aim-cell { position: absolute; top: 50%; left: 50%; border: 2px solid var(--lamp); background: rgb(242 182 92 / 16%); outline: 1px solid var(--deep); pointer-events: none; }
+.aim-tools { position: absolute; right: 0.75rem; bottom: 0.75rem; display: grid; gap: 0.25rem; }
+.aim-tools .btn { width: 2.75rem; padding: 0; font-size: 1.25rem; }
+.aim .osm { position: absolute; left: 0.75rem; bottom: 0.5rem; }
+@media (min-width: 56rem) {
+  .arrival-manual { grid-template-rows: 1fr; }
+  .aim { order: 1; }
+  .title-form { align-items: end; }
+  .title-form::after { inset: 0 40% 0 0; background: linear-gradient(to left, transparent, var(--deep) 55%); }
+}

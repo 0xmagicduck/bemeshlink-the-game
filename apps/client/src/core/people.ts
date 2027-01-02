@@ -37,14 +37,15 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       // One walks between the shafts of a hand cart, ahead of it.
       const pulling = carrier?.kind === 'vehicle' && !!content.vehicles.byId(carrier.def)?.hands;
       const riding = !!e.comps.ride && !pulling;
+      const mount = riding && carrier?.kind === 'animal' ? carrier : undefined;
       if (pulling && Math.abs(dx) > 0.001) w.pulls = Math.sign(dx);
       // Farther than that in one frame, he was carried.
-      if (far > 0.0005 && far < 1 && !riding) {
+      if (far > 0.0005 && far < 1 && (!riding || mount)) {
         w.idle = 0;
         // A diagonal keeps the side it had: no flicker between two drawings.
         if (Math.abs(dx) > Math.abs(dy) * 1.2) [w.way, w.flip] = ['side', dx < 0];
         else if (Math.abs(dy) > Math.abs(dx) * 1.2) w.way = dy < 0 ? 'up' : 'down';
-        w.gone += far;
+        if (!riding) w.gone += far;
         const frame = Math.floor(w.gone / STRIDE) % 4;
         if (frame !== w.frame && frame % 2 === 1) step(w, e.shown, frame === 1);
         w.frame = frame;
@@ -53,8 +54,9 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       const { act } = e.comps;
       if (act && act.seq !== w.seq) [w.seq, w.busy] = [act.seq, BUSY_MS];
       if (act && (w.busy -= ms) > 0) Object.assign(w, facing(act.dir));
-      // In the saddle, one looks where the mount looks.
-      if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
+      // In the saddle, one looks where the mount looks. A vehicle is only drawn from the side.
+      if (mount) Object.assign(w, w.idle > 90 ? facing(mount.comps.dir) : undefined);
+      else if (riding) [w.way, w.flip] = ['side', Math.abs(dx) > 0.001 ? dx < 0 : w.flip];
       const way = w.way === 'side' ? (w.flip ? 'left' : 'right') : w.way;
       const dressed = sprites.dressed?.(e, way, w.frame, ms);
       const texture = dressed ?? sprites.get(`player.${w.way}.${w.frame}`);
@@ -62,7 +64,7 @@ export function playerRenderer(scene: Scene, world: ClientWorld, sprites: Sprite
       // Two drawings for the two sides: the light stays where it is.
       body.scale.x = !dressed && way === 'left' ? -1 : 1;
       body.anchor.set(0.5, dressed ? 1 - 6 / texture.height : 0.9);
-      body.position.set(pulling ? w.pulls * AHEAD_PX : 0, riding ? -10 : 0);
+      body.position.set(pulling ? w.pulls * AHEAD_PX : 0, !riding ? 0 : w.way === 'side' ? -10 : -18);
       const flags = e.comps.flags ?? 0;
       view.alpha = flags & FLAG.offline ? 0.5 : 1;
       body.rotation = flags & FLAG.dead ? Math.PI / 2 : 0;

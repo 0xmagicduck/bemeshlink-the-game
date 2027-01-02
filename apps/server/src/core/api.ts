@@ -261,6 +261,8 @@ export type ServerContext = {
     /** Just before the last save. Its entities are still there. Not called when the state is dropped: see `onReset`. */
     onUnload(hook: (zone: Zone) => void): void;
     list(): Iterable<Zone>;
+    /** Wakes a level nobody is on, for whoever is about to change it: until then `tiles.get` knows nothing of it. */
+    level(zone: number, level: number): Promise<void>;
     /** Private state of this lot on the zone; `touch(zone)` after a change. */
     data<T extends object>(zone: Zone, init: () => T): T;
     entities(zone: Zone): Iterable<Entity>;
@@ -292,6 +294,8 @@ export type ServerContext = {
     list(): Iterable<Player>;
     /** Respawn, fast travel: anywhere in the world, through a save. */
     teleport(player: Player, to: Pos): Promise<void>;
+    /** The name others read above him and when he talks. Lot L alone, which also writes it in PostgreSQL. */
+    rename(player: Player, name: string): void;
     /** Saves and removes the avatar at once, wherever it is. Resolves when the state is in PostgreSQL. */
     evict(id: number): Promise<void>;
     /** Closes the sockets of an account, in any process. */
@@ -341,7 +345,8 @@ export type ServerContext = {
 
   // ---- Between modules and processes ----------------------------------------------------------------------------------
   readonly events: {
-    on<K extends keyof ServerEvents>(name: K, handler: (data: ServerEvents[K]) => void): void;
+    /** `last`: after everybody else, for the one who removes what the event is about. */
+    on<K extends keyof ServerEvents>(name: K, handler: (data: ServerEvents[K]) => void, last?: 'last'): void;
     emit<K extends keyof ServerEvents>(name: K, data: ServerEvents[K]): void;
   };
   readonly bus: {

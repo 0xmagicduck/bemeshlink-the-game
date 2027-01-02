@@ -14,8 +14,9 @@ const TRIES = 4;
 const AGAIN_MS = 2000;
 
 /** One picture of the atlas, asked again when the server was too busy. */
-const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
+export const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
   const tries = useSignal(0);
+  const drawn = useSignal(false);
   return (
     <img
       src={tries.value ? `${src}?${tries.value}` : src}
@@ -23,7 +24,8 @@ const Picture = ({ src, x, y }: { src: string; x: number; y: number }) => {
       draggable={false}
       width={256}
       height={256}
-      style={{ transform: `translate(${x}px, ${y}px)` }}
+      style={{ transform: `translate(${x}px, ${y}px)`, visibility: drawn.value ? 'visible' : 'hidden' /* not the mark of a broken picture, while the server draws it */ }}
+      onLoad={() => (drawn.value = true)}
       onError={() => tries.value < TRIES && setTimeout(() => tries.value++, AGAIN_MS * (tries.value + 1))}
     />
   );

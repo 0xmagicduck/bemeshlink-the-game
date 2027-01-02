@@ -12,6 +12,9 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 /** What is left of the colours without a lamp. */
 const NIGHT: Rgb = [0.42, 0.6, 0.69];
 const BELOW: Rgb = [0.3, 0.4, 0.44];
+/** Deep down, nothing comes from the surface any more. */
+const DEEP: Rgb = [0.11, 0.16, 0.19];
+const DEEP_LEVELS = 4;
 const DUSK: Rgb = [0.94, 0.72, 0.66];
 const DAWN: Rgb = [0.84, 0.8, 0.76];
 /** The sun does not only remove the dark: it bleaches the sheet. */
@@ -19,7 +22,7 @@ const SUN: Rgb = [0.055, 0.06, 0.03];
 
 /** Colour of the world: what multiplies it, and what is added to it. */
 export function sky(now: number, x: number, level: number, weather: string | undefined): { dark: number; multiply: Rgb; add: Rgb } {
-  if (level < 0) return { dark: 1, multiply: BELOW, add: [0, 0, 0] };
+  if (level < 0) return { dark: 1, multiply: mix(BELOW, DEEP, Math.min((-level - 1) / DEEP_LEVELS, 1)), add: [0, 0, 0] };
   const day = daylight(now, x);
   // Full colours at dawn and dusk come half way between night and day.
   const edge = 1 - Math.abs(day * 2 - 1);

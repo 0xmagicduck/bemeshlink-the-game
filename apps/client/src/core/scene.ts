@@ -28,6 +28,7 @@ const AHEAD = 5;
 /** Beyond this distance from the origin, a position in pixels would lose its fractions in a float32. */
 const FAR_TILES = 2048;
 const LAMP_TILES = 5;
+type Lamp = (player: ClientEntity) => { tiles: number; strength: number } | undefined;
 const WINDOW_TILES = 3.4;
 const ROOF_MS = 180;
 /** Tiles out of a hundred with a drawing on their ground. */
@@ -61,6 +62,7 @@ export class Scene {
   #frames: ((ms: number, view: View) => void)[] = [];
   #taps: { priority: number; handler: (at: Pos, entity: ClientEntity | undefined) => boolean | void }[] = [];
   #light = new LightMap();
+  #lamps: Lamp[] = [];
   #walls: Walls & { key: string } = { key: '', x: 0, y: 0, w: 0, h: 0, cells: new Uint8Array() };
   #falling: Falling;
   #extra: (Vec & { tiles: number; strength: number })[] = [];
@@ -160,11 +162,20 @@ export class Scene {
     this.#taps.push({ priority, handler });
     this.#taps.sort((a, b) => b.priority - a.priority);
   }
+  lamp(of: Lamp): void {
+    this.#lamps.push(of);
+  }
   light(at: Vec, tiles: number, strength = 1): void {
     this.#extra.push({ x: at.x, y: at.y, tiles, strength });
   }
   burst(at: Vec, burst: Burst): void {
     this.#particles.burst(at, burst);
+  }
+  /** Roofs that a lot draws: no light comes through those that are shut, no rain under those that are lifted. */
+  #built: { shut: ReadonlySet<string>; under: readonly Vec[] } = { shut: new Set(), under: [] };
+  roofed(shut: ReadonlySet<string>, under: readonly Vec[]): void {
+    this.#built = { shut, under };
+    this.#walls.key = '';
   }
   print(at: Vec, upright: boolean, color: number): void {
     this.#particles.print(at, upright, color);
@@ -200,8 +211,12 @@ export class Scene {
     let nearest: ClientEntity | undefined;
     let best = TAP_TILES;
     for (const entity of this.#world.entities.values()) {
+      const def = entity.kind === 'structure' ? content.structures.byId(entity.def) : undefined;
+      // Lifted or not, a roof is over everything one may mean: nobody touches it, its owner arranges it with the crate.
+      if (def?.roof) continue;
       // A body stands above its feet.
-      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 });
+      // What hangs on a wall is meant, not the wall; what stands on a rug, not the rug.
+      const gap = distance(at, { x: entity.shown.x, y: entity.shown.y - 0.4 }) + (def?.encloses ? 0.01 : def?.category === 'floor' ? 0.02 : 0);
       if (gap < best && entity.id !== this.#world.me.peek()?.id) [nearest, best] = [entity, gap];
     }
     return nearest;
@@ -504,7 +519,7 @@ export class Scene {
       const z = Math.round(at.y + this.#base(e));
       if (z !== v.z) v.view.zIndex = v.z = z;
       v.renderer.update?.(v.view, e, ms);
-      const text = e.kind === 'player' ? e.comps.name : e.comps.label;
+      const text = e.kind === 'player' ? e.comps.name && (e.comps.clan ? `${e.comps.name} [${e.comps.clan.tag}]` : e.comps.name) : e.comps.label;
       if (!text || e.id === me) continue;
       const on = this.toScreen(e.shown);
       if (Math.abs(on.x) < width && Math.abs(on.y) < height) names.push({ id: e.id, text, x: on.x, y: on.y - scale * (tall + (e.comps.ride ? 0.45 : 0)), feet: on.y + scale * 0.15, faded: ((e.comps.flags ?? 0) & FLAG.offline) !== 0 });
@@ -519,7 +534,8 @@ export class Scene {
     if (e.comps.ride) return 1;
     const def = e.kind === 'structure' ? content.structures.byId(e.def) : undefined;
     if (!def) return 0;
-    if (!def.solid) return -ART;
+    // Under the feet, unless it hangs on a wall: then just in front of it.
+    if (!def.solid) return def.category === 'decor' && def.furniture ? 1 : -ART;
     return ((e.comps.build?.rot ?? 0) % 2 ? def.size.w : def.size.h) * ART - ART;
   }
   #simple(kind: EntityKind): Renderer {
@@ -581,7 +597,10 @@ export class Scene {
         const { flags = 0, power, pos } = e.comps;
         const lit = e.kind === 'structure' ? (power && !(power.on && power.supplied) ? 0 : (content.structures.byId(e.def)?.light ?? 0)) : 0;
         if (lit && pos) add(e.shown, lit * breath);
-        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, LAMP_TILES, 0.85);
+        else if (e.kind === 'player' && !(flags & (FLAG.dead | FLAG.offline))) {
+          const lamp = this.#lamps.map((of) => of(e)).findLast((l) => l);
+          add({ x: e.shown.x, y: Math.max(e.shown.y - 0.4, Math.floor(e.shown.y)) }, lamp?.tiles ?? LAMP_TILES, lamp?.strength ?? 0.85);
+        }
       }
       for (const l of this.#extra) add(l, l.tiles, l.strength);
     }
@@ -599,7 +618,7 @@ export class Scene {
     this.#light.draw(this.app.renderer, size, origin, lights, light.dark > 0 && this.#effort < 2 ? this.#wallsAround() : undefined, light, { amount: fog, drift: still() ? 0 : (this.#time / 60_000) % 64 }, this.#flash.left > 0 ? 1 : 0, this.#effort < 2);
 
     this.#falling.view.position.set(-this.#root.x, -this.#root.y);
-    const dry = this.#lifted.inside.map((t) => {
+    const dry = [...this.#lifted.inside, ...this.#built.under].map((t) => {
       const p = this.toScreen(t);
       return { x: p.x + this.#root.x, y: p.y + this.#root.y, side: scale };
     });
@@ -620,7 +639,7 @@ export class Scene {
         const object = content.objects.byId(tile?.object ?? 0);
         const ground = content.grounds.byId(tile?.ground ?? 0);
         // A closed roof too: light that comes in by the door is under it.
-        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`))) cells[j * w + i] = 1;
+        if (ground?.opaque || (object?.encloses && object.opaque) || (centre.level >= 0 && ground?.cover && !this.#lifted.tiles.has(`${wrapX(x + i)},${y + j}`)) || this.#built.shut.has(`${wrapX(x + i)},${y + j}`)) cells[j * w + i] = 1;
       }
     }
     for (const e of this.#world.entities.values()) {

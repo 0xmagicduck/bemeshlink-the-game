@@ -193,8 +193,8 @@ export interface RadioMethods {
   /** Channels owned by a clan or an alliance: replaces the key and the list of listeners. */
   'channel.set': [{ id: number; name: string; kind: 'clan' | 'alliance'; key: string; members: number[] }, void];
   'channel.remove': [{ id: number }, void];
-  /** Sends a notice of lot N from a node, like a message of `bytes` bytes. Each player who receives it: `economy.notice.heard`. */
-  'notice.send': [{ notice: number; node: number; player: number; to: { channel: number } | { room: number }; bytes: number; until: number }, void];
+  /** Sends a notice of lot N from a node, like a message of `bytes` bytes. Each player who receives it: `economy.notice.heard`. False when it cannot leave; he has then been told why. */
+  'notice.send': [{ notice: number; node: number; player: number; to: { channel: number } | { room: number }; bytes: number; until: number }, boolean];
   /** The account is being deleted. */
   forget: [{ player: number }, void];
 }
@@ -207,14 +207,17 @@ export interface ClansMethods {
 export interface DirectorMethods {
   /** Public chronicle. Never a position, never a message body. */
   note: [{ text: I18nText }, void];
-  /** What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). */
+  /**
+   * What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). Deaths of creatures are reported
+   * by lot H, and only that way: the director does not count `mob.killed` too. What is gathered, it counts itself.
+   */
   report: [{ zone: number; counts: Record<string, number> }, void];
   forget: [{ player: number }, void];
 }
 /** Notices, contracts and their escrow: they outlive the presence of both parties. */
 export interface EconomyMethods {
-  /** `snr` and `rssi` as given by `shownSignal`, never raw. */
-  'notice.heard': [{ notice: number; player: number; snr: number; rssi: number }, void];
+  /** `snr` and `rssi` as given by `shownSignal`, never raw. `from`: callsign of the set it left from. */
+  'notice.heard': [{ notice: number; player: number; snr: number; rssi: number; from?: string }, void];
   /** A fact that may keep a contract: the service knows which one it concerns. */
   fact: [{ kind: 'delivered'; player: number; to: number; goods: Goods[] } | { kind: 'supplied'; player: number; to: number; wh: number } | { kind: 'relaying'; node: number; hours: number } | { kind: 'arrived'; player: number; with: number[]; zone: number }, void];
   forget: [{ player: number }, void];
@@ -273,7 +276,7 @@ export interface Mail {
    */
   spill: { at: Pos; stacks: ItemStack[] };
   /** To the `clans` service: into the treasury of a clan, from a player who stands at it. */
-  treasury: { clan: number; stacks: ItemStack[]; player: number };
+  treasury: { clan: number; stacks: ItemStack[]; player: number; /** Treasury structure he stood at: if it has fallen meanwhile, the deposit falls there */ entity?: number };
   /** To the zone of a loft, by lot R at the departure of the pigeon. It may be delivered before `dueAt`: the zone then keeps it in its data. */
   letter: { letter: number; loft: number; dueAt: number };
   /** To the `economy` service: into the escrow of a contract, from a player who stands at its stall. */

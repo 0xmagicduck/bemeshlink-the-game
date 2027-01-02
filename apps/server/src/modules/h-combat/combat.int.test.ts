@@ -315,6 +315,8 @@ test('a base is only damaged by a clan at war, during the slot, even when its ow
   const wall = core().spawn({ kind: 'structure', def: content.structures.list.find((s) => s.category === 'wall')!.id, pos: { x: Math.floor(at.x) + 1.5, y: at.y, level: -1 }, comps: { hp: { now: 30, max: 30 }, build: { rot: 0, tier: 1, decay: 0, owner, access: 'owner' } } }, 'g-survival')!;
   answers('claim', () => ({ entity: 1, owner, clan: 22 }));
   publish('member', c.id, { clan: 21, role: 0, permissions: 0, rank: 0 });
+  publish('warSide', c.id, [{ war: 1, clan: 21 }]);
+  publish('warSide', owner, [{ war: 1, clan: 22 }]);
   await wield(c, 'rebar-mace');
   const tried = async (): Promise<string | undefined> => {
     c.log.length = 0;

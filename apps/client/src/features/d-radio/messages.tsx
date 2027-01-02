@@ -3,7 +3,7 @@ import { useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Button, Crease, Empty, Field, List } from '../../core/kit.tsx';
 import { heard } from './heard.ts';
-import { type Radio, strength } from './state.ts';
+import { type Radio, named, strength } from './state.ts';
 import { Follow } from './chart.tsx';
 import { fr } from './texts.ts';
 import { withUnit } from './dial.tsx';
@@ -70,7 +70,7 @@ function Hops({ r, line }: { r: Radio; line: Line }) {
     <ol class="way-hops">
       {through.map((s) => (
         <li key={s.hop}>
-          <span>{s.callsign ?? t('radio.station')}</span>
+          <span>{s.callsign ? named(t, s.callsign) : t('radio.station')}</span>
           <small>{s.signal && `${t(`radio.signal.${strength(s.signal.snr)}`)}, `}{t('radio.in', { time: seconds(r, s.at - line.at) })}</small>
         </li>
       ))}
@@ -129,7 +129,7 @@ export function Thread({ r, id }: { r: Radio; id: string }) {
           return (
             <li key={l.id}>
               <header>
-                <b>{l.from ?? (l.signal ? t('radio.station') : t('radio.you'))}</b>
+                <b>{l.from ? named(t, l.from) : (l.signal ? t('radio.station') : t('radio.you'))}</b>
                 {r.time(l.at) && <time>{r.time(l.at)}</time>}
               </header>
               <Said r={r} text={text} />

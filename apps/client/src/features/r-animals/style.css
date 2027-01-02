@@ -1,0 +1,41 @@
+.beast { display: flex; align-items: end; gap: 1rem; }
+/* It stands on the sheet as on the ground: one contour under its feet. */
+.beast canvas { flex: none; width: auto; height: auto; zoom: 2; max-width: 9rem; image-rendering: pixelated; border-bottom: 1px solid var(--contour); }
+.beast h2 { overflow-wrap: anywhere; }
+.beast p, .beast-note { color: var(--muted); }
+.beast-says { font: italic 1.125rem/1.35 var(--names); max-width: 40ch; }
+.beast-needs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: 0.75rem 1.25rem; }
+.beast-needs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.beast-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.beast-part { display: grid; gap: 0.75rem; }
+.beast-traits { margin: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 0.75rem; }
+.beast-traits dt { color: var(--muted); font-size: 0.8125rem; }
+.beast-traits dd { margin: 0; font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.beast-tack { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.25rem; margin-top: 0.5rem; }
+.beast-tack button { display: grid; justify-items: center; gap: 0.125rem; min-width: 0; padding: 0.5rem 0.25rem; border: 0; border-radius: 2px; background: var(--ink); cursor: pointer; }
+.beast-tack button:disabled { cursor: default; color: var(--muted); }
+.beast-tack button:disabled canvas { opacity: 0.45; }
+.beast-tack button[aria-pressed='true'] { background: var(--raise); box-shadow: inset 0 -3px var(--lamp); }
+.beast-tack canvas { width: 3rem; image-rendering: pixelated; }
+.beast-tack small { font-size: 0.8125rem; color: var(--muted); }
+.beast-tack button[aria-pressed='true'] small { color: var(--text); }
+.beast-name { display: grid; grid-template-columns: 1fr auto; gap: 0.625rem; align-items: end; }
+.beast-last { justify-self: start; }
+
+/* A sheet of paper that was folded four times to fit a ring on a leg. */
+.letters { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.letter { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; color: var(--ink); overflow-wrap: anywhere; background:
+  linear-gradient(90deg, transparent calc(50% - 1px), rgb(12 43 51 / 14%) 0 50%, transparent 0),
+  linear-gradient(transparent calc(50% - 1px), rgb(12 43 51 / 14%) 0 50%, transparent 0), var(--text); }
+.letter header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.letter time, .letter small, .letter > span { font-size: 0.8125rem; color: #33555a; }
+.letter p { font: 1.1875rem/1.4 var(--names); white-space: pre-wrap; }
+.letter-sent { background: none; color: var(--text); box-shadow: inset 2px 0 var(--contour); }
+.letter-sent :is(time, small) { color: var(--muted); }
+.letter-form { display: grid; gap: 1rem; justify-items: start; }
+.letter-blank { width: 100%; }
+.letter-blank textarea { width: 100%; resize: none; padding: 0; border: 0; background: none; color: var(--ink); font: 1.1875rem/1.4 var(--names); }
+.letter-blank:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.letter-blank textarea:focus-visible { outline: none; }
+.beast-whistle { background: var(--ink); font-weight: 400; }
+.beast-breath { width: 12.5rem; }

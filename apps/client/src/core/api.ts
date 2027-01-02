@@ -22,7 +22,7 @@ export type Params = Record<string, string | number>;
 
 /** Places of the HUD. Lot K owns the arrangement; each place stacks its entries by `order`. */
 export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre' | /** Full width along the bottom edge: the dial */ 'dock';
-export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean };
+export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean; /** Only in the menu of what was touched: never the main button, nor the action key */ aside?: boolean };
 export type View = { /** World position at the centre of the visible part of the world */ centre: Pos; /** Pixels per tile */ scale: number; width: number; height: number };
 
 export type ClientContext = {
@@ -65,7 +65,7 @@ export type ClientContext = {
   readonly ui: {
     hud(slot: HudSlot, entry: { order: number; component: ComponentType; /** Hidden until the player owns an object that gives it */ needs?: Readout }): void;
     /** A sheet on a phone, a side panel on a computer. One at a time. It gets a button in the bar when it has an icon. */
-    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout }): void;
+    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout; /** Shown while this is true, even without what `needs` asks for */ or?: ReadonlySignal<boolean> }): void;
     open(id: string): void;
     close(): void;
     readonly opened: ReadonlySignal<string | undefined>;
@@ -74,6 +74,8 @@ export type ClientContext = {
     /** Asks before something that cannot be undone. Texts already translated. False when the player backs out. */
     confirm(question: Question): Promise<boolean>;
     toast(level: ServerMessages['toast']['level'], key: string, params?: Params): void;
+    /** Refusals of the gateway (`error`): return true when a form has shown this one beside the hand, and no toast repeats it. */
+    refusal(take: (code: string) => boolean): void;
   };
   /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
   actions(provider: (entity: ClientEntity) => Action[]): void;
@@ -98,6 +100,10 @@ export type ClientContext = {
      * their `light` is already there, and the lamp of each player too.
      */
     light(at: Vec, tiles: number, /** 0..1 */ strength?: number): void;
+    /** What a player carries to see with. Undefined: as the others say, or the lamp everybody has. The last one to answer wins. */
+    lamp(of: (player: ClientEntity) => { tiles: number; /** 0..1 */ strength: number } | undefined): void;
+    /** Roofs a lot draws itself, by tile `x,y`: light stops at those that are shut, rain at those that are lifted. Call it when they change. */
+    roofed(shut: ReadonlySet<string>, under: readonly Vec[]): void;
     /** Debris, sparks, splashes. Nothing with reduced motion. */
     burst(at: Vec, burst: Burst): void;
     /** Pushes the camera by so many pixels, 3 at most, and lets it come back: the weight of a blow. Nothing with reduced motion. */

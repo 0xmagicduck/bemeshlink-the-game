@@ -118,6 +118,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       onLevel: (hook) => void hooks.level.push(hook),
       onUnload: (hook) => void hooks.zoneUnload.push(hook),
       list: () => world.zones.values(),
+      level: (zone, level) => core.zones.level(zone, level),
       data: (zone: Zone, init) => ((zone as OwnedZone).data[lot] ??= init()) as never,
       *entities(zone) {
         for (const e of world.entities.values()) if (!e.ghost && e.zone === zone.id) yield e;
@@ -140,6 +141,11 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       get: (id) => world.players.get(id),
       list: () => world.players.values(),
       teleport: (player, to) => players.teleport(owned(player) as PlayerEnt, to),
+      rename: (player, name) => {
+        const p = owned(player) as PlayerEnt;
+        p.name = name;
+        world.set(p, { name });
+      },
       evict: (id) => players.evict(id),
       kick: (account, reason) => bus.broadcast('session.kick', { account, reason }),
     },
@@ -151,7 +157,7 @@ export function createContext(core: Core, lot: Lot): ServerContext {
     toast: (player, level, key, params) => core.toast(player, level, key, params),
 
     inventory: inventory.api,
-    events: { on: (name, handler) => push(hooks.events, name, handler as never), emit: (name, data) => core.emit(name, data) },
+    events: { on: (name, handler, last) => push(last ? hooks.lastEvents : hooks.events, name, handler as never), emit: (name, data) => core.emit(name, data) },
     bus: {
       on: (name, handler) => bus.on(`lot:${name}`, handler as never),
       send: (to, name, data) => {

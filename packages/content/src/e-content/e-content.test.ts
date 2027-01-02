@@ -16,7 +16,7 @@ const keys = (list: readonly { key: string }[]): string[] => list.map((d) => d.k
 const all = reachable();
 /** Objects that come with the map of lot A. Once its twelve landscapes are there, each of them has to exist. */
 const LOT_A = new Set(['fallen-branch', 'bush', 'tree', 'herbs', 'nettle', 'mushroom', 'reeds', 'driftwood', 'pine', 'birch', 'dead-tree', 'hedge', 'berry-bush', 'wild-wheat', 'heather', 'shells', 'dry-scrub', 'boulder', 'ore-clay', 'ore-copper', 'ore-tin', 'ore-iron', 'ore-galena', 'ore-flint', 'ore-silver', 'ore-coal', 'ore-quartz', 'car-wreck', 'rubble', 'scrap-heap', 'lamp-post', 'barrel']);
-/** Money: lot N says how it is made. Until then merchants pay with it. */
+/** Money: lot N says how it is made. */
 const MONEY = 'charged-cell';
 
 test('there is enough of everything', () => {
@@ -35,7 +35,7 @@ test('there is enough of everything', () => {
 });
 
 test('everything can be had from nothing: no item, recipe, structure or vehicle waits for itself', () => {
-  expect(keys(items.list).filter((k) => !all.items.has(k) && k !== MONEY)).toEqual([]);
+  expect(keys(items.list).filter((k) => !all.items.has(k))).toEqual([]);
   expect(keys(recipes.list).filter((k) => !all.recipes.has(k))).toEqual([]);
   expect(keys(structures.list).filter((k) => !all.structures.has(k))).toEqual([]);
   expect(keys(vehicles.list).filter((k) => !all.vehicles.has(k))).toEqual([]);
@@ -133,7 +133,8 @@ test('everything has a name and a line of its own in both languages', () => {
     expect(d.name.fr === d.name.en && !SAME.has(d.key), d.key).toBe(false);
     expect(d.desc!.fr === d.desc!.en, d.key).toBe(false);
   }
-  const named = [items.list, structures.list, vehicles.list, mobs.list, bosses.list, content.animals.list, merchants.list, skills.list].flat() as { key: string; name: Localized; desc?: Localized }[];
+  // A thing one carries and puts down keeps its name and its line.
+  const named = [items.list.filter((i) => !i.places || i.places !== i.key), structures.list, vehicles.list, mobs.list, bosses.list, content.animals.list, merchants.list, skills.list].flat() as { key: string; name: Localized; desc?: Localized }[];
   const twice = (list: string[]): string[] => list.filter((n, i) => list.indexOf(n) !== i);
   for (const lang of ['fr', 'en'] as const) {
     expect(twice(named.map((d) => d.name[lang].toLowerCase())), lang).toEqual([]);
@@ -143,10 +144,10 @@ test('everything has a name and a line of its own in both languages', () => {
 });
 
 test('every item is for something', () => {
-  const used = new Set([...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
+  const used = new Set([...content.grounds.list.flatMap((g) => (g.covering ? [{ item: g.covering, qty: 1 }] : [])), ...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
   const direct = ['tool', 'weapon', 'ammo', 'armor', 'consume', 'battery', 'radio', 'teaches', 'plants', 'places', 'bagSlots', 'readouts', 'fuelWh'] as const;
   const eaten = new Set(content.animals.list.flatMap((a) => a.eats));
-  const tagged = ['dye', 'money', ...eaten];
+  const tagged = ['dye', 'money', 'tack', ...eaten];
   // Those without a field in `ItemDef` need a line in a table that says what they do.
   const told = new Set([RADIO_PARTS, MODULE_EFFECTS, REPAIR_KITS, FILLS].flatMap((t) => Object.keys(t)));
   const idle = items.list.filter((i) => !used.has(i.key) && !direct.some((k) => i[k] !== undefined) && !told.has(i.key) && !i.tags?.some((t) => tagged.includes(t)));
@@ -167,10 +168,12 @@ test('every made thing finds a buyer', () => {
 
 test('no loop makes value: whatever is made holds no more matter than what went in, and sells below its price', () => {
   // Matter never grows, whichever recipes follow each other.
-  // Only what this lot prices: `matterOf` knows nothing of the things of others.
-  for (const r of recipes.list.filter((r) => [...r.output, ...r.input].every((c) => matterOf(c.item) !== undefined))) {
-    const sum = (list: Count[]): number => list.reduce((n, c) => n + (matterOf(c.item) ?? Number.NaN) * c.qty, 0);
-    expect(sum(r.output), r.key).toBeLessThanOrEqual(sum(r.input) + 1e-9);
+  const sum = (list: Count[], of: (key: string) => number | undefined): number => list.reduce((n, c) => n + (of(c.item) ?? Number.NaN) * c.qty, 0);
+  const value = (key: string): number | undefined => items.need(key).value;
+  for (const r of recipes.list) {
+    // `matterOf` knows nothing of the things of other lots: these must not be worth making from what a merchant sells, for a merchant who buys.
+    if ([...r.output, ...r.input].every((c) => matterOf(c.item) !== undefined)) expect(sum(r.output, matterOf), r.key).toBeLessThanOrEqual(sum(r.input, matterOf) + 1e-9);
+    else expect(sum(r.output, value) * BUY_RATE, r.key).toBeLessThan(sum(r.input, value) * SELL_RATE);
   }
   // Labour adds a bounded share, smaller than what separates the two prices of a merchant.
   expect(Math.max(...LABOUR) * BUY_RATE).toBeLessThan(SELL_RATE);
