@@ -196,10 +196,11 @@ test('a clan, an alliance, a war, a raid, and somebody shown the door', async ({
   // Until the first day, the one who declared it may still call it off; the other one can only give in.
   await expect(button(ada, 'Retirer la déclaration')).toBeVisible();
   await expect(button(cara, 'Se rendre')).toBeVisible();
-  await cara.command('radio.test', 'place', 'plank-chest', 1, 0);
+  // Out of the land of Ada, where she could take it down without a war.
+  await cara.command('radio.test', 'place', 'plank-chest', 12 + 3, 0);
   const chest = await structure(ada, 'plank-chest');
   await ada.command('clan.raid', chest);
-  await expect(ada.page.getByText('On n’abat pas ces murs sans une guerre déclarée.')).toBeVisible();
+  await expect(ada.page.getByText('Votre clan n’est pas en guerre avec celui-ci. Ce mur ne cède pas.')).toBeVisible();
   expect(await ada.sees(chest)).toBe(true);
   await ada.command('clock', 1, 1445);
   await expect(sheet(ada).getByText(/^Raids ouverts encore .* jusqu’à .* chez vous/)).toBeVisible();
