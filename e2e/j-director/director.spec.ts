@@ -27,14 +27,26 @@ test('a silent station is read, fed from the bag, and speaks', async ({ page }) 
   await expect(sheet.getByRole('button', { name: 'Donner' })).toHaveCount(0);
   await shot(page, 'silent');
   for (const [key, total] of NEEDS) for (let n = total; n > 0; n -= 20) await p.command('give', content.items.need(key).id, Math.min(n, 20));
-  for (const [key] of NEEDS) {
+  for (const [key, total] of NEEDS) {
     const name = content.items.need(key).name.fr;
     const row = sheet.getByRole('listitem').filter({ hasText: name });
-    await sheet.getByRole('button', { name: `Donner : ${name}` }).click();
+    const give = sheet.getByRole('button', { name: `Donner : ${name}` });
+    await expect(row).toContainText(`vous en portez ${total}`);
+    if (key === 'plank') {
+      // Counted before the station has answered, and the keyboard is not lost: the next thing to give is under it.
+      const shown = await give.evaluate(async (button: HTMLButtonElement) => {
+        const li = button.closest('li')!;
+        button.focus();
+        button.click();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return [li.textContent, li.className, document.activeElement?.getAttribute('aria-label')];
+      });
+      expect(shown).toEqual([expect.stringContaining('30 sur 30'), expect.stringContaining('station-given'), 'Donner : Clous']);
+    } else await give.click();
     if (key === 'glass') await shot(page, 'giving');
     if (key !== NEEDS.at(-1)![0]) await expect(row.getByRole('button')).toHaveCount(0);
   }
-  await expect(sheet.getByText('La station parle, et personne ne répond.')).toBeVisible();
+  await expect(sheet.getByText('La station parle, et personne ne répond.')).toBeFocused();
   await expect(sheet.getByRole('listitem')).toHaveCount(0);
   // The last sheet is pinned by itself.
   await expect(sheet.getByText('Namur', { exact: false }).last()).toBeVisible({ timeout: 10_000 });

@@ -1,16 +1,20 @@
 import { content } from '@bml/content';
+import { INDOORS } from '@bml/content/e-content/sources';
 import { NEEDS } from '@bml/content/j-director/cities';
-import { DAY_MS, type Pos, type Replicas, SEASON_MS, type ServerMessages, type Vec, ZONE_TILES, distance, footprint, haze, reaches, regionOf, tileKey, tileOf, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { DAY_MS, type ObjectDef, type Pos, type Replicas, SEASON_MS, type ServerMessages, type Vec, ZONE_TILES, distance, footprint, haze, reaches, regionOf, tileKey, tileOf, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { covers } from '@bml/shared/rules/j-director/index';
 import type { Entity, Player, ServerModule, Zone } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { rollLoot } from '../a-world/index.ts';
+import { PAGE } from './boards.ts';
 import { CITIES, NEIGHBOURS, neighbours, directorService, nearby, nearest } from './service.ts';
 
 declare module '@bml/shared/registry' {
   interface Effects {
     /** Test mode: tells the director where the player who asks stands. */
     'director.test': { what: string; args: string[] };
+    /** To a building outside this process: its owner is beside it, on this side of the border. */
+    'director.visited': { by: number };
   }
 }
 
@@ -26,13 +30,14 @@ type ZoneData = {
 type PlayerData = { felt: Record<string, number> };
 type StructureData = { /** Last time its owner was near */ kept: number; city?: number };
 
-const MINUTE_MS = DAY_MS / 1440;
-/** What never grows again where it stood opens elsewhere after this. */
+/** What opens elsewhere after this, once it is exhausted: ore, dead wood, what lies about outdoors. The rest comes back where it stood, with the season. */
 const MOVES = new Set(['mining', 'woodcutting', 'foraging']);
 const MOVE_DAYS = 6;
+/** Between two tries, when the place is taken or none is found. */
+const RETRY_MS = DAY_MS / 8;
 /** Nothing grows, falls or opens under the eyes of somebody. */
 const UNSEEN = 20;
-/** Spots remembered in a zone: beyond, the oldest come back first. */
+/** Spots remembered in a zone: beyond, the oldest come back first, seen or not. */
 const KEPT = 6000;
 /** Real time. */
 const WORK_MS = 3000;
@@ -40,6 +45,8 @@ const REPORT_MS = 30_000;
 const DECAY_MS = 60_000;
 /** An owner who passes at this distance looks after what he built. */
 const CARE = 48;
+/** The date of his last visit is written again after this long only: a base would otherwise be saved whole every minute. */
+const VISIT_MS = DAY_MS;
 /** From the first crack to the ground, as a share of the time it had held. */
 const RUIN = 0.5;
 /** Nobody builds across a street while there is a square next to it. */
@@ -72,20 +79,22 @@ export const module: ServerModule = {
       c[key] = (c[key] ?? 0) + 1;
       counts.set(zone, c);
     }
-    ctx.events.on('mob.killed', ({ mob, boss, at }) => count(at, `${boss ? 'boss' : 'killed'}:${mob}`));
+    const moves = ({ key, gather }: ObjectDef): boolean => !!gather && MOVES.has(gather.skill) && !INDOORS.has(key);
+    // Deaths are not counted here: lot H sends its own with `report`.
     ctx.events.on('object.gathered', ({ object, at }) => {
       count(at, `gathered:${object}`);
       const def = content.objects.get(object);
       const zone = loaded.get(zoneIdAt(at.x, at.y));
-      const tile = ctx.tiles.get(at.x, at.y, at.level);
-      // Under the ground, veins belong to the mines.
-      if (!def?.gather || !zone || !tile || at.level < 0) return;
-      const minutes = def.gather.regrowMinutes;
-      const wait = minutes !== undefined ? minutes * MINUTE_MS : MOVES.has(def.gather.skill) ? MOVE_DAYS * DAY_MS : SEASON_MS;
+      const [x, y] = [Math.floor(at.x), Math.floor(at.y)];
+      const tile = ctx.tiles.get(x, y, at.level);
+      // What grows again by itself is brought back by lot G, and veins under the ground by lot P.
+      if (!def?.gather || def.gather.regrowMinutes !== undefined || !zone || !tile || at.level < 0) return;
+      // One piece of it: the rest still stands.
+      if (tile.object === def.id) return;
       const d = data(zone);
-      const key = String(tileKey(Math.floor(at.x), Math.floor(at.y), at.level));
+      const key = String(tileKey(x, y, at.level));
       delete d.gone[key];
-      d.gone[key] = [tile.ground, def.id, now() + wait / level(zone.id).resources];
+      d.gone[key] = [tile.ground, def.id, now() + (moves(def) ? MOVE_DAYS * DAY_MS : SEASON_MS) / level(zone.id).resources];
       const keys = Object.keys(d.gone);
       if (keys.length > KEPT) back(d, keys.reduce((a, b) => (d.gone[b]![2] < d.gone[a]![2] ? b : a)), true);
       ctx.touch(zone);
@@ -96,26 +105,32 @@ export const module: ServerModule = {
     /** One thing comes back, here or elsewhere, unless somebody made something of the place. Nobody must be looking. */
     function back(d: ZoneData, key: string, force = false): void {
       const at = tileOf(Number(key));
-      const [ground, object, due] = d.gone[key]!;
+      const [ground, object] = d.gone[key]!;
       const tile = ctx.tiles.get(at.x, at.y, at.level);
       // That level sleeps.
       if (!tile) return;
       if (!force && !alone(at)) return;
       delete d.gone[key];
-      const { key: name, gather } = content.objects.byId(object)!;
-      const left = gather?.leaves ? content.objects.get(gather.leaves)?.id : 0;
-      const same = tile.ground === ground && (tile.object === 0 || tile.object === left) && !ctx.ask('claim', at);
-      if (gather?.regrowMinutes === undefined && gather && MOVES.has(gather.skill)) {
+      const def = content.objects.byId(object);
+      if (!def || tile.object === object) return;
+      if (moves(def)) {
         const to = elsewhere(at, ground);
         if (to) ctx.tiles.set({ ...to, object });
-        else d.gone[key] = [ground, object, due + DAY_MS];
+        else d.gone[key] = [ground, object, now() + RETRY_MS];
         return;
       }
-      if (!same || !free(at)) return;
+      const left = def.gather?.leaves ? content.objects.get(def.gather.leaves)?.id : 0;
+      // Somebody made something of the place.
+      if (tile.ground !== ground || (tile.object !== 0 && tile.object !== left) || ctx.ask('claim', at) || ctx.entities.structuresAt(at.x, at.y, at.level).length) return;
+      if (!free(at)) {
+        // A beast, or something dropped: it will not stay for ever.
+        d.gone[key] = [ground, object, now() + RETRY_MS];
+        return;
+      }
       ctx.tiles.restore(at.x, at.y, at.level);
       const there = ctx.tiles.get(at.x, at.y, at.level)!;
       // It was not the first thing there: a tree somebody had planted.
-      if (content.objects.byId(there.object)?.key !== name || there.ground !== ground) ctx.tiles.set({ ...at, ground, object });
+      if (there.object !== object || there.ground !== ground) ctx.tiles.set({ ...at, ground, object });
     }
     /** The same ground, not far, in the open, closing nothing. */
     function elsewhere(from: Pos, ground: number): Pos | undefined {
@@ -133,23 +148,40 @@ export const module: ServerModule = {
 
     // ---- What falls apart ---------------------------------------------------------------------------------------------------
     /** What nobody looks after goes back to the ground. Inside a claim, its upkeep answers for it. */
+    const mates = (owner: number, by: number): boolean => {
+      const clan = ctx.replica('member').get(owner)?.clan;
+      return owner === by || (clan !== undefined && ctx.replica('member').get(by)?.clan === clan);
+    };
+    function visit(e: Entity): void {
+      const d = own(e);
+      if (now() - d.kept < VISIT_MS) return;
+      d.kept = now();
+      ctx.touch(e);
+    }
+    /** What people here have built on the other side of a border: the process that holds it does not see them. On their level only. */
+    function lookAfter(): void {
+      for (const p of ctx.players.list()) for (const e of ctx.entities.near(p.pos, CARE, 'structure')) {
+        const owner = e.ghost ? e.comps.build?.owner : undefined;
+        if (owner !== undefined && content.structures.byId(e.def)?.decayDays && mates(owner, p.id)) ctx.effect(e.id, 'director.visited', { by: p.id });
+      }
+    }
+    ctx.onEffect('director.visited', (e, { by }) => {
+      if (e.kind === 'structure' && e.comps.build?.owner !== undefined && mates(e.comps.build.owner, by)) visit(e);
+    });
     function decay(zone: Zone): void {
       const people = [...ctx.players.list()];
       for (const e of ctx.zones.entities(zone)) {
         const days = e.kind === 'structure' ? content.structures.byId(e.def)?.decayDays : undefined;
         const { build, hp } = e.comps;
         if (!days || !build || build.owner === undefined || e.frozen) continue;
-        const clan = ctx.replica('member').get(build.owner)?.clan;
-        let first = false;
-        const d = ctx.data<StructureData>(e, () => ((first = true), { kept: now() }));
-        if (first || ctx.ask('claim', e.pos) || people.some((p) => (p.id === build.owner || (clan !== undefined && ctx.replica('member').get(p.id)?.clan === clan)) && distance(p.pos, e.pos) <= CARE)) {
-          d.kept = now();
-          ctx.touch(e);
-        }
+        // Seen for the first time.
+        const d = ctx.data<StructureData>(e, () => (ctx.touch(e), { kept: now() }));
+        if (ctx.ask('claim', e.pos) || people.some((p) => mates(build.owner!, p.id) && distance(p.pos, e.pos) <= CARE)) visit(e);
         const worn = Math.min(Math.max((now() - d.kept) / DAY_MS / days - 1, 0) / RUIN, 1);
         const cracks = Math.round(worn * 100);
         if (cracks !== build.decay) ctx.entities.set(e, { build: { ...build, decay: cracks } });
-        if (worn === 1 && hp) ctx.effect(e.id, 'damage', { amount: Math.ceil(hp.max / 10), kind: 'blunt', direct: true });
+        // Not at the round that finds it so: its owner may just be back, on the other side of a border.
+        if (build.decay === 100 && worn === 1 && hp) ctx.effect(e.id, 'damage', { amount: Math.ceil(hp.max / 10), kind: 'blunt', direct: true });
       }
     }
     /** What was left behind in the houses changes with the seasons: whoever comes back finds something else. */
@@ -263,7 +295,6 @@ export const module: ServerModule = {
     ctx.intent('chronicle.read', async (p, { before }) => {
       const here = at(p);
       if (!here) return away(p);
-      const PAGE = 20;
       const { rows } = await ctx.db.query<{ id: string; at: string; text: ServerMessages['chronicle']['entries'][number]['text'] }>(
         `SELECT id, at, text FROM chronicle WHERE (region = ANY($1) OR (wide AND $2)) AND ($3::bigint IS NULL OR (at, id) < (SELECT at, id FROM chronicle WHERE id = $3)) ORDER BY at DESC, id DESC LIMIT ${PAGE + 1}`,
         [nearby(here.region), (stationOf(here.id)?.linked.length ?? 0) > 0, before ?? null],
@@ -279,8 +310,9 @@ export const module: ServerModule = {
       const left = need < 0 || !s || s.on ? 0 : NEEDS[need]![1] - s.done[need]!;
       const give = Math.min(qty, stack?.qty ?? 0, left);
       if (!box || give <= 0) return ctx.toast(p.id, 'warning', 'city.useless');
-      ctx.inventory.takeSlot(box, slot, give);
-      ctx.mail({ service: 'director' }, 'director.supply', { city, need, qty: give, at: { ...p.pos } });
+      // Whole, with its wear and its charge: what is too much comes back as it was.
+      const taken = ctx.inventory.takeSlot(box, slot, give)!;
+      ctx.mail({ service: 'director' }, 'director.supply', { city, need, stack: taken, at: { ...p.pos } });
       reading.set(p.id, city);
     });
     // Told in every process: a city is known once its first state has been read.
@@ -295,17 +327,13 @@ export const module: ServerModule = {
     // ---- The sky ------------------------------------------------------------------------------------------------------------
     /** Events that change the weather: read for every player and every station, many times a second. */
     let skies: (Replicas['worldEvent'] & { celsius: number; haze: boolean })[] = [];
-    /** The dust of the last weeks, kept after the event: a base asleep counts later what its panels gave meanwhile. */
-    const veils = new Map<string, Replicas['worldEvent'] & { loss: number }>();
+    // Those of the last season too: a base asleep counts later what its panels gave meanwhile.
     haze.at = (t, x, y) => {
       let loss = 0;
-      for (const e of veils.values()) if (covers(e, { x, y }, t)) loss = Math.max(loss, e.loss);
+      for (const e of ctx.replica('j-director.veil').values()) if (covers(e, { x, y }, t)) loss = Math.max(loss, e.loss);
       return loss;
     };
-    ctx.replica('worldEvent').onChange((key, value) => {
-      const powerLoss = value && content.events.get(value.event)?.effects.powerLoss;
-      if (powerLoss) veils.set(key, { ...value, loss: (powerLoss * value.power) / 255 });
-      for (const [id, e] of veils) if (now() - e.endsAt > SEASON_MS) veils.delete(id);
+    ctx.replica('worldEvent').onChange(() => {
       skies = [...ctx.replica('worldEvent').values()].flatMap((e) => {
         const { celsius = 0, powerLoss = 0 } = content.events.get(e.event)?.effects ?? {};
         return celsius || powerLoss ? [{ ...e, celsius: Math.round((celsius * e.power) / 255), haze: powerLoss > 0 }] : [];
@@ -353,6 +381,7 @@ export const module: ServerModule = {
       }
       if (t - reported >= REPORT_MS) {
         reported = t;
+        lookAfter();
         // Somebody walking there is enough to wake a region.
         for (const p of ctx.players.list()) counts.set(zoneIdAt(p.pos.x, p.pos.y), counts.get(zoneIdAt(p.pos.x, p.pos.y)) ?? {});
         for (const [zone, c] of counts) director.cast('report', { zone, counts: c });
@@ -385,9 +414,10 @@ export const module: ServerModule = {
         if (zone?.id !== town.zone) void ctx.players.teleport(p, { ...town.pos, level: 0 });
         else if (e && !near(p, e)) void ctx.players.teleport(p, { x: e.pos.x + 1, y: e.pos.y + STATION.size.h + 0.3, level: 0 });
       } else if (what === 'work' && zone) {
+        lookAfter();
         for (const key of Object.keys(data(zone).gone)) if (data(zone).gone[key]![2] <= now()) back(data(zone), key, true);
         decay(zone);
-        reported = decayed = 0;
+        reported = decayed = -Infinity;
       } else director.cast('director.test', { what, args, at: { x: p.pos.x, y: p.pos.y } });
     });
   },

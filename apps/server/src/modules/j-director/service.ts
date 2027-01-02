@@ -1,11 +1,12 @@
 import { content } from '@bml/content';
 import { NEEDS, STATIONS } from '@bml/content/j-director/cities';
-import { DAY_MS, type I18nText, type Pos, type Replicas, type Vec, distance, hash, lonLatToTile, regionOf, seasonAt, zoneIdAt } from '@bml/shared';
+import { DAY_MS, SEASON_MS, type I18nText, type ItemStack, type Pos, type Replicas, type Vec, distance, hash, lonLatToTile, regionOf, seasonAt, weatherAt, zoneIdAt } from '@bml/shared';
 import { LORA_KHZ } from '@bml/shared/rules/d-radio/lora';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { EVENT_TILES, REGIONS, REGION_TILES } from '@bml/shared/rules/j-director/index';
 import type { ServerContext, ServiceHandle } from '../../core/api.ts';
 import { textOf } from '../../core/core.ts';
+import { createBoards } from './boards.ts';
 import { type Fact, FORCES, type Force, type Push, type Region, STEP_MS, around, pressure, regionAt, settle, shown, step } from './world.ts';
 
 declare module '@bml/shared/registry' {
@@ -16,15 +17,17 @@ declare module '@bml/shared/registry' {
   interface Replicas {
     /** A station, for the process that holds its zone. `done`: what it has received, in the order of `NEEDS`. */
     'j-director.station': { city: number; on: boolean; done: number[]; /** Neighbours it has a way to. Not all of its network: those its board shows */ linked: number[] };
+    /** Dust over a region: share of the sun it hides. Kept for a season once it is over, for whoever counts later what panels gave. */
+    'j-director.veil': Pick<Replicas['worldEvent'], 'startsAt' | 'endsAt' | 'zone' | 'radius'> & { loss: number };
   }
   interface Mail {
     /** To the director: what somebody brought to a station where he stands. */
-    'director.supply': { city: number; need: number; qty: number; at: Pos };
+    'director.supply': { city: number; need: number; stack: ItemStack; at: Pos };
   }
 }
 
 type City = { id: number; name: string; pos: Vec; zone: number; region: number; node: number; voice: number; done: number[]; repaired?: number; connected?: number; linked: number[]; /** Checks missed in a row */ missed: number; spoke: number; sent: number };
-type Spell = Replicas['worldEvent'] & { /** Who held the region when they came */ data: { told?: boolean } };
+type Spell = Replicas['worldEvent'] & { /** Who held the region when they came */ data: { told?: boolean; /** Kept for its dates */ over?: boolean } };
 type Note = { id: number; at: number; text: I18nText; region?: number; wide: boolean };
 type State = { at: number; regions: [number, Region][] };
 
@@ -53,9 +56,14 @@ const WORLD_CHANCE = 1 / 84;
 const FORGET_MS = 30 * DAY_MS;
 /** Kept in memory, for the voices of the stations. */
 const RECENT = 200;
+/** Read again at the start: the last page of every board. */
+const PINNED = 2000;
+/** Strength of an event, out of 255. */
+const POWER = [170, 255] as const;
+/** Degrees without which a frost or a heatwave is not one: see `bites`. */
+const FROST = 0;
+const HEAT = 28;
 const MARCH: Record<string, Force> = { 'march-drifters': 'drifters', 'march-mutes': 'mutes', 'march-machine': 'machine' };
-/** Several ways to say each thing: `texts.ts` of the client has as many. */
-export const WAYS = 3;
 
 /** Nine squares around: what people of a town call "around here". */
 export const nearby = (region: number): number[] => [region, ...around(region), ...[-1, 1].flatMap((dy) => [-1, 1].map((dx) => regionAt((region % REGIONS) + dx, Math.floor(region / REGIONS) + dy)))];
@@ -71,6 +79,8 @@ export const nearest = (to: Vec): (typeof CITIES)[number] => CITIES.reduce((a, b
 const ALIVE = new Set(CITIES.flatMap((c) => nearby(c.region)));
 /** The town a region is called after. None: nobody is there to tell. */
 const NAMED = new Map(CITIES.map((c) => [c.region, nearest(middle(c.region)).name]));
+/** Towns whose board tells the news of a region. */
+const READERS = new Map([...ALIVE].map((id) => [id, CITIES.filter((c) => nearby(c.region).includes(id)).map((c) => c.id)]));
 /** Towns from the closest to the farthest. */
 export const closest = (to: { id: number; pos: Vec }): (typeof CITIES)[number][] => CITIES.filter((c) => c.id !== to.id).toSorted((a, b) => metresBetween(a.pos, to.pos) - metresBetween(b.pos, to.pos));
 
@@ -78,11 +88,20 @@ const first = new Map(CITIES.map((c) => [c.id, new Set(closest(c).slice(0, NEIGH
 /** Towns a station looks for a way to. Mutual: a town alone by the sea is not among the nearest of its nearest, and one would call the other lost. */
 export const neighbours = (c: { id: number; pos: Vec }): (typeof CITIES)[number][] => closest(c).filter((o) => first.get(c.id)!.has(o.id) || first.get(o.id)!.has(c.id));
 
+/** Would it be felt there in the day to come, even at its weakest? No river bears anybody in Dakar. */
+export function bites(event: 'cold-snap' | 'heat-wave', t: number, { x, y }: Vec): boolean {
+  const day = Array.from({ length: 12 }, (_, n) => weatherAt(t + (n * DAY_MS) / 12, x, y).celsius);
+  const change = (content.events.need(event).effects.celsius! * POWER[0]) / 255;
+  return event === 'cold-snap' ? Math.min(...day) + change < FROST : Math.max(...day) + change >= HEAT;
+}
+
 export function directorService(ctx: ServerContext): void {
   let handle!: ServiceHandle;
   let cities = new Map<number, City>();
   let regions = new Map<number, Region>();
   let spells = new Map<number, Spell>();
+  /** Events that are over and that somebody may still have to count: see `j-director.veil`. */
+  let past = new Map<number, Spell>();
   let recent: Note[] = [];
   let at = 0;
   let looked = 0;
@@ -92,21 +111,20 @@ export function directorService(ctx: ServerContext): void {
   const dirty = { cities: new Set<number>(), spells: new Set<number>(), notes: [] as Note[], state: false };
   /** Last published, so that what does not move costs nothing. */
   let told = new Map<number, string>();
-  const ways = new Map<string, number>();
+  let boards = createBoards(READERS, ctx.rng);
   const now = (): number => ctx.clock.now();
   const radio = ctx.service('radio');
 
   // ---- What is told --------------------------------------------------------------------------------------------------
-  /** `key` has `WAYS` versions. */
-  function note(key: string, params: Parameters<typeof textOf>[1], where: { region?: number; wide?: boolean } = {}): void {
-    // Each in turn: twice the same sentence on one board, and nobody wrote it.
-    const way = ((ways.get(key) ?? ctx.rng.int(0, WAYS - 1)) + 1) % WAYS;
-    ways.set(key, way);
-    push(textOf(`${key}.${way + 1}`, params), where);
+  /** What the whole network reads is always written. Around a town, one would rather write nothing than the same thing again. */
+  function note(key: string, params: Parameters<typeof textOf>[1], where: { region?: number; wide?: boolean }): void {
+    const text = boards.choose(key, where, where.wide);
+    if (text) push(textOf(text, params), where);
   }
   function push(text: I18nText, { region, wide = false }: { region?: number; wide?: boolean } = {}): void {
     const entry: Note = { id: ctx.newId(), at: now(), text, wide, ...(region !== undefined && { region }) };
     dirty.notes.push(entry);
+    boards.pin(text.key, { ...(region !== undefined && { region }), wide });
     recent = [...recent, entry].slice(-RECENT);
   }
   function tell(f: Fact): void {
@@ -146,7 +164,7 @@ export function directorService(ctx: ServerContext): void {
     const def = content.events.need(event);
     const startsAt = Math.round(from);
     const s: Spell = {
-      id: ctx.newId(), event, startsAt, endsAt: startsAt + Math.round((hours ?? ctx.rng.int(...def.hours)) * HOUR_MS), power: ctx.rng.int(170, 255), radius: where === undefined ? 0 : EVENT_TILES, data: {},
+      id: ctx.newId(), event, startsAt, endsAt: startsAt + Math.round((hours ?? ctx.rng.int(...def.hours)) * HOUR_MS), power: ctx.rng.int(...POWER), radius: where === undefined ? 0 : EVENT_TILES, data: {},
       ...(where !== undefined && { zone: zoneIdAt(middle(where).x, middle(where).y) }),
     };
     spells.set(s.id, s);
@@ -154,9 +172,12 @@ export function directorService(ctx: ServerContext): void {
     return s;
   }
   const publicly = ({ data: _data, ...view }: Spell): Replicas['worldEvent'] => view;
+  const dust = (s: Spell): number => ((content.events.get(s.event)?.effects.powerLoss ?? 0) * s.power) / 255;
+  const veil = (s: Spell): Replicas['j-director.veil'] => ({ startsAt: s.startsAt, endsAt: s.endsAt, radius: s.radius, loss: dust(s), ...(s.zone !== undefined && { zone: s.zone }) });
   function save(s: Spell): void {
     dirty.spells.add(s.id);
     handle.publish('worldEvent', s.id, publicly(s));
+    if (dust(s)) handle.publish('j-director.veil', s.id, veil(s));
   }
   function draw(t: number): void {
     const soon = (): number => t + ctx.rng.int(2, 4) * HOUR_MS;
@@ -166,13 +187,20 @@ export function directorService(ctx: ServerContext): void {
       if (taken.has(id) || !(NAMED.has(id) || t - r.seen < 4 * DAY_MS) || !ctx.rng.chance(REGION_CHANCE)) continue;
       const season = seasonAt(t, middle(id).y);
       const weights: Record<string, number> = {
-        blackout: 1.2, 'cold-snap': { spring: 0.6, summer: 0, autumn: 1, winter: 1.6 }[season], 'heat-wave': { spring: 0.6, summer: 1.6, autumn: 0.3, winter: 0 }[season], 'good-season': season === 'winter' ? 0.2 : 1.2,
+        blackout: 1.2, 'good-season': season === 'winter' ? 0 : 1.2,
+        'cold-snap': bites('cold-snap', t, middle(id)) ? { spring: 0.6, summer: 0, autumn: 1, winter: 1.6 }[season] : 0,
+        'heat-wave': bites('heat-wave', t, middle(id)) ? { spring: 0.6, summer: 1.6, autumn: 0.3, winter: 0 }[season] : 0,
         ...Object.fromEntries(Object.entries(MARCH).map(([key, f]) => [key, pressure(regions, id, f)])),
       };
       start(ctx.rng.weighted(weights)!, id, soon());
     }
   }
   function turnPages(t: number): void {
+    for (const s of past.values()) if (t - s.endsAt > SEASON_MS) {
+      past.delete(s.id);
+      dirty.spells.add(s.id);
+      handle.publish('j-director.veil', s.id, undefined);
+    }
     for (const s of spells.values()) {
       const where = s.zone === undefined ? undefined : regionOf(s.zone);
       const city = where === undefined ? undefined : NAMED.get(where);
@@ -184,6 +212,10 @@ export function directorService(ctx: ServerContext): void {
       }
       if (t < s.endsAt) continue;
       spells.delete(s.id);
+      if (dust(s)) {
+        s.data.over = true;
+        past.set(s.id, s);
+      }
       dirty.spells.add(s.id);
       handle.publish('worldEvent', s.id, undefined);
       if (where === undefined) continue;
@@ -277,12 +309,12 @@ export function directorService(ctx: ServerContext): void {
       }
     }
   }
-  ctx.onMail('director.supply', (_to, { city, need, qty, at: where }) => {
+  ctx.onMail('director.supply', (_to, { city, need, stack, at: where }) => {
     const c = cities.get(city);
-    const [item, total] = NEEDS[need]!;
-    const used = c && c.repaired === undefined ? Math.min(qty, total - c.done[need]!) : 0;
+    const [, total] = NEEDS[need]!;
+    const used = c && c.repaired === undefined ? Math.min(stack.qty, total - c.done[need]!) : 0;
     // Somebody else brought the last one in the meantime: it is at their feet.
-    if (used < qty) ctx.mail({ zone: zoneIdAt(where.x, where.y) }, 'spill', { at: where, stacks: [{ item: content.items.need(item).id, qty: qty - used }] });
+    if (used < stack.qty) ctx.mail({ zone: zoneIdAt(where.x, where.y) }, 'spill', { at: where, stacks: [{ ...stack, qty: stack.qty - used }] });
     if (!c || !used) return;
     c.done[need]! += used;
     if (NEEDS.every(([, n], i) => c.done[i]! >= n)) repair(c);
@@ -291,8 +323,9 @@ export function directorService(ctx: ServerContext): void {
 
   // ---- Service -------------------------------------------------------------------------------------------------------
   const clear = (): void => {
-    [cities, regions, spells, told, recent, at, looked, turn] = [new Map(), new Map(), new Map(), new Map(), [], 0, 0, 0];
+    [cities, regions, spells, past, told, recent, at, looked, turn] = [new Map(), new Map(), new Map(), new Map(), new Map(), [], 0, 0, 0];
     Object.assign(dirty, { cities: new Set(), spells: new Set(), notes: [], state: false });
+    boards = createBoards(READERS, ctx.rng);
     running = false;
   };
   clear();
@@ -310,9 +343,11 @@ export function directorService(ctx: ServerContext): void {
       if (!r) dirty.cities.add(c.id);
     }
     for (const r of await all<{ id: Id; event: string; starts_at: Id; ends_at: Id; power: number; zone_id: Id | null; radius: number; data: Spell['data'] }>('SELECT * FROM world_events')) {
-      if (content.events.get(r.event)) spells.set(Number(r.id), { id: Number(r.id), event: r.event, startsAt: Number(r.starts_at), endsAt: Number(r.ends_at), power: r.power, radius: r.radius, data: r.data, ...(r.zone_id !== null && { zone: Number(r.zone_id) }) });
+      if (content.events.get(r.event)) (r.data.over ? past : spells).set(Number(r.id), { id: Number(r.id), event: r.event, startsAt: Number(r.starts_at), endsAt: Number(r.ends_at), power: r.power, radius: r.radius, data: r.data, ...(r.zone_id !== null && { zone: Number(r.zone_id) }) });
     }
-    recent = (await all<{ id: Id; at: Id; text: I18nText; region: number | null; wide: boolean }>(`SELECT * FROM chronicle ORDER BY at DESC, id DESC LIMIT ${RECENT}`)).map((r) => ({ id: Number(r.id), at: Number(r.at), text: r.text, wide: r.wide, ...(r.region !== null && { region: r.region }) })).toReversed();
+    const pinned = (await all<{ id: Id; at: Id; text: I18nText; region: number | null; wide: boolean }>(`SELECT * FROM chronicle ORDER BY at DESC, id DESC LIMIT ${PINNED}`)).map((r) => ({ id: Number(r.id), at: Number(r.at), text: r.text, wide: r.wide, ...(r.region !== null && { region: r.region }) })).toReversed();
+    for (const { text, ...where } of pinned) boards.pin(text.key, where);
+    recent = pinned.slice(-RECENT);
     const state = (await all<{ value: State }>("SELECT value FROM world_state WHERE key = 'j-director'"))[0]?.value;
     for (const [id, r] of state?.regions ?? []) regions.set(id, r);
     for (const id of ALIVE) region(id);
@@ -325,6 +360,7 @@ export function directorService(ctx: ServerContext): void {
       await load();
       running = true;
       handle.reset('worldEvent', [...spells].map(([id, s]) => [id, publicly(s)]));
+      handle.reset('j-director.veil', [...spells.values(), ...past.values()].filter(dust).map((s) => [s.id, veil(s)]));
       handle.reset('region', [...regions].map(([id, r]) => [id, shown(r, marching(id, now()))]));
       for (const [id, r] of regions) told.set(id, JSON.stringify(shown(r, marching(id, now()))));
       handle.reset('city', [...cities.values()].map((c) => [c.id, { id: c.id, connected: c.connected !== undefined }]));
@@ -354,13 +390,10 @@ export function directorService(ctx: ServerContext): void {
         r.seen = now();
         for (const [key, n] of Object.entries(counts)) {
           const [what, name = ''] = key.split(':');
-          if (what === 'gathered') r.got.gathered += n;
-          else if (what === 'boss') {
-            const boss = content.bosses.get(name);
-            if (boss && ALIVE.has(id)) note('chronicle.boss', { city: nearest(middle(id)).name, boss: { t: 'mob', v: boss.id } }, { region: id, wide: true });
-          } else if (what === 'killed') {
-            const faction = content.mobs.get(name)?.faction;
-            const force = FORCES.find((f) => f === faction);
+          if (what === 'gathered' || what === 'mined') r.got.gathered += n;
+          const mob = what === 'killed' ? content.mobs.get(name) : undefined;
+          if (mob) {
+            const force = FORCES.find((f) => f === mob.faction);
             if (force) r.got[force] = (r.got[force] ?? 0) + n;
             else r.got.hunted += n;
           }
@@ -390,7 +423,7 @@ export function directorService(ctx: ServerContext): void {
       copy() {
         if (!running || (!dirty.cities.size && !dirty.spells.size && !dirty.notes.length && !dirty.state)) return undefined;
         const copy = {
-          cities: [...dirty.cities].map((id) => structuredClone(cities.get(id)!)), spells: [...dirty.spells].map((id) => [id, structuredClone(spells.get(id))] as const), notes: dirty.notes,
+          cities: [...dirty.cities].map((id) => structuredClone(cities.get(id)!)), spells: [...dirty.spells].map((id) => [id, structuredClone(spells.get(id) ?? past.get(id))] as const), notes: dirty.notes,
           ...(dirty.state && { state: JSON.stringify({ at, regions: [...regions] } satisfies State) }),
         };
         Object.assign(dirty, { cities: new Set(), spells: new Set(), notes: [], state: false });

@@ -10,13 +10,16 @@
 .station-name small { display: block; font: 0.8125rem/1.15 var(--faces); color: var(--muted); }
 .station-name-here { font-size: 1.3125rem; }
 .station-name-unknown, .station-name-silent { color: var(--muted); }
-.station-state { margin: 1rem 0; }
+.station-state { margin: 1rem 0; text-wrap: pretty; }
+.station-state:focus, .station-needs:focus { outline: none; }
+.station-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .station-needs { list-style: none; margin: 0 0 1rem; padding: 0; }
 .station-needs li { display: flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; }
 .station-needs canvas { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
 .station-needs span { flex: 1; }
 .station-needs small { display: block; font-size: 0.8125rem; color: var(--muted); }
 .station-needs svg { fill: none; stroke: var(--lamp); stroke-width: 2; margin-right: 0.625rem; }
+.station-given small { color: var(--lamp); }
 .station-enough canvas, .station-enough span { opacity: 0.65; }
 .station h2 { margin-bottom: 0.75rem; }
 .station-day { margin-bottom: 1.25rem; }

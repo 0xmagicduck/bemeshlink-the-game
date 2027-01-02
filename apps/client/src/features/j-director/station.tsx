@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type ServerMessages, type Vec, ZONE_TILES, deltaX, zoneOrigin } from '@bml/shared';
+import { type ServerMessages, type Vec, deltaX } from '@bml/shared';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { nights } from '@bml/shared/rules/j-director/index';
 import type { Signal } from '@preact/signals';
@@ -7,18 +7,12 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
 import { drawContours } from '../../core/contours.ts';
 import { Button, Crease, Empty } from '../../core/kit.tsx';
+import { HEIGHT, layout, middle } from './around.ts';
 
 type City = ServerMessages['city.list']['cities'][number];
 export type Board = { cities: City[]; entries: ServerMessages['chronicle']['entries']; more: boolean };
 type Props = { ctx: ClientContext; board: Signal<Board> };
 
-const HEIGHT = 224;
-/** Towns that must be on the sheet; the others are if they happen to fit. */
-const SHOWN = 4;
-const middle = (cell: number): Vec => {
-  const o = zoneOrigin(cell);
-  return { x: o.x + ZONE_TILES / 2, y: o.y + ZONE_TILES / 2 };
-};
 /** Eighths of a turn from the east, clockwise. */
 const way = (from: Vec, to: Vec): number => ((Math.round((Math.atan2(to.y - from.y, deltaX(from.x, to.x)) / Math.PI) * 4) % 8) + 8) % 8;
 type State = 'here' | 'linked' | 'speaks' | 'silent' | 'unknown';
@@ -30,9 +24,10 @@ function Around({ ctx, cities }: { ctx: ClientContext; cities: City[] }) {
   const [width, setWidth] = useState(0);
   const here = cities[0]!;
   const centre = middle(here.cell);
-  const away = cities.slice(1, SHOWN + 1).map((c) => ({ x: Math.abs(deltaX(centre.x, middle(c.cell).x)), y: Math.abs(middle(c.cell).y - centre.y) }));
-  // Room is kept on the sides for the names.
-  const span = Math.max(8192, ...away.map((a) => Math.max(a.x / 0.34, (a.y * (width || 360)) / HEIGHT / 0.4)));
+  const { span, marks, names } = layout(cities.map((c) => {
+    const state = stateOf(c, here);
+    return { ...c, state, second: state === 'here' || state === 'unknown' ? '' : ctx.t(`city.map.${state}`) };
+  }), width);
   useLayoutEffect(() => {
     const c = canvas.current!;
     const size = (): void => setWidth(c.clientWidth);
@@ -51,42 +46,19 @@ function Around({ ctx, cities }: { ctx: ClientContext; cities: City[] }) {
     g.translate(0, (HEIGHT - width) / 2);
     drawContours(g, { x: centre.x - span / 2, y: centre.y - span / 2 }, span, width, { cell: span / 64, step: span > 60_000 ? 100 : 50, color: '#1f4c52', strong: '#2f6a6a' });
   }, [width, span, here.cell]);
-  const taken: [left: number, top: number, right: number, bottom: number][] = [];
-  const marks = cities.flatMap((c) => {
-    const at = middle(c.cell);
-    const [x, y] = [width / 2 + (deltaX(centre.x, at.x) / span) * width, HEIGHT / 2 + ((at.y - centre.y) / span) * width];
-    if (x < 8 || x > width - 8 || y < 14 || y > HEIGHT - 14) return [];
-    const state = stateOf(c, here);
-    taken.push([x - 7, y - 7, x + 7, y + 7]);
-    return [{ c, x, y, state }];
-  });
-  // Each name takes the first free side of its mark, without its state where there is no room for both: the mark tells it too.
-  const names = marks.flatMap((m) => {
-    const state = m.state === 'here' || m.state === 'unknown' ? '' : ctx.t(`city.map.${m.state}`);
-    for (const second of state ? [state, ''] : ['']) {
-      const w = Math.max(m.c.name.length * (m.state === 'here' ? 10 : 8), second.length * 7) + 4;
-      const h = (m.state === 'here' ? 24 : 18) + (second ? 15 : 0);
-      const sides = [[m.x + 10, m.y - h / 2], [m.x - 10 - w, m.y - h / 2], [m.x - w / 2, m.y - 9 - h], [m.x - w / 2, m.y + 9]] as const;
-      const at = sides.find(([x, y]) => x > 2 && x + w < width - 2 && y > 2 && y + h < HEIGHT - 2 && !taken.some(([l, t, r, b]) => x < r && x + w > l && y < b && y + h > t));
-      if (!at) continue;
-      taken.push([at[0], at[1], at[0] + w, at[1] + h]);
-      return [{ ...m, second, left: at[0], top: at[1], w, end: at === sides[1], mid: at === sides[2] || at === sides[3] }];
-    }
-    return [];
-  });
   return (
-    <div class="station-map" style={{ height: `${HEIGHT}px` }} role="img" aria-label={`${ctx.t('city.map', { city: here.name })}. ${marks.slice(1).map((m) => `${m.c.name}, ${ctx.t(`city.map.${m.state}`)}`).join('. ')}`}>
+    <div class="station-map" style={{ height: `${HEIGHT}px` }} role="img" aria-label={`${ctx.t('city.map', { city: here.name })}. ${marks.slice(1).map((m) => `${m.name}, ${ctx.t(`city.map.${m.state}`)}`).join('. ')}`}>
       <canvas ref={canvas} />
       <svg width={width} height={HEIGHT} aria-hidden="true">
-        {marks.filter((m) => m.state === 'linked').map((m) => <line key={m.c.id} x1={width / 2} y1={HEIGHT / 2} x2={m.x} y2={m.y} class="station-link" />)}
+        {marks.filter((m) => m.state === 'linked').map((m) => <line key={m.id} x1={width / 2} y1={HEIGHT / 2} x2={m.x} y2={m.y} class="station-link" />)}
         {marks.map((m) =>
-          m.state === 'here' ? <path key={m.c.id} d={`M${m.x - 6} ${m.y + 6}h12v-12h-12z`} class="station-here" />
-          : m.state === 'linked' ? <path key={m.c.id} d={`M${m.x} ${m.y - 7}l7 7l-7 7l-7 -7z`} class="station-linked" />
-          : <circle key={m.c.id} cx={m.x} cy={m.y} r="4" class={`station-${m.state}`} />)}
+          m.state === 'here' ? <path key={m.id} d={`M${m.x - 6} ${m.y + 6}h12v-12h-12z`} class="station-here" />
+          : m.state === 'linked' ? <path key={m.id} d={`M${m.x} ${m.y - 7}l7 7l-7 7l-7 -7z`} class="station-linked" />
+          : <circle key={m.id} cx={m.x} cy={m.y} r="4" class={`station-${m.state}`} />)}
       </svg>
       {names.map((n) => (
-        <span key={n.c.id} class={`station-name station-name-${n.state}`} style={{ left: `${n.left}px`, top: `${n.top}px`, width: `${n.w}px`, textAlign: n.mid ? 'center' : n.end ? 'right' : 'left' }} aria-hidden="true">
-          {n.c.name}
+        <span key={n.id} class={`station-name station-name-${n.state}`} style={{ left: `${n.left}px`, top: `${n.top}px`, width: `${n.w}px`, textAlign: n.mid ? 'center' : n.end ? 'right' : 'left' }} aria-hidden="true">
+          {n.name}
           {n.second && <small>{n.second}</small>}
         </span>
       ))}
@@ -94,37 +66,58 @@ function Around({ ctx, cities }: { ctx: ClientContext; cities: City[] }) {
   );
 }
 
+/** A gift that the station never counted: the line was cut, or he had walked away. */
+const LOST_MS = 10_000;
+/** What is given counts at once. The station takes a few seconds to say so: it writes before it answers. */
 function Needs({ ctx, here }: { ctx: ClientContext; here: City }) {
   void ctx.state.revision.value;
+  const list = useRef<HTMLUListElement>(null);
+  const [given, setGiven] = useState<ReadonlyMap<number, number>>(new Map());
+  const [said, say] = useState('');
+  const timer = useRef(0);
+  useLayoutEffect(() => () => clearTimeout(timer.current), []);
   const bags = [...ctx.state.containers.value.values()].filter((c) => c.entity === undefined);
   return (
-    <ul class="station-needs">
-      {here.needs.map(({ item, done, total }) => {
-        const def = content.items.byId(item)!;
-        const where = bags.flatMap((c) => c.slots.flatMap((s, slot) => (s?.item === item ? [{ container: c.id, slot, qty: s.qty }] : [])));
-        const held = where.reduce((n, s) => n + s.qty, 0);
-        const give = (): void => {
-          let left = total - done;
-          for (const s of where) {
-            if (left <= 0) return;
-            const qty = Math.min(left, s.qty);
-            ctx.send('city.contribute', { city: here.id, container: s.container, slot: s.slot, qty });
-            left -= qty;
-          }
-        };
-        const enough = done >= total;
-        return (
-          <li key={item} class={enough ? 'station-enough' : ''}>
-            <canvas aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, `items.${def.key}`))} />
-            <span>
-              <b>{ctx.name(def)}</b>
-              <small>{ctx.t('city.need', { done, total })}{held > 0 && !enough ? `, ${ctx.t('city.have', { n: held })}` : ''}</small>
-            </span>
-            {enough ? <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 13l5 5L19 7" /></svg> : held > 0 && <Button aria-label={ctx.t('city.give.label', { name: ctx.name(def) })} onClick={give}>{ctx.t('city.give')}</Button>}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <p class="station-said" aria-live="polite">{said}</p>
+      <ul class="station-needs" ref={list} tabIndex={-1}>
+        {here.needs.map(({ item, done: told, total }) => {
+          const def = content.items.byId(item)!;
+          const done = Math.min(Math.max(told, given.get(item) ?? 0), total);
+          const where = bags.flatMap((c) => c.slots.flatMap((s, slot) => (s?.item === item ? [{ container: c.id, slot, qty: s.qty }] : [])));
+          const held = where.reduce((n, s) => n + s.qty, 0);
+          const give = (e: MouseEvent): void => {
+            let left = total - done;
+            for (const s of where) {
+              if (left <= 0) break;
+              const qty = Math.min(left, s.qty);
+              ctx.send('city.contribute', { city: here.id, container: s.container, slot: s.slot, qty });
+              left -= qty;
+            }
+            ctx.sound.cue('city.give', {});
+            setGiven(new Map(given).set(item, total - left));
+            say(ctx.t('city.given', { name: ctx.name(def), done: total - left, total }));
+            clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => setGiven(new Map()), LOST_MS);
+            // This button goes away with what he carried.
+            const buttons = [...list.current!.querySelectorAll('button')];
+            const n = buttons.indexOf(e.currentTarget as HTMLButtonElement);
+            (buttons[n + 1] ?? buttons[n - 1] ?? list.current!).focus();
+          };
+          const enough = done >= total;
+          return (
+            <li key={item} class={`${enough ? 'station-enough' : ''} ${done > told ? 'station-given' : ''}`}>
+              <canvas aria-hidden="true" ref={(c) => void (c && ctx.sprites.paint(c, `items.${def.key}`))} />
+              <span>
+                <b>{ctx.name(def)}</b>
+                <small>{ctx.t('city.need', { done, total })}{held > 0 && !enough ? `, ${ctx.t('city.have', { n: held })}` : ''}</small>
+              </span>
+              {enough ? <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 13l5 5L19 7" /></svg> : held > 0 && <Button aria-label={ctx.t('city.give.label', { name: ctx.name(def) })} onClick={give}>{ctx.t('city.give')}</Button>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -147,6 +140,14 @@ function News({ ctx, board }: Props) {
 
 export function Station({ ctx, board }: Props) {
   const [here, ...others] = board.value.cities;
+  const told = useRef<HTMLParagraphElement>(null);
+  const silent = !!here && here.needs.length > 0;
+  const was = useRef(silent);
+  useLayoutEffect(() => {
+    // The list went away under his finger: what replaces it is read from here.
+    if (was.current && !silent && document.activeElement === document.body) told.current?.focus();
+    was.current = silent;
+  }, [silent]);
   if (!here) return <p class="station-state">{ctx.t('city.away')}</p>;
   const next = others[0];
   const state = here.connected ? ctx.t('city.linked')
@@ -155,8 +156,8 @@ export function Station({ ctx, board }: Props) {
   return (
     <div class="station">
       <Around ctx={ctx} cities={board.value.cities} />
-      <p class="station-state" aria-live="polite">{state}</p>
-      {here.needs.length > 0 && <Needs ctx={ctx} here={here} />}
+      <p class="station-state" aria-live="polite" tabIndex={-1} ref={told}>{state}</p>
+      {silent && <Needs ctx={ctx} here={here} />}
       <Crease>
         <h2>{ctx.t('city.news')}</h2>
         <News ctx={ctx} board={board} />

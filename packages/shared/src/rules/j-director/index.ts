@@ -19,3 +19,5 @@ export function covers(e: Spell, at: Vec, now: number): boolean {
 }
 /** Nights between two moments, where that is: midnight falls at its own hour at each longitude. */
 export const nights = (from: number, to: number, x: number): number => Math.floor(to / DAY_MS + x / WORLD_TILES) - Math.floor(from / DAY_MS + x / WORLD_TILES);
+/** Ways to say a thing in the chronicle: `<key>.1`, `<key>.2`... in the texts of the client. What is told most has the most. */
+export const ways = (key: string): number => (/^chronicle\.(taken|left|city)\./.test(key) ? 5 : 3);

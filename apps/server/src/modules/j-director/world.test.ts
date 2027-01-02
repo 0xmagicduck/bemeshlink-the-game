@@ -1,9 +1,10 @@
-import { DAY_MS, WORLD_TILES, dayFraction, rng, zoneIdAt, zoneOrigin } from '@bml/shared';
+import { DAY_MS, SEASON_MS, WORLD_TILES, dayFraction, rng, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { expect, test } from 'vitest';
 import { metresBetween } from '@bml/shared/rules/d-radio/waves';
 import { covers, nights } from '@bml/shared/rules/j-director/index';
 import { CROWDED, simulate } from '../../../../../tools/j-director/simulate.ts';
-import { CITIES, closest, nearby, neighbours } from './service.ts';
+import { PAGE, createBoards } from './boards.ts';
+import { CITIES, bites, closest, nearby, neighbours } from './service.ts';
 import { FLOOR, FORCES, type Region, STEP_MS, around, regionAt, settle, shown, step } from './world.ts';
 
 test('in sixty days nobody takes the world, nobody disappears, and no region is emptied for good', () => {
@@ -76,5 +77,56 @@ test('yesterday ends at the midnight of the place, not at its noon', () => {
     expect(dayFraction(midnight + 1, x)).toBeCloseTo(0);
     expect(nights(midnight + 1, midnight + 0.9 * DAY_MS, x)).toBe(0);
     expect(nights(midnight - 1, midnight + 1, x)).toBe(1);
+  }
+});
+test('nobody reads the same sentence twice on a page', () => {
+  const draw = rng(4);
+  const world = new Map(CITIES.flatMap((c) => nearby(c.region)).map((id) => [id, settle(draw, 0)]));
+  const readers = new Map([...world.keys()].map((id) => [id, CITIES.filter((c) => nearby(c.region).includes(id)).map((c) => c.id)]));
+  const towns = new Set(CITIES.map((c) => c.region));
+  const boards = createBoards(readers, draw);
+  const read = new Map<number, string[]>(CITIES.map((c) => [c.id, []]));
+  let [facts, silent] = [0, 0];
+  for (let n = 0; n < 4 * 60; n++) for (const f of step(world, draw)) {
+    if (!towns.has(f.region)) continue;
+    facts++;
+    const text = boards.choose(`chronicle.${f.kind}${'force' in f ? `.${f.force}` : ''}`, { region: f.region });
+    if (!text) silent++;
+    else {
+      boards.pin(text, { region: f.region });
+      for (const c of readers.get(f.region)!) read.get(c)!.push(text);
+    }
+  }
+  for (const [c, all] of read) for (let end = 1; end <= all.length; end++) {
+    const page = all.slice(Math.max(end - PAGE, 0), end);
+    expect(new Set(page).size, CITIES[c - 1]!.name).toBe(page.length);
+  }
+  // And there is still something to read, even without an event to fill the pages with.
+  expect(silent / facts).toBeLessThan(0.25);
+  expect(Math.min(...[...read.values()].map((all) => all.length))).toBeGreaterThan(10);
+});
+test('what everybody must know is written in any case, in the words read the longest ago', () => {
+  const boards = createBoards(new Map([[7, [1]]]), rng(1));
+  const where = { region: 7, wide: true };
+  const said = Array.from({ length: 10 }, () => {
+    const text = boards.choose('chronicle.city.repaired', where, true)!;
+    boards.pin(text, where);
+    return text;
+  });
+  expect(new Set(said.slice(0, 5)).size).toBe(5);
+  expect(said.slice(5)).toEqual(said.slice(0, 5));
+});
+test('it freezes only where it can freeze, and a heatwave is hot', () => {
+  const felt = (name: string, event: 'cold-snap' | 'heat-wave'): number => {
+    const { pos } = CITIES.find((c) => c.name === name)!;
+    const days = Array.from({ length: 4 * 84 }, (_, n) => n * DAY_MS);
+    expect(days.at(-1)).toBeLessThan(4 * SEASON_MS);
+    return days.filter((t) => bites(event, t, pos)).length / days.length;
+  };
+  for (const name of ['Dakar', 'Kinshasa', 'Mumbai', 'Ciudad de México']) expect(felt(name, 'cold-snap'), name).toBe(0);
+  for (const name of ['Bruxelles', 'Oslo', 'New York', 'Lisboa']) {
+    expect(felt(name, 'cold-snap'), name).toBeGreaterThan(0.2);
+    expect(felt(name, 'heat-wave'), name).toBeGreaterThan(0.2);
+    expect(felt(name, 'heat-wave'), name).toBeLessThan(0.8);
   }
 });
