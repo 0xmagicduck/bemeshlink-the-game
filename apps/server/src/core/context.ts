@@ -140,6 +140,11 @@ export function createContext(core: Core, lot: Lot): ServerContext {
       get: (id) => world.players.get(id),
       list: () => world.players.values(),
       teleport: (player, to) => players.teleport(owned(player) as PlayerEnt, to),
+      rename: (player, name) => {
+        const p = owned(player) as PlayerEnt;
+        p.name = name;
+        world.set(p, { name });
+      },
       evict: (id) => players.evict(id),
       kick: (account, reason) => bus.broadcast('session.kick', { account, reason }),
     },
