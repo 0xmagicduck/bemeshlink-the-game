@@ -207,7 +207,10 @@ export interface ClansMethods {
 export interface DirectorMethods {
   /** Public chronicle. Never a position, never a message body. */
   note: [{ text: I18nText }, void];
-  /** What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). */
+  /**
+   * What happened in a zone since the last report: counts by key ("killed:wolf", "gathered:oak"). Deaths of creatures are reported
+   * by lot H, and only that way: the director does not count `mob.killed` too. What is gathered, it counts itself.
+   */
   report: [{ zone: number; counts: Record<string, number> }, void];
   forget: [{ player: number }, void];
 }
