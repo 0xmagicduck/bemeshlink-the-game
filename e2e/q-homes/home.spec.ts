@@ -20,6 +20,7 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   const hands = new Builder(host!);
   const [x, y] = [Math.floor(at.x) - 3, Math.floor(at.y) - 3];
   await hands.stand(x + 3, y + 8);
+  await host!.send('claim.acknowledge', {});
   const post = await hands.put('claim-post', x + 3, y + 7);
   await hands.house(x, y, 7, 6, { door: 1, windows: [3, 5] });
   await hands.stand(x + 3, y + 3);
@@ -103,7 +104,7 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   const other = new Builder(stranger!);
   await other.stand(x + 2, y + 6);
   await stranger!.send('build.toggle', { entity: door, on: true });
-  await expect(stranger!.page.getByText('Vous n’avez pas la clé pour cela. Demandez-la à qui habite ici.')).toBeVisible();
+  await expect(stranger!.page.getByText('Cet endroit est à quelqu’un d’autre.')).toBeVisible();
   expect(await page.evaluate((id) => bml.world.entities.get(id)?.comps.open, door)).toBe(false);
   await new Builder(friend!).stand(x + 1, y + 6);
   await friend!.send('build.toggle', { entity: door, on: true });

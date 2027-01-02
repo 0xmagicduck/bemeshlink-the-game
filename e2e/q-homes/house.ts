@@ -70,7 +70,11 @@ export class Builder {
     const cost = new Map<string, number>();
     for (const [key] of list) for (const { item, qty } of costOf(key)) cost.set(item, (cost.get(item) ?? 0) + qty);
     for (const [item, qty] of cost) await give(this.p, item, qty);
-    for (const [key, x, y] of list) await this.p.send('build.place', { structure: structure(key), x, y, rot: 0 });
+    for (const [key, x, y] of list) {
+      await this.p.send('build.place', { structure: structure(key), x, y, rot: 0 });
+      // A hand puts one thing down at a time: the server ignores what comes faster.
+      await this.p.page.waitForTimeout(100);
+    }
     for (const [key, x, y] of list) await expect.poll(() => this.there(key, x, y), { message: `${key} at ${x}, ${y}` }).toBeTruthy();
   }
   /** Walls of `w` by `h` tiles, a door in the south, windows, and a roof. Built by parts, from inside. */
