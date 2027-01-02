@@ -15,3 +15,7 @@ test('everything is said in both languages, in as many ways, with the same facts
 test('a town is never after a word that changes before a vowel', () => {
   for (const [key, text] of Object.entries(fr)) expect(text, key).not.toMatch(/\b(de|que|le|la|jusque) \{(city|other)\}/i);
 });
+test('no French sign can begin a line alone', () => {
+  for (const [key, text] of Object.entries(fr)) expect(text, key).not.toMatch(/ [:;?!»]|« /);
+  expect(fr['event.end']).toBe('{name}\u00a0: c’est passé.');
+});

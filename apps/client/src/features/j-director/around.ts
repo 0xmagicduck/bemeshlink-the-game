@@ -5,7 +5,7 @@ export const HEIGHT = 224;
 /** Towns it tries to show. The others are there if they happen to fit. */
 const SHOWN = 4;
 /** The first neighbour is the one to reach: the country between the two must be read, whatever lies further. */
-export const APART = 60;
+export const APART = 36;
 /** Tiles across, at least. */
 const CLOSE = 8192;
 

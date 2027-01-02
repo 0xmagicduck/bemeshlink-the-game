@@ -39,7 +39,7 @@ test('a silent station is read, fed from the bag, and speaks', async ({ page }) 
         button.focus();
         button.click();
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        return [li.textContent, li.className, document.activeElement?.getAttribute('aria-label')];
+        return [li.textContent, li.className, document.activeElement?.getAttribute('aria-label')?.replace('\u00a0', ' ')];
       });
       expect(shown).toEqual([expect.stringContaining('30 sur 30'), expect.stringContaining('station-given'), 'Donner : Clous']);
     } else await give.click();

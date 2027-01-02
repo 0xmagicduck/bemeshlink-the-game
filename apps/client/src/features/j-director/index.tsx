@@ -29,8 +29,8 @@ export const feature: ClientFeature = {
       board.value = { ...board.value, cities };
       // Opened by its answer: refused from afar, it stays folded.
       if (first) ctx.ui.open('station');
-      // It has just spoken, or joined the others: the board has one more sheet.
-      else if (before.connected !== cities[0]!.connected || (before.progress < 100) !== (cities[0]!.progress < 100)) setTimeout(() => ctx.send('chronicle.read', {}), 1500);
+      // It has just spoken, or joined the others: the board has one more sheet, once the server has written it.
+      else if (before.connected !== cities[0]!.connected || (before.progress < 100) !== (cities[0]!.progress < 100)) setTimeout(() => ctx.send('chronicle.read', {}), 4000);
     });
     ctx.on('chronicle', ({ entries, more }) => {
       const known = new Set(board.value.entries.map((e) => e.id));

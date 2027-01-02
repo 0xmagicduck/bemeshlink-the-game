@@ -6,7 +6,7 @@ export const fr: Dictionary = {
   'city.title': 'Station',
   'city.look': 'Lire la station',
   'city.silent': 'La station se tait. Avec ceci, elle reparlerait.',
-  'city.alone': 'La station parle, et personne ne répond. La plus proche est à {other}, à {km} km {way} : il faut qu’elle parle aussi, et des relais entre les deux.',
+  'city.alone': 'La station parle, et personne ne répond. La plus proche est à {other}, à {km} km {way}. Il faut qu’elle parle aussi, et des relais entre les deux.',
   'city.linked': 'Reliée. Ce que les autres villes écrivent arrive ici.',
   'city.need': '{done} sur {total}',
   'city.have': 'vous en portez {n}',
@@ -30,12 +30,14 @@ export const fr: Dictionary = {
   'event.start': '{name}. {desc}',
   'event.end': '{name} : c’est passé.',
 };
+// A French sign stays with its word: a colon alone at the start of a line is a hole in the sentence.
+for (const key of Object.keys(fr)) fr[key] = fr[key]!.replace(/ (?=[:;?!»])|(?<=«) /g, '\u00a0');
 export const en: Dictionary = {
   ...chronicle.en,
   'city.title': 'Station',
   'city.look': 'Read the station',
   'city.silent': 'The station is silent. This would make it talk again.',
-  'city.alone': 'The station talks and nobody answers. The nearest one is at {other}, {km} km {way}: it has to talk too, with relays in between.',
+  'city.alone': 'The station talks and nobody answers. The nearest one is at {other}, {km} km {way}. It has to talk too, with relays in between.',
   'city.linked': 'Linked. What the other towns write reaches this place.',
   'city.need': '{done} of {total}',
   'city.have': 'you carry {n}',
