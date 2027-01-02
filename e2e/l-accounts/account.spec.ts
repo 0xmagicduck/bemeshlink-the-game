@@ -188,7 +188,21 @@ test('somebody unpleasant is silenced and reported from his menu, then judged by
   await sheet(boss).getByRole('button', { name: 'Traité' }).click();
   await expect(sheet(boss).getByText('Aucun signalement')).toBeVisible();
   await sheet(boss).getByRole('button', { name: 'Journal des commandes' }).click();
+  const journal = sheet(boss).getByRole('list', { name: 'Journal des commandes' });
+  await expect(journal.getByText('Suspendu 7 j : Harcèlement répété')).toBeVisible();
   await shot(boss.page, 'journal');
+  // Suspended, he may still leave; what was decided stays, and nothing about him.
+  await rude.page.getByRole('button', { name: 'Supprimer mon compte' }).click();
+  await rude.page.getByLabel('Écrivez').fill(name);
+  await rude.page.getByRole('button', { name: 'Supprimer pour toujours' }).click();
+  await expect(rude.page.getByRole('heading', { name: 'Compte supprimé' })).toBeVisible();
+  await expect(async () => {
+    await sheet(boss).getByRole('tab', { name: 'Le vôtre' }).click();
+    await sheet(boss).getByRole('tab', { name: 'Modération' }).click();
+    await sheet(boss).getByRole('button', { name: 'Journal des commandes' }).click();
+    await expect(journal.getByText('Suspendu', { exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(journal.getByText(name)).toHaveCount(0);
 });
 
 test('who pressed Play on a new device by mistake still reaches his account', async ({ browser }) => {

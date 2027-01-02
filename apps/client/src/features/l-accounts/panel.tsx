@@ -354,11 +354,14 @@ export function makePanel(ctx: ClientContext, account: Account) {
   /** A line of the journal, as one says it. */
   const sentence = (action = '', [a = '', ...rest]: string[]): string => {
     const why = rest.join(' ');
-    if (action === 'mod.mute') return a === '0' ? t('mod.unmute') : `${t('mod.mute', { time: duration(Number(a)) })} : ${why}`;
-    if (action === 'mod.ban') return a === '0' ? t('mod.unban') : `${Number(a) > 365 * DAY ? t('mod.banForGood') : t('mod.ban', { time: duration(Number(a)) })} : ${why}`;
-    if (action === 'mod.kick') return `${t('mod.kick')} : ${a}`;
-    if (action.endsWith('.role')) return `${t('mod.didRole')} : ${a && t(roleKey(a))}`;
-    if (action === 'mod.close') return `${t('mod.didClose')} : ${t(why === 'dismissed' ? 'mod.dismiss' : 'mod.settle')}`;
+    // Once the player is erased, only what was done is left.
+    const time = a && duration(Number(a));
+    const told = (what: string, how: string): string => [what.trim(), how].filter(Boolean).join(lang.value === 'fr' ? ' : ' : ': ');
+    if (action === 'mod.mute') return a === '0' ? t('mod.unmute') : told(t('mod.mute', { time }), why);
+    if (action === 'mod.ban') return a === '0' ? t('mod.unban') : told(Number(a) > 365 * DAY ? t('mod.banForGood') : t('mod.ban', { time }), why);
+    if (action === 'mod.kick') return told(t('mod.kick'), a);
+    if (action.endsWith('.role')) return told(t('mod.didRole'), a && t(roleKey(a)));
+    if (action === 'mod.close') return told(t('mod.didClose'), t(why === 'dismissed' ? 'mod.dismiss' : 'mod.settle'));
     const plain = { 'mod.reports': t('mod.didReports'), 'mod.report': t('mod.didReport'), 'mod.player': t('mod.didPlayer'), 'mod.journal': t('mod.journal') }[action];
     return plain ?? [action, a, why].filter(Boolean).join(' ');
   };
