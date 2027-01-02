@@ -96,9 +96,8 @@ export async function boot(): Promise<void> {
   };
   // What the core handles itself on the server.
   providers.push((e) => {
-    // Nobody rides one that belongs to nobody: it is fed first.
-    if (e.comps.animal && e.comps.animal.keeper === undefined) return [];
-    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : e.kind === 'animal' ? content.animals.byId(e.def)?.carrier?.seats : 0;
+    // Who may ride an animal depends on its keeper: lot R offers it.
+    const seats = e.kind === 'vehicle' ? content.vehicles.byId(e.def)?.seats : 0;
     return seats ? [{ label: 'act.ride', run: () => net.send('ride.mount', { entity: e.id }) }] : [];
   });
   tileProviders.push(({ x, y }, { object }) => {
