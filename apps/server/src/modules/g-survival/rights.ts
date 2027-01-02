@@ -63,7 +63,8 @@ export function rights(s: Survival) {
   /** Takes down, mends or changes what somebody built. */
   function mayChange(player: number, e: Entity, what: 'build' | 'demolish'): boolean {
     const owner = e.comps.build?.owner;
-    if (owner === undefined) return false;
+    // What nobody owns is cleared by whoever holds the land: `structure.remove` may still refuse.
+    if (owner === undefined) return what === 'demolish' && e.kind === 'structure' && claimAt(e.pos)?.comps.build?.owner === player;
     if (owner === player) return true;
     const member = ctx.replica('member').get(player);
     return member !== undefined && member.clan === clanOf(owner) && can(member.permissions, what);

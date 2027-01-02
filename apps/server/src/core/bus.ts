@@ -56,6 +56,8 @@ export class Bus {
     this.#log = log;
     this.valkey = new Redis(config.valkeyUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
     this.#sub = new Redis(config.valkeyUrl, { lazyConnect: true });
+    // At once: those who come in through it before our next heartbeat would pass for the clients of a dead process.
+    this.on<null>('bus.hello', (_d, from) => void (this.peers = [...new Set([...this.peers, from])].toSorted()));
     // At once: until its lease of life ends, the others would go on asking this one.
     this.on<null>('bus.bye', (_d, from) => void (this.peers = this.peers.filter((p) => p !== from)));
     for (const c of [this.valkey, this.#sub]) c.on('error', (e: Error) => log('warn', 'valkey', { error: e.message }));
@@ -74,6 +76,7 @@ export class Bus {
     await this.#sub.subscribe(this.key(`to:${this.id}`), this.key('to:all'));
     this.#sub.on('close', () => (this.#lost = true));
     await this.heartbeat();
+    this.broadcast('bus.hello', null);
   }
 
   /** The others stop counting on this process, which still has things to tell them. */

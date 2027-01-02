@@ -889,7 +889,8 @@ test('a city has its counters and the country its beasts, none born in sight; in
   const c = await TestClient.guest(game.ports[0]!, brussels);
   clients.push(c);
   const here = () => game.cores.find((k) => k.world.players.has(c.id))!;
-  const counters = () => [...here().world.entities.values()].filter((e) => e.kind === 'npc' && !e.ghost && e.pos.level === 0);
+  // The characters of a story live in towns too.
+  const counters = () => [...here().world.entities.values()].filter((e) => e.kind === 'npc' && content.merchants.byId(e.def) && !e.ghost && e.pos.level === 0);
   const beasts = () => here().world.near(here().world.players.get(c.id)!.pos, 60, 'mob');
   await wait(1500);
   expect([counters().length, beasts().length]).toEqual([0, 0]);

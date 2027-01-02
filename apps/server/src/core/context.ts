@@ -324,6 +324,8 @@ function registerCore(core: Core): void {
     test: true,
     async handler(_session, [scale = '1', skip = '0']) {
       const setting = { game: core.clock.now() + Number(skip) * 60_000, real: Date.now(), scale: Number(scale) };
+      // At once: a second jump may come before this one has gone round, and would start from the same hour.
+      core.clock.set(setting);
       await bus.valkey.set(bus.key('clock'), JSON.stringify(setting));
       bus.broadcast('clock', setting);
     },

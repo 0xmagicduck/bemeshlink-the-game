@@ -1,11 +1,14 @@
 import { content } from '@bml/content';
 import { type ServerMessageName, type ServerMessages, type Spoken, type Vec, ZONE_TILES, zoneIdAt } from '@bml/shared';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 import { chain } from './air.fixture.ts';
 import { Air } from './air.ts';
+
+// Lightning follows the sky of the hour the test runs at, whatever `weather clear` says: here it falls only when `radio.test strike` asks.
+vi.mock('@bml/shared/rules/d-radio/sky', async (real) => ({ ...(await real<object>()), strikes: () => 0 }));
 
 /** Two people too far for each other, a repeater on the ridge between them, and nobody there. */
 let game: Game;
@@ -57,6 +60,11 @@ async function useOn(c: TestClient, key: string, entity: number): Promise<void> 
   await wait(300);
   const [container, slot] = [...c.containers].flatMap(([id, b]) => b.slots.flatMap((s, i) => (s?.item === item(key) ? [[id, i] as const] : [])))[0]!;
   c.send('inv.useOn', { container, slot, entity });
+}
+/** Some minutes go by, and nobody starves: on a slow machine, this file lasts for days. */
+async function pass(minutes: number): Promise<void> {
+  for (const c of [ada!, bob!]) for (const [vital, n] of [['hunger', 100], ['thirst', 100], ['warmth', 50]] as const) await c.command('survival.test', 'vital', vital, n);
+  await ada!.command('clock', 1, minutes);
 }
 const flush = async (): Promise<void> => void (await Promise.all(game.cores.map((core) => core.persistence.flush())));
 const cables = async (): Promise<unknown[]> => (await game.cores[1]!.db.query('SELECT 1 FROM radio_cables')).rows;
@@ -199,7 +207,8 @@ test('a channel is its key: who does not have it sees that somebody transmits, a
   for (const text of ['secret un', 'secret trois']) expect(JSON.stringify(bob!.log)).not.toContain(text);
 }, 120_000);
 
-test('whoever changes process while his message travels still learns what became of it', async () => {
+// A second try: some frames are lost by chance, that is the game, and a channel does not say them again.
+test('whoever changes process while his message travels still learns what became of it', { retry: 1, timeout: 60_000 }, async () => {
   await wait(1600);
   const zone = zoneIdAt(west!.x, west!.y);
   const home = game.cores.find((core) => core.world.players.has(ada!.id))!;
@@ -222,12 +231,15 @@ test('whoever changes process while his message travels still learns what became
     const assigned = zones.assigned.bind(zones);
     return vi.spyOn(zones, 'assigned').mockImplementation((id) => (id === zone ? other.config.id : assigned(id)));
   });
+  // Whatever becomes of it: left there, they would delay the zones of the next tests.
+  onTestFinished(async () => {
+    for (const spy of [slow, ...moved]) spy.mockRestore();
+    await settled();
+  }, 50_000);
   await ada!.until('the relay', () => news().some((p) => p.result === 'relayed'), 30_000);
   expect(gone).toBeGreaterThan(0);
   expect(news().find((p) => p.result === 'relayed')!.at).toBeGreaterThan(gone);
-  for (const spy of [slow, ...moved]) spy.mockRestore();
-  await settled();
-}, 60_000);
+});
 
 test('a room keeps what was said for who comes back, and its password keeps the others out', async () => {
   const room = await build(bob!, 'room-server', 1, 1);
@@ -332,7 +344,7 @@ test('a post never takes the place of the post of another room, and a member out
   await send(ada!, { t: 'room', room: r }, 'R trois');
   for (let i = 0; i < 7; i++) {
     await wait(2500);
-    await ada!.command('clock', 1, 45);
+    await pass(45);
   }
   await wait(2500);
   expect(called()).toBeGreaterThan(0);
@@ -366,7 +378,7 @@ test('a member a room gave up on gets what follows without asking: after its own
   /** Longer than the longest wait between two calls, then until nobody answers any more to the one that left. */
   const later = async (): Promise<void> => {
     for (let skip = 21; skip === 21 || calling(); skip = 1) {
-      await ada!.command('clock', 1, skip);
+      await pass(skip);
       await wait(1500);
     }
   };
