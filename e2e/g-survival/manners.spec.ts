@@ -35,7 +35,7 @@ test('a hand cart is pulled along with what it holds', async ({ page }) => {
 
 test('a chest in the hand: one touch takes or stores, and the bag stays in view', async ({ page }) => {
   const { x, y } = await begin(page, { ...costs('plank-chest'), flint: 7 }, 360);
-  await raise(page, 'Coffre de planches', [{ x, y: y - 1 }]);
+  await raise(page, 'Coffre de bois', [{ x, y: y - 1 }]);
   await use(page, 'Coffre', 'Ouvrir');
   await page.getByRole('button', { name: 'Silex, 7' }).click();
   const store = page.getByRole('button', { name: 'Ranger ici' });
@@ -85,7 +85,7 @@ test('on the land of somebody else, one is told whose it is, and offered nothing
   await guest.teleport({ x: x + 0.5, y: y + 1.5 });
   for (const [key, n] of Object.entries(costs('plank-wall'))) await guest.command('give', content.items.need(key).id, n);
   await use(other, 'Borne', 'Territoire');
-  await expect(other.getByText(/^À : Nomad|^À : Nomade|^À : \S+/)).toBeVisible();
+  await expect(other.getByText(/^À : \S+/)).toBeVisible();
   await expect(other.getByText(/on ne bâtit que sur invitation/)).toBeVisible();
   for (const name of [/^Entretenir/, 'Démonter', /^Améliorer/, 'Nommer']) await expect(other.getByRole('button', { name })).toHaveCount(0);
   await other.keyboard.press('Escape');

@@ -249,20 +249,29 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Démonter rend le prix multiplié par l'état**, une culture ne rend rien, et rien ne se démonte tant qu'il reste quelque chose dedans. Améliorer est un remplacement : l'ancien est rendu, le nouveau est payé, le contenu passe de l'un à l'autre.
 - **Ce que l'on bâtit s'ouvre au clan par défaut** ; les invités d'une borne comptent comme des amis.
 - **Trois territoires par personne**, en surface, sans recouvrement. L'avertissement sur les vraies adresses revient à chaque borne, et le serveur refuse une borne posée sans l'avoir lu.
-- **L'entretien se paie sur place, par semaine du jeu (14 heures réelles)**, la première offerte, jusqu'à douze d'avance, soit sept jours réels. Tant qu'il est payé, rien ne s'use sur le terrain ; ensuite, et partout ailleurs, chaque ouvrage suit son `decayDays`.
+- **L'entretien se paie sur place, par semaine du jeu (14 heures réelles)**, la première offerte, jusqu'à douze d'avance, soit sept jours réels. Tant qu'il est payé, rien ne s'use sur le terrain ; ensuite, et partout ailleurs, chaque ouvrage suit son `decayDays`, compté depuis le dernier jour où il a été entretenu ou réparé, jamais depuis sa construction.
+- **Une borne protège aussi de l'autre côté d'une limite de zone** : la zone voisine lit les bornes dans la base toutes les minutes. Et rien ne tombe à l'instant où une zone se réveille : on laisse d'abord le temps d'apprendre qui le protège.
 - **Un piège prend tout le monde**, son propriétaire aussi, puis se retend : il ne sait pas lire.
 - **La mort laisse tomber les marchandises : le sac entier et les matériaux rangés à la ceinture.** Habits, outils, armes, vivres et radio de la ceinture restent, sinon on se relève sans rien pour survivre. Le sac attend trois jours du jeu ; pendant un quart d'heure, seuls son propriétaire et son clan l'ouvrent.
-- **Rebâtir ce qu'on vient de démonter n'apprend rien**, sinon un seul mur posé et repris ferait un maître bâtisseur.
+- **Rebâtir ce qu'on a démonté ou amélioré n'apprend rien**, véhicules compris : l'expérience reçue est due, par celui qui a bâti s'il est là, et la suivante la rembourse d'abord. La dette est gardée avec le joueur.
 - **Annuler le travail d'un autre dans un atelier, c'est prendre ce qu'il y a mis** : il faut le droit de prendre dans un coffre.
 - **On se relève à quelques dizaines de pas, ou dans une base**, avec 60 points de vie. La direction du sac est retenue par l'appareil, jamais annoncée à d'autres.
 - **On voyage entre bases le sac vide**, sans matériaux à la ceinture ni pièce en cours à la main : sinon les marchandises se téléporteraient. Il faut que le réseau radio relie les antennes des deux bases, que personne ne se batte, et rester douze secondes sans bouger.
 - **Le courant est compté par dates**, comme les files d'attente : rien ne tourne quand personne ne regarde. Un feu brûle 240 W et garde quatre heures de bois au plus. Un ouvrage électrique posé à moins de douze pas d'une installation à soi s'y relie tout seul.
+- **Une installation à cheval sur deux zones se sépare quand l'une dort** : chaque moitié vit sur ses propres batteries, puis elles se rejoignent. Rien n'est compté deux fois.
+- **Un atelier ne consomme que pendant qu'il travaille**, et prend du retard quand le courant manque.
+- **Une batterie garde sa charge** : posée, démontée, améliorée ou reprise d'une fabrication, elle revient avec ce qu'elle contenait ; une radio revient avec son nom. Une installation neuve commence donc avec la charge de ses batteries, sans cadeau.
+- **La charge d'une installation est écrite toutes les minutes**, et quand on l'utilise : un arrêt brutal peut rendre une minute de courant, jamais un objet.
 - **On ne répond à `power` que pour ce que l'on a bâti** : les stations de test et celles du jeu restent nourries par le lot D.
 - **Un véhicule sans carburant roule au pas** (0,15 de sa vitesse) : bloqué loin de tout, on perdrait tout pour un oubli.
 - **Qui travaille se tourne vers ce qu'il fait, l'outil en main**, même si l'outil reste dans le sac : les voisins le lisent, sans une ligne de texte.
-- **Une charrette se construit sans métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge.
+- **Une charrette se construit sans métal** (dix planches, six bâtons, quatre ficelles) : c'est le premier moyen de porter plus, il doit venir avant la forge. On la tire entre ses brancards, un peu moins vite qu'en marchant (3 cases par seconde), en se fatiguant comme au travail, ou on l'attelle à ce qui peut la tirer.
 - **Ce qui manque à une fabrication mène à sa propre recette** : on touche la ligne « À la main », la fiche de la pièce s'ouvre. Le poste à galène demande quatre pièces, chacune avec les siennes.
 - **Un bon cuisinier se nourrit mieux du même repas** : le bonus va à celui qui mange, un plat ne retient pas qui l'a fait. Bâtir est immédiat, la vitesse du savoir-faire Construction ne sert donc à rien.
 - **Tourner la manivelle fatigue** comme tout travail. On la lâche en s'éloignant, ou à bout de forces.
-- **Un lit démonté ou brûlé ne réveille plus personne** ; une borne tout juste plantée, si.
+- **Un lit démonté, brûlé ou refermé à son invité ne réveille plus personne**, même quand sa zone dort ; une borne tout juste plantée, si.
+- **Une intention sur un objet que l'on ne voit pas reçoit toujours la même réponse** : sinon, essayer des numéros dirait ce qui existe.
+- **Une plante sur laquelle on bâtit repousse** une fois la place libre, à son heure.
+- **On se souvient de plusieurs sacs perdus** (huit au plus) et l'on indique le plus proche. Une chute les mains vides le dit, et n'efface pas le sac d'avant.
+- **Chez un autre, on lit à qui est le terrain et son rayon**, rien de l'entretien ni des invités, et les boutons qui seraient refusés ne sont pas offerts. En bâtissant, la limite se voit au-dessus de la nuit et le refus nomme le propriétaire.
 - **Sans le lot H, rien ne tue pour de bon** hors le corps lui-même ; une commande de test (`survival.test`) couche le joueur.

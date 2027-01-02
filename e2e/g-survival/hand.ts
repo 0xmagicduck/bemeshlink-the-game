@@ -42,7 +42,7 @@ export async function pointAt(page: Page, tile: Vec): Promise<Vec> {
   }).toBeLessThan(0.5);
   return on;
 }
-export const built = (page: Page): Promise<number> => page.evaluate(() => [...(globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string }> } } }).bml.world.entities.values()].filter((e) => e.kind === 'structure').length);
+export const built = (page: Page): Promise<number> => page.evaluate(() => [...(globalThis as unknown as { bml: { world: { entities: Map<number, { kind: string }> } } }).bml.world.entities.values()].filter((e) => e.kind === 'structure' || e.kind === 'vehicle').length);
 /** Something one stands next to: with the main button, or among the other actions. */
 export async function use(page: Page, what: string, action: string): Promise<void> {
   const main = page.locator('.main-action').filter({ hasText: what });
