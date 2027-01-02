@@ -20,6 +20,8 @@ const HAND_TILES = 2.5;
 /** In tiles: what one faces, and what was already chosen, seem that much nearer. The choice does not flicker. */
 const FACING = 0.5;
 const KEPT = 0.35;
+/** What lies on the ground goes before the scenery beside it: turning round does not separate two things on the same side. */
+const LOOSE = 0.7;
 const AWAY_MS = 2500;
 type Target = { /** What it is, to know it again */ key: string; at: Vec; /** Of its picture on the ground */ tiles: number; /** When it is not square */ high?: number; name: string | undefined; actions: Action[] };
 
@@ -76,21 +78,21 @@ export async function boot(): Promise<void> {
     if (me.comps.ride) return { key: 'ride', at: world.centre, tiles: 0, name: undefined, actions: [{ label: byHand(world.entities.get(me.comps.ride.carrier)) ? 'act.release' : 'act.dismount', run: () => net.send('ride.dismount', {}) }] };
     const here = world.centre;
     const { heading } = world;
-    const weigh = (at: Vec, key: string): number => {
+    const weigh = (at: Vec, key: string, loose: boolean): number => {
       const away = distance(here, at);
       if (away >= HAND_TILES) return Infinity;
       const ahead = away > 0.2 ? (deltaX(here.x, at.x) * heading.x + (at.y - here.y) * heading.y) / away : 0;
-      return away - ahead * FACING - (key === chosen ? KEPT : 0);
+      return away - ahead * FACING - (key === chosen ? KEPT : 0) - (loose ? LOOSE : 0);
     };
     let best: Target | undefined;
     let gap = Infinity;
-    const offer = (at: Vec, key: string, make: () => Target | undefined): void => {
-      const weight = weigh(at, key);
+    const offer = (at: Vec, key: string, make: () => Target | undefined, loose = false): void => {
+      const weight = weigh(at, key, loose);
       if (weight >= gap) return;
       const target = make();
       if (target?.actions.length) [best, gap] = [target, weight];
     };
-    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e));
+    for (const e of world.entities.values()) if (e.id !== me.id) offer(e.shown, `e${e.id}`, () => entityTarget(e), e.kind === 'item');
     for (let y = Math.floor(here.y - HAND_TILES); y <= here.y + HAND_TILES; y++) for (let x = Math.floor(here.x - HAND_TILES); x <= here.x + HAND_TILES; x++) offer({ x: x + 0.5, y: y + 0.5 }, `t${x},${y}`, () => (withinReach(x, y) ? tileTarget(x, y) : undefined));
     chosen = best?.key ?? '';
     return best;
