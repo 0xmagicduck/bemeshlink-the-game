@@ -144,3 +144,30 @@ for (const [name, field, options] of [
     await context.close();
   });
 }
+
+test('a stair is built by hand too: it says that it needs a roof, and goes up under one', async ({ page }, info) => {
+  const p = new Player(page);
+  await p.enter();
+  const hands = new Builder(p);
+  const at = await lawnNear({ x: BRUSSELS.x, y: BRUSSELS.y + 120 }, 4);
+  const [x, y] = [Math.floor(at.x), Math.floor(at.y)];
+  await hands.stand(x, y);
+  for (const { item, qty } of costOf('plank-stair')) await give(p, item, qty);
+  await page.getByRole('navigation', { name: 'Panneaux' }).getByRole('button', { name: 'Sac' }).click();
+  await page.getByRole('tab', { name: 'Bâtir' }).click();
+  await page.getByRole('button', { name: /^Escalier de bois/ }).click();
+  await page.getByRole('button', { name: 'Choisir l’endroit' }).click();
+  const there = async (): Promise<void> => {
+    const to = await hands.page({ x: x + 1.5, y: y + 0.5 });
+    await page.mouse.move(to.x, to.y);
+  };
+  await there();
+  await expect(page.getByText(/Il faut un toit au-dessus/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('stair-refused.png') });
+  await hands.put('plank-wall', x + 2, y);
+  await hands.put('thatch-roof', x + 1, y);
+  await there();
+  await expect(page.getByText(/Il faut un toit au-dessus/)).toHaveCount(0);
+  await page.getByRole('button', { name: /^Poser/ }).click();
+  await expect.poll(() => hands.there('plank-stair', x + 1, y)).toBeTruthy();
+});
