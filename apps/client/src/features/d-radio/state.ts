@@ -5,6 +5,7 @@ import { type Signal, computed, effect, signal } from '@preact/signals';
 import type { ClientContext } from '../../core/api.ts';
 import { clockText } from '../../core/time.ts';
 import { type Peak, alive } from './dial.tsx';
+import { chosen, inHand } from './hand.ts';
 import type { Plan } from './site.ts';
 import { type Line, type Target, type Threads, addLine, addStep, isRefused, restore, save, threadOf } from './threads.ts';
 
@@ -43,7 +44,6 @@ export function createRadio(ctx: ClientContext) {
   /** By conversation. */
   const unread = signal<Record<string, number>>({});
   const peaks = signal<Peak[]>([]);
-  const chosen = signal<number | undefined>(undefined);
   /** Conversation chosen; none is the list. */
   const open = signal<string | undefined>(undefined);
   const tab = signal('talk');
@@ -72,7 +72,7 @@ export function createRadio(ctx: ClientContext) {
   let ref = Date.now() % 1_000_000;
   let player = 0;
 
-  const node = computed(() => nodes.value.find((n) => n.id === chosen.value) ?? nodes.value.find((n) => n.txPower > 0 && n.on) ?? nodes.value.find((n) => n.on) ?? nodes.value[0]);
+  const node = computed(() => inHand(nodes.value));
   /** The conversation before his eyes: the panel may be open on something else. */
   const reading = computed(() => (ctx.ui.opened.value === 'radio' && tab.value === 'talk' && (node.value?.band === 'lora') === (open.value !== 'air') ? open.value : undefined));
   const carried = computed(() => [...ctx.state.containers.value.values()].filter((c) => c.entity === undefined || c.entity === ctx.state.me.value?.id).flatMap((c) => c.slots).flatMap((s) => (s && content.items.byId(s.item)) ?? []));
