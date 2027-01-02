@@ -2,7 +2,7 @@ import type { StoryCondition, StoryDef, StoryEffect } from '@bml/shared';
 import { factsOf } from '@bml/shared/rules/o-story/index';
 import { expect, test } from 'vitest';
 import { content } from '../index.ts';
-import { AIR, DRESS, SCENES, TEXTS } from './index.ts';
+import { AIR, DRESS, GONE, SCENES, SCENE_OF, SIGNS, TEXTS } from './index.ts';
 
 const stories = content.stories.list;
 const parts = (c: StoryCondition): StoryCondition[] => ('all' in c ? c.all.flatMap(parts) : 'any' in c ? c.any.flatMap(parts) : 'not' in c ? parts(c.not) : [c]);
@@ -113,6 +113,37 @@ test('a place asked for always resolves by its distance alone, and a story that 
   }
 });
 
+test('at every place there is something to see, and the notebook says what', () => {
+  for (const s of stories) for (const p of s.steps) {
+    const sign = SIGNS[s.key]?.[p.key];
+    expect(Boolean(sign), `${s.key}.${p.key}`).toBe(Boolean(p.place));
+    if (!sign) continue;
+    expect(TEXTS.fr[sign.hint], sign.hint).toBeDefined();
+    if (sign.structure) expect(content.structures.need(sign.structure)).toMatchObject({ solid: false, cost: [] });
+    if (sign.character) content.characters.need(sign.character);
+  }
+  for (const gone of GONE) {
+    const [story = '', key] = gone.split('.');
+    expect(content.stories.need(story).steps.flatMap((p) => [p.key, ...(p.choices ?? []).map((c) => c.key)]), gone).toContain(key);
+  }
+});
+test('a story told by a place starts beside the thing it is about, and what is laid down has a place', () => {
+  for (const [story, scene] of Object.entries(SCENE_OF)) {
+    const when = content.stories.need(story).starts.when as { where: { kind: keyof typeof SCENES } };
+    expect(SCENES[when.where.kind], story).toContain(scene);
+  }
+  for (const s of stories) for (const p of s.steps) for (const c of p.choices ?? []) if (c.effects?.some((e) => 'spawn' in e)) {
+    const start = factsOf(s.starts.when)[0]?.fact;
+    expect(s.steps.some((x) => x.place) || start === 'place.entered' || start === 'mob.killed', `${s.key}.${c.key}`).toBe(true);
+  }
+});
+test('what a note says was handed over is in the bag', () => {
+  for (const [story, key, item] of [['two-bowls', 'lie', 'bread'], ['false-map', 'fix', 'broad-bean'], ['headaches', 'both', 'whip-antenna']] as const) {
+    const choice = content.stories.need(story).steps.flatMap((p) => p.choices ?? []).find((c) => c.key === key);
+    expect(choice?.effects?.flatMap((e) => ('give' in e ? e.give.map((g) => g.item) : [])), story).toContain(item);
+  }
+});
+
 // ---- Texts -------------------------------------------------------------------------------------------------------------
 const keys = Object.keys(TEXTS.fr);
 test('both languages, keys that fit in a message, and no key without its text', () => {
@@ -143,6 +174,14 @@ test('no text holds in more than three sentences, except a found document', () =
 test('the notebook never decides who holds the pen: no agreement that gives a gender', () => {
   const agreed = keys.filter((k) => k.startsWith('story.') && /\b(je|me) suis \w+(é|i|u)e?\b|\b(on|nous) (est|s’est|sommes) \w+(é|i|u)e?s\b|\b(seul|prêt|content|sûr)e? (ici|pour|de)\b/iu.test(TEXTS.fr[k]!.replaceAll(/«[^»]*»/g, '')));
   expect(agreed).toEqual([]);
+});
+test('a voice has the callsign it gives itself, in both languages', () => {
+  for (const c of content.characters.list.filter((x) => x.callsign)) {
+    expect(TEXTS.fr[`callsign.${c.callsign}`], c.key).toBe(c.callsign);
+    const en = TEXTS.en[`callsign.${c.callsign}`]!;
+    // Slate never speaks herself, and Last Time never says his name twice the same way.
+    if (c.key !== 'tove' && c.key !== 'dario') expect([1, 2, 3].some((i) => TEXTS.en[`air.${c.key}.${i}`]?.startsWith(en)), `${c.key}: ${en}`).toBe(true);
+  }
 });
 test('every air line and every story heard on the air has its words', () => {
   for (const [who, n] of Object.entries(AIR)) for (let i = 1; i <= n; i++) expect(TEXTS.fr[`air.${who}.${i}`], who).toBeDefined();

@@ -2,6 +2,7 @@ import type { Sprites } from '../f-art/book.ts';
 import type { Pic } from '../f-art/draw.ts';
 import { stone } from '../f-art/items.ts';
 import { piece } from '../f-art/scenery.ts';
+import { SIGNS } from './signs.ts';
 
 /** What the stories leave, and the small scenes of the places that tell. */
 const flame = (g: Pic, x: number, y: number): Pic => g.f(x, y, 1, 3, 'lamp', 4).f(x, y + 1, 1, 1, 'lamp', 5);
@@ -17,6 +18,7 @@ const relay = (lit: boolean) => piece(36, 58, (g) => {
 const scrap = (g: Pic, x: number, y: number, w: number, tone = 4): Pic => g.p([[x, y], [x + w, y - 1], [x + w - 1, y + 5], [x + 1, y + 6]], 'bone', tone, 0).f(x + 2, y + 1, w - 4, 1, 'bone', 2).f(x + 2, y + 3, w - 5, 1, 'bone', 2);
 
 export const SPRITES: Sprites = {
+  ...SIGNS,
   'structures.watch-relay': relay(false),
   'structures.watch-relay.on.0': relay(true),
   'structures.cairn': piece(34, 36, (g) => {

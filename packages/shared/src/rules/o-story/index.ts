@@ -55,6 +55,12 @@ export function meets(condition: StoryCondition, seen: Seen): boolean {
   return ask(condition);
 }
 
+/** What is short of in the bag, when goods are all a condition asks for. Nothing when it asks for more: then it is not said. */
+export function lacking(c: StoryCondition, count: (item: string) => number): { item: string; qty: number }[] {
+  const parts = 'all' in c ? c.all : [c];
+  return parts.every((x) => 'has' in x) ? parts.flatMap((x) => (count(x.has.item) < x.has.qty ? [{ item: x.has.item, qty: x.has.qty - count(x.has.item) }] : [])) : [];
+}
+
 /** Whom an event is about. The other events are about everybody. */
 const ABOUT: { [K in keyof ServerEvents]?: (data: ServerEvents[K]) => (number | undefined)[] } = {
   'mob.killed': (d) => [d.killer], 'animal.killed': (d) => [d.killer], 'structure.built': (d) => [d.by], 'structure.destroyed': (d) => [d.by], 'vehicle.destroyed': (d) => [d.by], 'structure.removed': (d) => [d.by],
@@ -68,13 +74,20 @@ export function playersOf<K extends keyof ServerEvents>(name: K, data: ServerEve
 export const matches = (fact: Fact, name: string, data: object): boolean => fact.fact === name && Object.entries(fact.where ?? {}).every(([k, v]) => (data as Record<string, unknown>)[k] === v);
 
 // ---- Words for a place -------------------------------------------------------------------------------------------------
-const WINDS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'] as const;
+export const WINDS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'] as const;
+const FAR = [30, 100, 250, 600, 1200];
 /** As the character would say it: a side of the sky and a length of walk. Keys `story.dir.<wind>` and `story.far.<n>`. */
 export function bearing(from: Vec, to: Vec): { dir: string; far: string } {
   const turn = Math.atan2(to.y - from.y, deltaX(from.x, to.x)) / (Math.PI / 4);
   const d = distance(from, to);
-  return { dir: `story.dir.${WINDS[(Math.round(turn) + 8) % 8]!}`, far: `story.far.${d < 60 ? 0 : d < 250 ? 1 : d < 600 ? 2 : d < 1200 ? 3 : 4}` };
+  return { dir: `story.dir.${WINDS[(Math.round(turn) + 8) % 8]!}`, far: `story.far.${FAR.filter((f) => d >= f).length}` };
 }
+
+/**
+ * Are these words worth nothing any more? `told`: tiles there were when they were said. An eighth of the sky is wrong by 22.5
+ * degrees at most, so whoever walks straight on always comes within sin(22.5) = 0.383 of that: nobody can walk past without being told.
+ */
+export const stale = (told: number, now: number): boolean => now <= told * 0.4;
 
 // ---- The Register ------------------------------------------------------------------------------------------------------
 /**

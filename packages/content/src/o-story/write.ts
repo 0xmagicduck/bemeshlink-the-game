@@ -34,7 +34,7 @@ export const answered = (beacon: string, count = 1): StoryCondition => ({ fact: 
 export const heard = (beacon: string): StoryCondition => ({ fact: 'radio.received', where: { beacon } });
 export const reached = (chapter: string): StoryCondition => any({ chapter, state: 'open' }, { chapter, state: 'done' });
 /** Somewhere from where one stands, in tiles: 400 is a little under two minutes at a walk. */
-export const near = (distance: Range, ...prefer: StoryPlace['prefer']): StoryPlace => ({ from: 'player', distance, prefer, radius: 6 });
+export const near = (distance: Range, ...prefer: StoryPlace['prefer']): StoryPlace => ({ from: 'player', distance, prefer, radius: 10 });
 export const back: StoryPlace = { from: 'previous', distance: [0, 2], prefer: [], radius: 8 };
 
 export const give = (item: string, qty = 1): StoryEffect => ({ give: [{ item, qty }] });

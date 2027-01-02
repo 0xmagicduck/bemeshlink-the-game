@@ -17,7 +17,7 @@ export const DIALOGUES: DialogueDef[] = [];
 
 type Topic = { k: string; ask: Both; answer: Both; when?: StoryCondition };
 type Who = {
-  faction: string; callsign: string; city: string; poi?: Poi['kind']; dress: Dress; needs: Count[];
+  faction: string; callsign: Both; city: string; poi?: Poi['kind']; dress: Dress; needs: Count[];
   /** First meeting, the next ones, when his side cannot stand you, once he was helped. */
   hello: Both; again: Both; cold: Both; thanks: Both;
   /** Opens the dialogue before the others when it is true: what was done is remembered. */
@@ -31,6 +31,8 @@ const PLACE: Pick<StoryPlace, 'prefer' | 'radius'> = { prefer: [], radius: 3 };
 function who(n: number, key: string, name: string, desc: Both, w: Who): CharacterDef {
   const t = (what: string, text: Both): string => say(`who.${key}.${what}`, text);
   DRESS[key] = w.dress;
+  // One callsign on the air, the French one: the client says it in the language of whoever listens.
+  say(`callsign.${w.callsign[0]}`, w.callsign);
   AIR[key] = w.air.length;
   w.air.forEach((text, i) => say(`air.${key}.${i + 1}`, text));
   const topics = w.topics.map((x): StoryChoice => ({ key: x.k, text: t(`${x.k}.ask`, x.ask), next: x.k, ...(x.when && { when: x.when }) }));
@@ -51,7 +53,7 @@ function who(n: number, key: string, name: string, desc: Both, w: Who): Characte
     ],
   });
   return {
-    id: id(40 + n), key, name: { fr: name, en: name }, desc: named(desc), faction: w.faction, callsign: w.callsign, home: { city: w.city, ...(w.poi && { poi: w.poi }) }, needs: w.needs, dialogue: key,
+    id: id(40 + n), key, name: { fr: name, en: name }, desc: named(desc), faction: w.faction, callsign: w.callsign[0], home: { city: w.city, ...(w.poi && { poi: w.poi }) }, needs: w.needs, dialogue: key,
     routine: [
       { from: 6, to: 12, place: { ...PLACE, from: 'home', distance: [3, 14] } },
       { from: 12, to: 19, place: { ...PLACE, from: 'home', distance: [14, 32] } },
@@ -62,7 +64,7 @@ function who(n: number, key: string, name: string, desc: Both, w: Who): Characte
 
 export const CHARACTERS: CharacterDef[] = [
   who(1, 'odile', 'Odile', ['Elle dit les heures, puis les noms, puis l’heure encore.', 'She reads out the hours, then the names, then the hour again.'], {
-    faction: 'watchers', callsign: 'Petite Ourse', city: 'Bruxelles', dress: { look: [0, 1, 2, 5, 0, 1], gear: '- wool-coat:2 - - leather-boots - vhf-handheld', held: 'pencil' }, needs: [{ item: 'pencil', qty: 2 }, { item: 'herbal-tea', qty: 1 }],
+    faction: 'watchers', callsign: ['Petite Ourse', 'Little Bear'], city: 'Bruxelles', dress: { look: [0, 1, 2, 5, 0, 1], gear: '- wool-coat:2 - - leather-boots - vhf-handheld', held: 'pencil' }, needs: [{ item: 'pencil', qty: 2 }, { item: 'herbal-tea', qty: 1 }],
     hello: ['Vous avez une voix plus grave que je croyais. Asseyez-vous, il y a une chaise pour ça.', 'Your voice is lower than I had imagined. Sit down, there is a chair for that.'],
     again: ['Il est tard, ou très tôt. J’ai cessé de trancher.', 'It is late, or very early. I have stopped taking sides.'],
     cold: ['Je dirai votre nom ce soir, comme tous les soirs. N’y voyez pas d’amitié.', 'I will read your name tonight, as I do every night. Do not take it for friendship.'],
@@ -80,7 +82,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(2, 'marthe', 'Marthe', ['Boulangère. Elle pétrit avec la radio allumée et de la farine sur le bouton.', 'A baker. She kneads with the radio on and flour all over the dial.'], {
-    faction: 'tuners', callsign: 'Fournil', city: 'Namur', poi: 'city', dress: { look: [0, 2, 3, 3, 2, 3], gear: 'linen-scarf:6 - - - canvas-shoes', held: 'bread' }, needs: [{ item: 'flour', qty: 6 }, { item: 'salt', qty: 4 }],
+    faction: 'tuners', callsign: ['Fournil', 'Bakery'], city: 'Namur', poi: 'city', dress: { look: [0, 2, 3, 3, 2, 3], gear: 'linen-scarf:6 - - - canvas-shoes', held: 'bread' }, needs: [{ item: 'flour', qty: 6 }, { item: 'salt', qty: 4 }],
     hello: ['Poussez la porte, pas la poignée. Vous êtes la voix du relais ? Je vous voyais plus près du sol.', 'Push the door, not the handle. Are you the voice from the relay? I pictured you closer to the ground.'],
     again: ['Encore vous. Il reste le croûton. C’est un compliment, le croûton.', 'You again. There is the crust left. The crust is a compliment.'],
     cold: ['Le pain est pour ceux qui répondent quand on appelle.', 'Bread is for people who answer when they are called.'],
@@ -100,7 +102,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(3, 'ansgar', 'Ansgar', ['Gardien de phare. Il a une chèvre et peu de sujets de conversation.', 'A lighthouse keeper, with one goat and few topics.'], {
-    faction: 'tuners', callsign: 'Corne de Brume', city: 'København', dress: { look: [1, 0, 7, 5, 1, 0], gear: 'sou-wester:3 oilskin-coat:3 - - rubber-boots', held: 'oil-lantern' }, needs: [{ item: 'tallow', qty: 8 }, { item: 'hay', qty: 10 }],
+    faction: 'tuners', callsign: ['Corne de Brume', 'Foghorn'], city: 'København', dress: { look: [1, 0, 7, 5, 1, 0], gear: 'sou-wester:3 oilskin-coat:3 - - rubber-boots', held: 'oil-lantern' }, needs: [{ item: 'tallow', qty: 8 }, { item: 'hay', qty: 10 }],
     hello: ['Attention à la marche. La chèvre s’appelle Administration. Elle mange les papiers.', 'Mind the step. The goat is called Administration. She eats paperwork.'],
     again: ['Vous revoilà. Le vent a tourné. C’est tout pour les nouvelles.', 'You are back. The wind has turned. That is the news.'],
     cold: ['La lampe éclaire aussi ceux que je n’aime pas. C’est le métier.', 'The lamp shines on people I do not like. That is the job.'],
@@ -116,7 +118,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(4, 'nour', 'Nour', ['Électricienne. Elle parle plus vite que le courant.', 'An electrician. She talks faster than current.'], {
-    faction: 'tuners', callsign: 'Fusible', city: 'Casablanca', dress: { look: [0, 3, 4, 0, 3, 2], gear: 'lineman-helmet lineman-harness lineman-gloves:3 - lineman-boots', held: 'lineman-knife' }, needs: [{ item: 'copper-wire', qty: 10 }, { item: 'solder', qty: 2 }],
+    faction: 'tuners', callsign: ['Fusible', 'Fuse'], city: 'Casablanca', dress: { look: [0, 3, 4, 0, 3, 2], gear: 'lineman-helmet lineman-harness lineman-gloves:3 - lineman-boots', held: 'lineman-knife' }, needs: [{ item: 'copper-wire', qty: 10 }, { item: 'solder', qty: 2 }],
     hello: ['Ne touchez pas le mur. Ni celui-là. Bonjour ! Le troisième mur, allez-y, adossez-vous.', 'Do not touch the wall. Nor that one. Hello! The third wall is fine, lean on it.'],
     again: ['J’ai trois minutes. J’en ai deux. Parlez.', 'I have three minutes. I have two. Talk.'],
     cold: ['Quelqu’un coupe mes lignes, et quelqu’un d’autre le regarde faire. Vous êtes lequel ?', 'Someone cuts my lines, and someone else watches him do it. Which one are you?'],
@@ -133,7 +135,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(5, 'kofi', 'Kofi', ['Pêcheur. Il négocie avec la mer et perd avec le sourire.', 'A fisherman. He bargains with the sea and loses cheerfully.'], {
-    faction: 'tuners', callsign: 'Pirogue', city: 'Dakar', dress: { look: [1, 5, 8, 0, 3, 1], gear: 'reed-hat:3 - - - reed-sandals', held: 'glass-fibre-rod' }, needs: [{ item: 'rope', qty: 3 }, { item: 'salt', qty: 6 }],
+    faction: 'tuners', callsign: ['Pirogue', 'Canoe'], city: 'Dakar', dress: { look: [1, 5, 8, 0, 3, 1], gear: 'reed-hat:3 - - - reed-sandals', held: 'glass-fibre-rod' }, needs: [{ item: 'rope', qty: 3 }, { item: 'salt', qty: 6 }],
     hello: ['Vous arrivez pour le poisson ou pour la conversation ? Le poisson est parti.', 'Here for the fish or for the talk? The fish has left.'],
     again: ['Ah ! Asseyez-vous du côté sec. Il n’y a pas de côté sec.', 'Ah! Sit on the dry side. There is no dry side.'],
     cold: ['La mer rend tout, un jour. Même les mauvais services.', 'The sea gives everything back one day. Bad turns included.'],
@@ -149,7 +151,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(6, 'yuna', 'Yuna', ['Onze ans. Elle tient la station pendant la sieste de son grand-père, qui fait de longues siestes.', 'Eleven years old. She runs the station while her grandfather naps, and he naps a lot.'], {
-    faction: 'tuners', callsign: 'Grue de Papier', city: 'Tōkyō', dress: { look: [0, 1, 4, 0, 2, 0], gear: '- linen-shirt:8 - - canvas-shoes satchel', held: 'paper' }, needs: [{ item: 'paper', qty: 10 }, { item: 'honey', qty: 2 }],
+    faction: 'tuners', callsign: ['Grue de Papier', 'Paper Crane'], city: 'Tōkyō', dress: { look: [0, 1, 4, 0, 2, 0], gear: '- linen-shirt:8 - - canvas-shoes satchel', held: 'paper' }, needs: [{ item: 'paper', qty: 10 }, { item: 'honey', qty: 2 }],
     hello: ['Vous êtes la première personne que j’entends ET que je vois. Attendez. Dites « un, deux, trois ».', 'You are the first person I have heard AND seen. Wait. Say “one, two, three”.'],
     again: ['Grand-père dort. On parle bas, ou on va dehors et on parle fort ?', 'Grandpa is asleep. Do we talk quietly, or go outside and talk loud?'],
     cold: ['J’ai écrit votre nom dans le cahier des gens qui ne rappellent pas.', 'I wrote your name in the notebook of people who do not call back.'],
@@ -165,7 +167,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(7, 'tomas', 'Tomás', ['Il a retrouvé un accordéon. Tout le quartier est au courant.', 'He found an accordion. The whole neighbourhood is aware of it.'], {
-    faction: 'tuners', callsign: 'Soufflet', city: 'Buenos Aires', dress: { look: [1, 2, 5, 1, 1, 0], gear: 'leather-cap leather-vest:1 - - leather-boots', held: 'speaker' }, needs: [{ item: 'leather', qty: 2 }, { item: 'bone-glue', qty: 3 }],
+    faction: 'tuners', callsign: ['Soufflet', 'Bellows'], city: 'Buenos Aires', dress: { look: [1, 2, 5, 1, 1, 0], gear: 'leather-cap leather-vest:1 - - leather-boots', held: 'speaker' }, needs: [{ item: 'leather', qty: 2 }, { item: 'bone-glue', qty: 3 }],
     hello: ['Il manque deux notes. Je joue autour. Vous n’entendrez rien, c’est-à-dire que vous n’entendrez pas ce qui manque.', 'Two notes are missing. I play around them. You will not hear a thing. I mean you will not hear what is missing.'],
     again: ['J’ai appris une valse. Enfin, le début. Le début, plusieurs fois.', 'I have learned a waltz. Well, the beginning. The beginning, several times.'],
     cold: ['Je joue pour ceux qui restent jusqu’au bout.', 'I play for people who stay until the end.'],
@@ -181,7 +183,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(8, 'tove', 'Tove', ['Muette de parti pris. Elle écrit sur une ardoise, sa nièce lit tout haut.', 'Silent on principle. She writes on a slate, and her niece reads it out.'], {
-    faction: 'mutes', callsign: 'Ardoise', city: 'Oslo', poi: 'village', dress: { look: [0, 0, 1, 5, 0, 2], gear: 'wool-cap:6 wool-coat:6 wool-gloves wool-trousers felt-boots', held: 'stone-axe' }, needs: [{ item: 'wool-cloth', qty: 3 }, { item: 'candle', qty: 4 }],
+    faction: 'mutes', callsign: ['Ardoise', 'Slate'], city: 'Oslo', poi: 'village', dress: { look: [0, 0, 1, 5, 0, 2], gear: 'wool-cap:6 wool-coat:6 wool-gloves wool-trousers felt-boots', held: 'stone-axe' }, needs: [{ item: 'wool-cloth', qty: 3 }, { item: 'candle', qty: 4 }],
     hello: ['(Elle écrit, tourne l’ardoise.) « Éteignez ça et entrez. »', '(She writes, turns the slate round.) “Switch that off and come in.”'],
     again: ['(L’ardoise est déjà prête.) « Le thé est chaud. Ne me racontez pas votre journée. »', '(The slate is ready.) “Tea is hot. Do not tell me about your day.”'],
     cold: ['(Elle retourne l’ardoise. Rien n’est écrit dessus.)', '(She turns the slate round. There is nothing on it.)'],
@@ -197,7 +199,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(9, 'dario', 'Dario', ['Il savait comment tout marchait. Il coupe du bois, maintenant.', 'He used to know how it all worked. He chops wood now.'], {
-    faction: 'mutes', callsign: 'Dernière Fois', city: 'Roma', dress: { look: [1, 2, 7, 1, 4, 0], gear: '- hide-jacket:5 leather-gloves - leather-boots', held: 'iron-axe' }, needs: [{ item: 'iron-axe', qty: 1 }, { item: 'small-beer', qty: 2 }],
+    faction: 'mutes', callsign: ['Dernière Fois', 'Last Time'], city: 'Roma', dress: { look: [1, 2, 7, 1, 4, 0], gear: '- hide-jacket:5 leather-gloves - leather-boots', held: 'iron-axe' }, needs: [{ item: 'iron-axe', qty: 1 }, { item: 'small-beer', qty: 2 }],
     hello: ['Vous avez un poste sur vous. Ça se voit à la façon dont vous penchez la tête. J’ai fait ça vingt ans.', 'You carry a set. I can tell by how you tilt your head. I did that for twenty years.'],
     again: ['Le bois est rentré. Le reste peut attendre, c’est ce qu’il a de bien.', 'The wood is in. The rest can wait, which is the nice thing about it.'],
     cold: ['Partez avant que je me souvienne de mon ancien métier.', 'Leave, before I remember my old job.'],
@@ -214,7 +216,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(10, 'wanda', 'Wanda', ['Médecin. Elle soigne les deux camps et se plaint des deux.', 'A doctor. She treats both sides and complains about both.'], {
-    faction: 'mutes', callsign: 'Cataplasme', city: 'Warszawa', dress: { look: [0, 1, 2, 2, 1, 1], gear: 'linen-scarf:6 wool-coat:6 - - leather-boots satchel', held: 'bandage' }, needs: [{ item: 'willow-bark', qty: 6 }, { item: 'alcohol', qty: 2 }],
+    faction: 'mutes', callsign: ['Cataplasme', 'Poultice'], city: 'Warszawa', dress: { look: [0, 1, 2, 2, 1, 1], gear: 'linen-scarf:6 wool-coat:6 - - leather-boots satchel', held: 'bandage' }, needs: [{ item: 'willow-bark', qty: 6 }, { item: 'alcohol', qty: 2 }],
     hello: ['Montrez les mains. Dehors, lavez-les. Bonjour.', 'Show me your hands. Outside, wash them. Good day.'],
     again: ['Encore debout ? Je note un succès. J’en ai besoin pour mes chiffres.', 'Still standing? I am counting you as a success. I need it for my figures.'],
     cold: ['Je vous soignerai. Je ne suis pas obligée d’être douce.', 'I will treat you. I do not have to be gentle.'],
@@ -230,7 +232,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(11, 'ilias', 'Ilias', ['Il vend les objets avec leur histoire. L’histoire est en supplément.', 'He sells things with their story. The story is extra.'], {
-    faction: 'gleaners', callsign: 'Bric-à-Brac', city: 'Athína', dress: { look: [1, 3, 5, 1, 4, 2], gear: 'reed-hat hide-jacket:8 - - hide-boots expedition-pack', held: 'handset' }, needs: [{ item: 'dead-phone', qty: 2 }, { item: 'vacuum-tube', qty: 1 }],
+    faction: 'gleaners', callsign: ['Bric-à-Brac', 'Odds and Ends'], city: 'Athína', dress: { look: [1, 3, 5, 1, 4, 2], gear: 'reed-hat hide-jacket:8 - - hide-boots expedition-pack', held: 'handset' }, needs: [{ item: 'dead-phone', qty: 2 }, { item: 'vacuum-tube', qty: 1 }],
     hello: ['Regardez, touchez, demandez. Regarder est gratuit. Demander, ça dépend quoi.', 'Look, touch, ask. Looking is free. Asking depends what.'],
     again: ['Pour vous, je fais un prix. Le même que les autres, mais je le dis avec chaleur.', 'For you, a special price. Same as for everyone, but I say it warmly.'],
     cold: ['Tout a un prix. Le vôtre vient de monter.', 'Everything has a price. Yours just went up.'],
@@ -246,7 +248,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(12, 'rafe', 'Rafe', ['Ancien chauffeur de bus. Il fait toujours la ligne, à pied.', 'A former bus driver. He still works the route, on foot.'], {
-    faction: 'gleaners', callsign: 'Ligne 42', city: 'London', dress: { look: [1, 4, 6, 0, 1, 0], gear: 'leather-cap:2 wool-coat:2 - - leather-boots satchel:2', held: 'watch' }, needs: [{ item: 'canvas-shoes', qty: 1 }, { item: 'biscuit', qty: 6 }],
+    faction: 'gleaners', callsign: ['Ligne 42', 'Route 42'], city: 'London', dress: { look: [1, 4, 6, 0, 1, 0], gear: 'leather-cap:2 wool-coat:2 - - leather-boots satchel:2', held: 'watch' }, needs: [{ item: 'canvas-shoes', qty: 1 }, { item: 'biscuit', qty: 6 }],
     hello: ['Montez. Façon de parler. On marche, mais on part à l’heure.', 'Hop on. Figure of speech. We walk, but we leave on time.'],
     again: ['Vous êtes en avance de quatre minutes. Je les ajoute à votre carte.', 'You are four minutes early. I will put them on your pass.'],
     cold: ['Complet. Prenez le suivant.', 'Full up. Take the next one.'],
@@ -262,7 +264,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(13, 'ines', 'Inês', ['Elle porte les lettres des autres et n’en reçoit pas.', 'She carries other people’s letters and never gets one.'], {
-    faction: 'gleaners', callsign: 'Malle-Poste', city: 'Lisboa', dress: { look: [0, 2, 5, 1, 5, 2], gear: 'sou-wester oilskin-coat:4 leather-gloves - leather-boots frame-pack', held: 'map-case' }, needs: [{ item: 'leather-boots', qty: 1 }, { item: 'trail-ration', qty: 2 }],
+    faction: 'gleaners', callsign: ['Malle-Poste', 'Mail Coach'], city: 'Lisboa', dress: { look: [0, 2, 5, 1, 5, 2], gear: 'sou-wester oilskin-coat:4 leather-gloves - leather-boots frame-pack', held: 'map-case' }, needs: [{ item: 'leather-boots', qty: 1 }, { item: 'trail-ration', qty: 2 }],
     hello: ['Nom, prénom, et l’endroit où vous serez dans trois semaines. Je plaisante. À moitié.', 'Surname, first name, and where you will be in three weeks. I am joking. Half joking.'],
     again: ['Rien pour vous. Je regarde à chaque fois, vous savez.', 'Nothing for you. I do look every time, you know.'],
     cold: ['Votre courrier s’est perdu. Ça arrive aux gens qui perdent celui des autres.', 'Your post went missing. It happens to people who lose other people’s.'],
@@ -278,7 +280,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(14, 'ruth', 'Ruth', ['Trappeuse. Six chiens, une opinion par chien.', 'A trapper. Six dogs, and an opinion on each.'], {
-    faction: 'gleaners', callsign: 'Traîneau', city: 'Québec', dress: { look: [1, 1, 3, 5, 3, 1], gear: 'polar-hood polar-parka:4 polar-mitts - polar-boots', held: 'rope' }, needs: [{ item: 'raw-meat', qty: 8 }, { item: 'winter-salve', qty: 1 }],
+    faction: 'gleaners', callsign: ['Traîneau', 'Dog Sled'], city: 'Québec', dress: { look: [1, 1, 3, 5, 3, 1], gear: 'polar-hood polar-parka:4 polar-mitts - polar-boots', held: 'rope' }, needs: [{ item: 'raw-meat', qty: 8 }, { item: 'winter-salve', qty: 1 }],
     hello: ['Ne caressez pas le gris. Il compte les doigts.', 'Do not pet the grey one. He counts fingers.'],
     again: ['Les chiens ont su avant moi que c’était vous. Entrez, du coup.', 'The dogs knew you before I did. In you come, then.'],
     cold: ['Six contre un. Sept si je me lève.', 'Six against one. Seven if I get up.'],
@@ -294,7 +296,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(15, 'mirela', 'Mirela', ['Archiviste. Elle range le monde par fiches, et il en manque.', 'An archivist. She files the world on cards, and some are missing.'], {
-    faction: 'watchers', callsign: 'Fichier', city: 'Wien', dress: { look: [0, 1, 4, 4, 0, 0], gear: '- wool-coat:7 linen-wraps - canvas-shoes', held: 'paper' }, needs: [{ item: 'paper', qty: 12 }, { item: 'iron-black-dye', qty: 1 }],
+    faction: 'watchers', callsign: ['Fichier', 'Card Index'], city: 'Wien', dress: { look: [0, 1, 4, 4, 0, 0], gear: '- wool-coat:7 linen-wraps - canvas-shoes', held: 'paper' }, needs: [{ item: 'paper', qty: 12 }, { item: 'iron-black-dye', qty: 1 }],
     hello: ['Fiche neuve. Visiteur, debout, chaussures mouillées. Je complète au fur et à mesure.', 'New card. Visitor, standing, wet shoes. I fill in the rest as we go.'],
     again: ['Votre fiche s’épaissit. C’est bon signe, en général.', 'Your card is getting thicker. That is usually a good sign.'],
     cold: ['Votre fiche est complète. Je ne prévois pas d’y ajouter.', 'Your card is complete. I do not expect to add to it.'],
@@ -310,7 +312,7 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
   who(16, 'abel', 'Abel', ['Veilleur de nuit. Il dit que c’est un métier, pas un titre.', 'A night watchman. He says it is a job, not a title.'], {
-    faction: 'watchers', callsign: 'Veilleuse', city: 'Liège', dress: { look: [1, 2, 8, 5, 4, 1], gear: 'leather-cap:5 wool-coat:5 leather-gloves:5 - leather-boots', held: 'headlamp' }, needs: [{ item: 'chicory-coffee', qty: 2 }, { item: 'lithium-cell', qty: 1 }],
+    faction: 'watchers', callsign: ['Veilleuse', 'Night Light'], city: 'Liège', dress: { look: [1, 2, 8, 5, 4, 1], gear: 'leather-cap:5 wool-coat:5 leather-gloves:5 - leather-boots', held: 'headlamp' }, needs: [{ item: 'chicory-coffee', qty: 2 }, { item: 'lithium-cell', qty: 1 }],
     hello: ['Halte. Voilà, c’est fait. Café ?', 'Halt. There, that is done. Coffee?'],
     again: ['Rien vu, rien entendu. Une bonne nuit, donc une mauvaise histoire.', 'Saw nothing, heard nothing. A good night, which makes for a poor story.'],
     cold: ['Je ne dors pas. Pensez-y, si vous comptiez repasser.', 'I do not sleep. Bear it in mind, if you were planning to come back.'],
@@ -327,6 +329,26 @@ export const CHARACTERS: CharacterDef[] = [
     ],
   }),
 ];
+/** Whoever waits at a place of a story: no callsign, no town, and no more to say than people one meets once. */
+function passer(n: number, key: string, name: Both, desc: Both, faction: string, dress: Dress, hello: Both, topics: Topic[]): CharacterDef {
+  const t = (what: string, text: Both): string => say(`who.${key}.${what}`, text);
+  DRESS[key] = dress;
+  const choices = topics.map((x): StoryChoice => ({ key: x.k, text: t(`${x.k}.ask`, x.ask), next: x.k }));
+  DIALOGUES.push({ id: id(100 + n), key, lines: [{ key: 'hello', text: t('hello', hello), choices }, ...topics.map((x) => ({ key: x.k, text: t(x.k, x.answer), when: NEVER, choices: choices.filter((c) => c.key !== x.k) }))] });
+  return { ...def(40 + n, key, name, desc), faction, home: { city: '' }, needs: [], dialogue: key, routine: [] };
+}
+CHARACTERS.push(
+  passer(17, 'villager', ['Quelqu’un d’ici', 'Someone from here'], ['Les deux bras en l’air, depuis un moment déjà.', 'Both arms in the air, and has been for a while.'], 'mutes', { look: [1, 3, 4, 1, 2, 4], gear: 'leather-cap:1 wool-coat:3 - - leather-boots' },
+    ['Ah, c’est vous. On nous avait annoncé « quelqu’un ». On s’attendait à plus grand.', 'Oh, it is you. They told us to expect “someone”. We had pictured someone taller.'], [
+      { k: 'wait', ask: ['Vous attendez depuis longtemps ?', 'Have you been waiting long?'], answer: ['Depuis que le bus ne passe plus. Avant, on attendait le bus.', 'Since the bus stopped running. Before that we were waiting for the bus.'] },
+      { k: 'now', ask: ['Et maintenant ?', 'What now?'], answer: ['Maintenant vous sortez votre carnet, vous décidez, et nous, on dira qu’on aurait fait pareil.', 'Now you take out your notebook and decide, and we will say we would have done the same.'] },
+    ]),
+  passer(18, 'lison', ['Lison', 'Lison'], ['De la farine jusqu’aux coudes, et pas une antenne sur le toit.', 'Flour up to her elbows, and no aerial on the roof.'], 'mutes', { look: [0, 1, 3, 3, 5, 2], gear: '- - - - leather-boots' },
+    ['Vous avez de la farine sur la manche. Ce n’est pas la mienne, la mienne est plus grise.', 'You have flour on your sleeve. It is not mine, mine is greyer.'], [
+      { k: 'sister', ask: ['Marthe vous cherche.', 'Marthe is looking for you.'], answer: ['Elle a toujours cherché ce qui était posé devant elle. Je suis à quatre jours de marche, pas sur la lune.', 'She has always hunted for things that were right in front of her. I am four days’ walk away, not on the moon.'] },
+      { k: 'quiet', ask: ['Pourquoi pas de radio ?', 'Why no radio?'], answer: ['Le pain lève mieux quand on ne lui parle pas de la fin du monde.', 'Bread rises better when nobody talks to it about the end of the world.'] },
+    ]),
+);
 function reachedRegister(): StoryCondition {
   return { any: [{ chapter: 'register', state: 'open' }, { chapter: 'register', state: 'done' }] };
 }
