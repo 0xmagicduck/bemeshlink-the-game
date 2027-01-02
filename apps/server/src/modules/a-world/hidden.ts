@@ -126,7 +126,9 @@ export function drawHidden(rng: Rng, zone: number, surface: Surface): Hidden {
     });
     if (!mouth || rng.chance(0.35)) continue;
     const end = digCave(out, rng, mouth, -1);
-    if (rng.chance(0.4) && end.x > 60 && end.y > 60 && end.x < ZONE_TILES - 60 && end.y < ZONE_TILES - 60) {
+    // A gallery may wind back: a way down dug on a way up would shut in whoever went down.
+    const clear = !out.objects.some(([l, x, y, key]) => l === -1 && key === 'stair-up' && Math.abs(x - end.x) < 6 && Math.abs(y - end.y) < 6);
+    if (rng.chance(0.4) && clear && end.x > 60 && end.y > 60 && end.x < ZONE_TILES - 60 && end.y < ZONE_TILES - 60) {
       const bottom = digCave(out, rng, end, -2);
       out.pois.push({ kind: 'boss', level: -2, x: bottom.x, y: bottom.y, radius: 9 });
       out.crates.push([-2, bottom.x + 1, bottom.y, 'crate-cave']);

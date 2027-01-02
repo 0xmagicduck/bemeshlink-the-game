@@ -181,6 +181,19 @@ test('crates close no passage, whatever the draw', async () => {
   }
 });
 
+test('a gallery that winds back to its mouth never loses the way up', async () => {
+  const ground = await surface(VILLAGE);
+  let deep = 0;
+  // The draw 1047 came back to its mouth: one deep gallery in a thousand does.
+  for (let n = 1000; n < 1100; n++) {
+    const { objects } = drawHidden(rng(VILLAGE, n), VILLAGE, ground);
+    const shown = new Map(objects.map(([level, x, y, key]) => [`${level} ${x} ${y}`, key]));
+    for (const [level, x, y, key] of objects) if (key.startsWith('stair-')) expect(shown.get(`${level} ${x} ${y}`), `draw ${n}`).toBe(key);
+    if (objects.some(([level]) => level === -2)) deep++;
+  }
+  expect(deep).toBeGreaterThan(10);
+});
+
 test('houses have no hole: a wall, a window or a door stands between every floor and the outside', async () => {
   for (const zone of [BRUSSELS, LIEGE, VILLAGE, COAST, SUBURB]) {
     const { ground, objects } = await surface(zone);
