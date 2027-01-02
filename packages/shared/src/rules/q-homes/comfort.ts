@@ -1,4 +1,5 @@
 import type { StructureDef } from '../../content.ts';
+import type { PartialComponents } from '../../protocol/entity.ts';
 import type { RoomComfort } from './index.ts';
 
 type Use = NonNullable<NonNullable<StructureDef['furniture']>['use']>;
@@ -16,21 +17,33 @@ const SET = 4;
 /** Below, one bumps into the furniture. Above, a stove alone does not fill the room. */
 const [SNUG, VAST] = [4, 60];
 
-export type Piece = Pick<StructureDef, 'furniture' | 'light' | 'slots'> & { table?: boolean; /** Lit, burning, playing. What has no switch is */ on: boolean };
+export type Piece = Pick<StructureDef, 'furniture' | 'light' | 'slots'> & { table?: boolean; /** Lit, burning, playing. What has no switch is */ on: boolean; /** A frame where nothing hangs, a rug */ bare?: boolean };
 export type RoomFacts = { tiles: number; pieces: readonly Piece[]; people: number; /** Out of doors, degrees */ outside: number; /** A door stands open */ open: boolean };
+
+/** What a structure is for a room, or nothing: a wall, a roof. The server and the browser count with it. */
+export function pieceOf({ roof, encloses, furniture, category, warmth, light, slots }: StructureDef, { power, display }: PartialComponents, table: boolean): Piece | undefined {
+  if (roof || encloses) return undefined;
+  // The stove and the bed of lot E are as good as a rough one of ours.
+  const plain = furniture ?? (category === 'bed' ? { style: '', use: 'sleep' as const, comfort: 6 } : warmth ? { style: '', use: 'heat' as const, comfort: 6, celsius: warmth } : category === 'storage' ? { style: '', use: 'store' as const, comfort: 2 } : undefined);
+  return {
+    ...(plain && { furniture: plain }), ...(light && { light }), ...(slots && { slots }), table, on: !power || (power.on && power.supplied),
+    // A globe or a carved bear is itself what one looks at.
+    bare: furniture?.use === 'display' && category !== 'furniture' && !display,
+  };
+}
 
 /** Parts reached, by want: what the home sheet shows, and what is still missing. */
 export function parts({ tiles, pieces, people }: RoomFacts): Record<Want, number> {
   const out = Object.fromEntries(Object.keys(WANTS).map((k) => [k, 0])) as Record<Want, number>;
   const styles = new Map<string, number>();
   const reach = (want: Want, share: number): void => void (out[want] = Math.max(out[want], Math.round(WANTS[want] * Math.min(share, 1))));
-  for (const { furniture, light, table, on } of pieces) {
+  for (const { furniture, light, table, on, bare } of pieces) {
     if (light && on) reach('light', light / 6);
     if (table) reach('table', 1);
     if (!furniture?.use) continue;
     styles.set(furniture.style, (styles.get(furniture.style) ?? 0) + 1);
     const { use, comfort } = furniture;
-    if ((use === 'heat' || use === 'light') && !on) continue;
+    if (bare || ((use === 'heat' || use === 'light') && !on)) continue;
     reach(WANT_OF[use], 0.55 + 0.45 * (comfort / GOOD[use]));
   }
   reach('harmony', Math.max(0, ...styles.values()) / SET);

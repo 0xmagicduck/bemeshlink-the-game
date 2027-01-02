@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { type Goods, type PartialComponents, type Pos, type StructureDef, TILE_ZOOM, ZONE_ZOOM, distance, reaches, tileKey, wrapX } from '@bml/shared';
+import { type Goods, type ItemDef, type PartialComponents, type Pos, type StructureDef, TILE_ZOOM, ZONE_ZOOM, distance, lineClear, reaches, tileKey, wrapX } from '@bml/shared';
 import { PATTERNS, TINTS } from '@bml/shared/rules/f-art/index';
 import { movable } from '@bml/shared/rules/q-homes/placing';
 import { type Blueprint, MAX_PLANS, PLAN_TILES_MAX, turned } from '@bml/shared/rules/q-homes/blueprint';
@@ -15,14 +15,16 @@ const PAINTED = new Set<StructureDef['category']>(['wall', 'door', 'window', 'ro
 type Spot = { at: Pos; rot: number };
 type Look = Pick<PartialComponents, 'paint' | 'display' | 'label'>;
 /** What to do to come back. Each goes through the same doors as the way out: nothing is ever given that was not taken. */
-type Step =
+type Simple =
   | { do: 'move'; id: number; to: Spot }
   | { do: 'take'; id: number }
   | ({ do: 'place'; was: number; def: number; look: Look } & Spot)
   | { do: 'paint'; id: number; paint: PartialComponents['paint']; dye?: number }
   | { do: 'display'; id: number; display: PartialComponents['display'] }
-  | { do: 'cover'; tiles: Pos[]; item: number }
-  | { do: 'all'; steps: Step[] };
+  | { do: 'cover'; tiles: Pos[]; item: number };
+type Step = Simple
+  /** One gesture; never one inside another. */
+  | { do: 'all'; steps: Simple[] };
 
 /** Editing mode: move, turn, paint, lay, hang, copy, and go back. */
 export function edit(h: Home): void {
@@ -30,9 +32,9 @@ export function edit(h: Home): void {
   const editing = new Map<number, Step[]>();
   const tell = (p: number): void => void ctx.send(p, 'home.edit', { on: editing.has(p), undo: editing.get(p)?.length ?? 0 });
   /** Gathers the steps of one gesture. */
-  let batch: Step[] | undefined;
-  function done(p: number, step: Step): void {
-    if (batch) return void batch.push(step);
+  let batch: Simple[] | undefined;
+  const done = (p: number, step: Simple): void => void (batch ? batch.push(step) : keep(p, step));
+  function keep(p: number, step: Step): void {
     const steps = editing.get(p);
     if (!steps) return;
     steps.push(step);
@@ -40,13 +42,13 @@ export function edit(h: Home): void {
     tell(p);
   }
   const together = (p: number, run: () => void): void => {
-    const steps: Step[] = (batch = []);
+    const steps: Simple[] = (batch = []);
     try {
       run();
     } finally {
       batch = undefined;
     }
-    if (steps.length) done(p, steps.length === 1 ? steps[0]! : { do: 'all', steps });
+    if (steps.length) keep(p, steps.length === 1 ? steps[0]! : { do: 'all', steps });
   };
   for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => void editing.delete(player));
   // Another process holds him now, and knows nothing of his crate: the browser opens it again.
@@ -66,7 +68,7 @@ export function edit(h: Home): void {
   ctx.events.on('structure.built', ({ entity, by }) => {
     if (by !== undefined && !undoing && (batch || editing.has(by))) done(by, { do: 'take', id: entity });
   });
-  const leaving = new Map<number, Step>();
+  const leaving = new Map<number, Simple>();
   ctx.guard('structure.remove', (p, e) => {
     if (editing.has(p.id)) leaving.set(e.id, { do: 'place', was: e.id, def: e.def, look: lookOf(e.comps), ...spotOf(e) });
     return undefined;
@@ -82,6 +84,8 @@ export function edit(h: Home): void {
     const def = defOf(e)!;
     if (!movable(def)) return 'home.no.fixed';
     if (!reaches(p.pos, centreOf(def, at, rot), reach)) return 'error.tooFar';
+    // A guest who arranges the house does not carry it away.
+    if (e.comps.build?.owner !== p.id && h.claimAt(e.pos)?.entity !== h.claimAt(centreOf(def, at, rot))?.entity) return 'home.no.leaves';
     const why = h.refusal(p, def, at, rot, e);
     if (why) return why;
     // Towards another process it would leave with what it holds: it stays on its side.
@@ -97,6 +101,34 @@ export function edit(h: Home): void {
     const why = move(p, e, { at: { x, y, level: p.pos.level }, rot: rot % 4 }, EDIT_REACH);
     if (why) return h.warn(p, why);
     done(p.id, { do: 'move', id: e.id, to: from });
+  });
+
+  // ---- By the row ----------------------------------------------------------------------------------------------------
+  ctx.intent('home.build', (p, { structure, rot, tiles }) => {
+    const def = content.structures.byId(structure);
+    if (!def || !editing.has(p.id) || def.size.w !== 1 || def.size.h !== 1 || def.opens || !(def.category === 'wall' || def.roof)) return h.warn(p, 'error.gone');
+    const closed = (at: Pos): boolean => !!content.objects.byId(ctx.tiles.get(at.x, at.y, at.level)?.object ?? 0)?.encloses || ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => defOf(e)?.encloses);
+    const stands = (at: Pos): boolean => (def.roof ? !!content.grounds.byId(ctx.tiles.get(at.x, at.y, at.level)?.ground ?? 0)?.cover || ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => defOf(e)?.roof) : closed(at));
+    let todo = tiles.map(({ x, y }) => ({ x: wrapX(x), y, level: p.pos.level }));
+    let why: string | undefined;
+    together(p.id, () => {
+      // A roof rests on the one beside it: what is refused is tried again from the other end.
+      for (let pass = 0; pass < (def.roof ? 3 : 1) && todo.length; pass++) {
+        why = undefined;
+        const left: Pos[] = [];
+        for (const at of todo) {
+          if (stands(at)) continue;
+          const no = reaches(p.pos, centreOf(def, at, rot), EDIT_REACH) ? h.refusal(p, def, at, rot) : 'error.tooFar';
+          if (!no && lacks(p, def).length) return h.short(p, ...lacks(p, def)[0]!);
+          const made = no ? { why: no } : ctx.ask('structure.place', { player: p.id, structure, at, rot });
+          if (made && !('why' in made)) continue;
+          why ??= made?.why ?? 'error.gone';
+          left.push(at);
+        }
+        todo = left.toReversed();
+      }
+      if (why) h.warn(p, why);
+    });
   });
 
   // ---- Paint ---------------------------------------------------------------------------------------------------------
@@ -117,6 +149,8 @@ export function edit(h: Home): void {
   });
 
   // ---- Floors --------------------------------------------------------------------------------------------------------
+  /** Hands reach the floor of the room one is in, over its furniture; from elsewhere, nothing may be in the way, not even a pane. */
+  const touches = (p: Player, at: Pos): boolean => reaches(p.pos, at, COVER_REACH) && ctx.canPerceive(p, at) && (ctx.roomOf(p.pos) === ctx.roomOf(at) || lineClear(p.pos, at, (x, y, level) => ctx.tiles.blocked(x, y, level)));
   /** Lays a covering, one for each tile, or takes up what was laid with item 0. Gives back what was there. */
   function cover(p: Player, item: number, tiles: readonly Pos[], back = false): { laid: Pos[]; before: number; why?: string } {
     const def = item ? content.items.byId(item) : undefined;
@@ -133,10 +167,15 @@ export function edit(h: Home): void {
       else {
         const ground = content.grounds.byId(now.ground);
         const old = zone.laid[key];
+        if (back ? distance(p.pos, centre) > UNDO_REACH : !touches(p, centre)) {
+          why ??= 'error.tooFar';
+          continue;
+        }
         if (old?.item === item || (!item && !old)) continue;
-        const no = (back ? distance(p.pos, centre) > UNDO_REACH : !reaches(p.pos, centre, COVER_REACH) || !ctx.canPerceive(p, centre)) ? 'error.tooFar'
-          : !ground || ground.water || ground.solid || (ground.unbuildable && !ground.cover && !old) ? 'home.no.ground'
+        const no = !ground || ground.water || ground.solid || (ground.unbuildable && !ground.cover && !old) ? 'home.no.ground'
           : content.objects.byId(now.object)?.encloses || content.objects.byId(now.object)?.leads ? 'home.no.object'
+          // What covers the floor comes back to who takes it up: it is his, or the house is.
+          : old && old.by !== p.id && !h.decorates(p, centre) ? 'home.no.right'
           : ctx.allowed('tile.change', p, centre);
         if (no) {
           why ??= no;
@@ -148,7 +187,7 @@ export function edit(h: Home): void {
         }
         const under = old?.under ?? now.ground;
         const roofed = !!content.grounds.byId(under)?.cover;
-        if (item) zone.laid[key] = { under, item };
+        if (item) zone.laid[key] = { under, item, by: p.id };
         else delete zone.laid[key];
         h.touch(t);
         ctx.tiles.set({ ...t, ground: item ? (roofed ? inside! : open!).id : under });
@@ -239,13 +278,7 @@ export function edit(h: Home): void {
     else if ('id' in step && step.id === was) step.id = id;
   }
   /** The reason it cannot be undone, or nothing. */
-  function back(p: Player, step: Step): string | undefined {
-    if (step.do === 'all') {
-      // What can go back does; the rest stays as it is, and says why.
-      let why: string | undefined;
-      for (const s of step.steps.toReversed()) why = back(p, s) ?? why;
-      return why;
-    }
+  function back(p: Player, step: Simple): string | undefined {
     if (step.do === 'cover') return cover(p, step.item, step.tiles, true).why;
     if (step.do === 'place') {
       const def = content.structures.byId(step.def)!;
@@ -275,16 +308,36 @@ export function edit(h: Home): void {
     }
     return undefined;
   }
-  ctx.intent('home.undo', (p) => {
+  /** Who builds or takes down a whole house. */
+  const busy = new Set<number>();
+  /** A large house is a few hundred walls, each looked at: the others must not wait for it. False when he left meanwhile. */
+  async function sliced<T>(p: Player, todo: readonly T[], run: (one: T) => void): Promise<boolean> {
+    for (let i = 0; ; ) {
+      for (const end = performance.now() + SLICE_MS; i < todo.length && performance.now() < end; i++) run(todo[i]!);
+      if (i >= todo.length) return true;
+      await new Promise((r) => setTimeout(r, SLICE_MS));
+      if (ctx.players.get(p.id) !== p || p.frozen) return false;
+    }
+  }
+  ctx.intent('home.undo', async (p) => {
+    if (busy.has(p.id)) return;
     const step = editing.get(p.id)?.pop();
     if (!step) return h.warn(p, 'home.no.undo');
-    undoing = true;
     let why: string | undefined;
+    busy.add(p.id);
     try {
-      why = back(p, step);
+      // What can go back does; the rest stays as it is, and says why.
+      await sliced(p, step.do === 'all' ? step.steps.toReversed() : [step], (one) => {
+        undoing = true;
+        try {
+          why = back(p, one) ?? why;
+        } finally {
+          undoing = false;
+          leaving.clear();
+        }
+      });
     } finally {
-      undoing = false;
-      leaving.clear();
+      busy.delete(p.id);
     }
     if (why) {
       h.warn(p, why);
@@ -301,10 +354,14 @@ export function edit(h: Home): void {
     const list = (await plansOf(player)).map(({ id, name, plan }) => ({ id: Number(id), name, w: plan.w, h: plan.h, cost: costOf(plan) }));
     ctx.send(player, 'home.plans', { list });
   }
-  const priceOf = (def: StructureDef): readonly { item: string; qty: number }[] => {
+  function priceOf(def: StructureDef): readonly { item: string; qty: number }[] {
     const piece = content.items.list.find((i) => i.places === def.key);
     return piece ? [{ item: piece.key, qty: 1 }] : def.cost;
-  };
+  }
+  /** What the bag misses for one more, the dearest first. */
+  function lacks(p: Player, def: StructureDef): [ItemDef, number][] {
+    return priceOf(def).map(({ item, qty }): [ItemDef, number] => [content.items.need(item), qty - ctx.inventory.count(p, content.items.need(item).id)]).filter(([, n]) => n > 0).toSorted((a, b) => b[1] - a[1]);
+  }
   /** All it takes, the same things together. */
   function costOf(plan: Blueprint): Goods[] {
     const sum = new Map<number, number>();
@@ -353,10 +410,15 @@ export function edit(h: Home): void {
     await ctx.db.query('DELETE FROM home_plans WHERE id = $1 AND player_id = $2', [plan, p.id]);
     await tellPlans(p.id);
   });
-  const applying = new Set<number>();
+  ctx.intent('home.plan.look', async (p, { plan: id }) => {
+    const row = (await ctx.db.query<Row>('SELECT id, name, plan FROM home_plans WHERE id = $1 AND player_id = $2', [id, p.id])).rows[0];
+    if (!row) return;
+    const { pieces, floors } = row.plan;
+    ctx.send(p.id, 'home.plan', { plan: id, pieces: pieces.map(([def, x, y, level, rot]) => ({ def, x, y, level, rot })), floors: floors.map(([x, y, level, item]) => ({ x, y, level, item })) });
+  });
   ctx.intent('home.plan.apply', async (p, { plan: id, x, y, rot }) => {
     const row = (await ctx.db.query<Row>('SELECT id, name, plan FROM home_plans WHERE id = $1 AND player_id = $2', [id, p.id])).rows[0];
-    if (!row || ctx.players.get(p.id) !== p || p.frozen || applying.has(p.id)) return;
+    if (!row || ctx.players.get(p.id) !== p || p.frozen || busy.has(p.id)) return;
     // He may climb a stair meanwhile.
     const origin = p.pos.level;
     const plan = turned(row.plan, rot % 4, (def) => content.structures.byId(def)?.size);
@@ -365,19 +427,22 @@ export function edit(h: Home): void {
     if (!reaches(p.pos, middle, Math.max(plan.w, plan.h) / 2 + EDIT_REACH)) return h.warn(p, 'error.tooFar');
     let [put, missing] = [0, 0];
     let why: string | undefined;
-    // What holds the rest comes first: walls, doors, then roofs, then the stairs that open the floor above.
-    const dry = new Set<number>();
+    // What holds the rest comes first: doors, walls, then roofs, then the stairs that open the floor above.
+    const short = new Map<number, number>();
+    const need = (item: number, qty: number): void => void short.set(item, (short.get(item) ?? 0) + qty);
     function raise([def, dx, dy, level, r, tint, pattern]: Blueprint['pieces'][number]): void {
       const s = content.structures.byId(def);
       if (!s) return;
       const at = { x: wrapX(x + dx), y: y + dy, level: origin + level };
       // Already there: one comes back with the rest of the planks and goes on.
-      if (ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => e.def === def)) return;
-      const no = dry.has(def) ? '' : h.refusal(p, s, at, r);
-      const made = no === undefined ? ctx.ask('structure.place', { player: p.id, structure: def, at, rot: r }) : undefined;
+      const seen = s.encloses || s.roof || h.sees(p, centreOf(s, at, r));
+      if (seen && ctx.entities.structuresAt(at.x, at.y, at.level).some((e) => e.def === def)) return;
+      const no = h.refusal(p, s, at, r);
+      const poor = !no && lacks(p, s).length > 0;
+      const made = no || poor ? undefined : ctx.ask('structure.place', { player: p.id, structure: def, at, rot: r });
       if (!made || 'why' in made) {
-        if (no) why ??= no;
-        else dry.add(def);
+        if (poor) for (const { item, qty } of priceOf(s)) need(content.items.need(item).id, qty);
+        else why ??= no ?? made?.why;
         missing++;
         return;
       }
@@ -391,43 +456,49 @@ export function edit(h: Home): void {
       }
     }
     function lay([dx, dy, level, item]: Blueprint['floors'][number]): void {
-      const r = ctx.inventory.count(p, item) ? coverAny(p, item, { x: wrapX(x + dx), y: y + dy, level: origin + level }) : void missing++;
+      const at = { x: wrapX(x + dx), y: y + dy, level: origin + level };
+      if (h.ground(at)?.laid[String(tileKey(at.x, at.y, at.level))]?.by === p.id) return;
+      const r = ctx.inventory.count(p, item) ? coverAny(p, item, at) : need(item, 1);
       if (r) done(p.id, r);
+      else missing++;
     }
-    applying.add(p.id);
-    const steps: Step[] = [];
+    busy.add(p.id);
+    const steps: Simple[] = [];
     try {
       const todo = [...ORDER(plan).map((piece) => () => raise(piece)), ...plan.floors.map((floor) => () => lay(floor))];
-      // A large house is a few hundred walls, each looked at: the others must not wait for it.
-      for (let i = 0; i < todo.length; ) {
+      // Gone, or on the other side of a border: what stands, stands.
+      if (!(await sliced(p, todo, (one) => {
         batch = steps;
         try {
-          for (const end = performance.now() + SLICE_MS; i < todo.length && performance.now() < end; i++) todo[i]!();
+          one();
         } finally {
           batch = undefined;
         }
-        await new Promise((r) => setTimeout(r, SLICE_MS));
-        // Gone, or on the other side of a border: what stands, stands.
-        if (ctx.players.get(p.id) !== p || p.frozen) return;
-      }
+      }))) return;
     } finally {
-      applying.delete(p.id);
-      if (steps.length) done(p.id, { do: 'all', steps });
+      busy.delete(p.id);
+      if (steps.length) keep(p.id, { do: 'all', steps });
     }
-    if (!put) return h.warn(p, why ?? 'home.no.planShort');
-    ctx.toast(p.id, missing ? 'info' : 'success', missing ? 'home.plan.part' : 'home.plan.built', { n: put, left: missing });
+    const [first] = [...short].map(([item, qty]) => ({ item, n: qty - ctx.inventory.count(p, item) })).filter(({ n }) => n > 0).toSorted((a, b) => b.n - a.n);
+    const params = first && { item: { t: 'item' as const, v: first.item }, qty: first.n };
+    if (!missing) ctx.toast(p.id, 'success', 'home.plan.built', { n: put });
+    else if (!put) h.warn(p, first ? 'home.plan.short' : (why ?? 'home.no.planShort'), params);
+    else if (params) ctx.toast(p.id, 'info', 'home.plan.part', { n: put, left: missing, ...params });
+    else ctx.toast(p.id, 'info', 'home.plan.blocked', { n: put, left: missing });
   });
   /** A floor of a plan: the whole frame was accepted at once. */
-  function coverAny(p: Player, item: number, at: Pos): Step | undefined {
+  function coverAny(p: Player, item: number, at: Pos): Simple | undefined {
     const zone = h.ground(at);
     const key = String(tileKey(at.x, at.y, at.level));
     const now = ctx.tiles.get(at.x, at.y, at.level) ?? (zone?.upper[key] ? { ground: content.grounds.need('plank-floor').id, object: 0 } : undefined);
     const ground = content.grounds.byId(now?.ground ?? 0);
     const def = content.items.byId(item);
     const covering = def && content.grounds.get(def.key);
-    if (!zone || !covering?.covering || !ground || ground.water || ground.solid || ground.cover || zone.laid[key] || ctx.allowed('tile.change', p, { x: at.x + 0.5, y: at.y + 0.5, level: at.level })) return undefined;
+    if (!zone || !covering?.covering || !ground || ground.water || ground.solid || ground.cover || zone.laid[key]) return undefined;
+    const centre = { x: at.x + 0.5, y: at.y + 0.5, level: at.level };
+    if (!h.sees(p, centre) || ctx.allowed('tile.change', p, centre)) return undefined;
     if (!ctx.inventory.take(p, [{ item, qty: 1 }])) return undefined;
-    zone.laid[key] = { under: now!.ground, item };
+    zone.laid[key] = { under: now!.ground, item, by: p.id };
     h.touch(at);
     ctx.tiles.set({ ...at, ground: covering.id });
     return { do: 'cover', tiles: [at], item: 0 };
@@ -436,7 +507,7 @@ export function edit(h: Home): void {
 const MAX_SHEETS = 200;
 /** Of work, then as much for the others. */
 const SLICE_MS = 8;
-const RANK: Partial<Record<StructureDef['category'], number>> = { wall: 0, window: 0, door: 1, roof: 2, stair: 3, floor: 6 };
-/** Walls before what hangs on them, roofs before the stairs they need, each floor before the one above. */
+const RANK: Partial<Record<StructureDef['category'], number>> = { door: 0, wall: 1, window: 1, roof: 2, stair: 3, floor: 6 };
+/** Doors first, or the walls would close on who builds; walls before what hangs on them, roofs before the stairs they need, each floor before the one above. */
 const ORDER = (plan: Blueprint): Blueprint['pieces'] => plan.pieces.toSorted((a, b) => a[3] - b[3] || rank(a[0]) - rank(b[0]));
 const rank = (def: number): number => RANK[content.structures.byId(def)?.category ?? 'furniture'] ?? 4;

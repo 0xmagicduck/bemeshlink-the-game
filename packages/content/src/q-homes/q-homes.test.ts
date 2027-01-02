@@ -39,6 +39,13 @@ test('a piece does what it is for', () => {
   }
 });
 
+test('the radio desk is a station, and costs the set that is in it', () => {
+  const [desk, set] = [content.structures.need('radio-desk'), content.structures.need('vhf-base')];
+  expect([desk.radio?.role, desk.radio?.txPower, desk.radio?.band]).toEqual([set.radio!.role, set.radio!.txPower, set.radio!.band]);
+  expect(desk.radio!.gain).toBe(content.items.need('vhf-manpack').radio!.gain);
+  expect(mine.recipes!.find((r) => r.key === 'radio-desk')!.input).toContainEqual({ item: 'vhf-manpack', qty: 1 });
+});
+
 test('every room of a building of the map is furnished with things that exist', () => {
   const keys = Object.values(PROGRAMS).flatMap((p) => [...p.rooms, ...(p.above ?? []), ...p.under].flatMap((r) => [...r.walls, ...(r.centre ?? []), ...(r.rows ? [r.rows.key] : [])]));
   expect(keys.filter((k) => !content.objects.get(k)?.solid)).toEqual([]);

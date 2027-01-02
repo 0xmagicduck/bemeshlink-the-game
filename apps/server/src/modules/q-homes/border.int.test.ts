@@ -59,6 +59,10 @@ test('a key given on one side of a border opens a door on the other, and is take
   await guest.until('open', () => door.comps.open);
   host.send('home.rights', { claim: claim.id, who: { t: 'player', id: guest.id }, rights: 0 });
   await host.next('home.rights', (d) => !d.list.length);
+  // A zone beside it wakes up there meanwhile, and reads the key that is not erased yet.
+  const key = await game.cores[1]!.db.query('SELECT 1 FROM home_rights WHERE claim_id = $1', [claim.id]);
+  for (const read of game.cores[1]!.hooks.zonePreload) await read(zoneIdAt(x - 3, y + 1));
+  expect(key.rowCount).toBe(1);
   // The news takes a moment to reach the other process: until then he still has his key.
   const refused = (): boolean => guest.log.some((m) => m.name === 'toast' && (m.data as { text: { key: string } }).text.key === 'home.no.right');
   for (let on = false; !refused(); on = !on) {

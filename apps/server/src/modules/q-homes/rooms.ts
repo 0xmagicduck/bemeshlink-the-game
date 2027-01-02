@@ -1,7 +1,7 @@
 import { content } from '@bml/content';
 import { TABLES, YIELDS } from '@bml/content/q-homes/index';
-import { type Pos, type ServerMessages, reaches, tileKey, wrapX } from '@bml/shared';
-import { type Piece as Part, type RoomFacts, comfortOf } from '@bml/shared/rules/q-homes/comfort';
+import { HOME_RIGHT, type Pos, type ServerMessages, reaches, tileKey, wrapX, zoneIdAt } from '@bml/shared';
+import { type RoomFacts, comfortOf, pieceOf } from '@bml/shared/rules/q-homes/comfort';
 import type { Entity } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { type Home, type Piece, defOf } from './home.ts';
@@ -16,7 +16,7 @@ const HOUR_MS = 5 * 60_000;
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 /** What a room is worth, and the furniture that does something when it is touched. */
-export function rooms({ ctx, warn }: Home): void {
+export function rooms({ ctx, warn, decorates, inView }: Home): void {
   // ---- Comfort -------------------------------------------------------------------------------------------------------
   const known = new Map<number, { at: number; tiles: Pos[]; reading: NonNullable<ServerMessages['home.room']['room']> }>();
   const keyOf = (t: Pos): number => tileKey(t.x, t.y, t.level);
@@ -51,14 +51,9 @@ export function rooms({ ctx, warn }: Home): void {
         if (object?.toggles && !object.solid) open = true;
       }
     }
-    const pieces: Part[] = [...met.values()].flatMap((e) => {
+    const pieces = [...met.values()].flatMap((e) => {
       const def = defOf(e);
-      if (!def || def.roof || def.encloses) return [];
-      const { power } = e.comps;
-      const { furniture, light, slots, warmth, category } = def;
-      // The stove and the bed of lot E are as good as a rough one of ours.
-      const plain = furniture ?? (category === 'bed' ? { style: '', use: 'sleep' as const, comfort: 6 } : warmth ? { style: '', use: 'heat' as const, comfort: 6, celsius: warmth } : category === 'storage' ? { style: '', use: 'store' as const, comfort: 2 } : undefined);
-      return [{ ...(plain && { furniture: plain }), ...(light && { light }), ...(slots && { slots }), table: TABLES.has(def.key), on: !power || (power.on && power.supplied) }];
+      return (def && pieceOf(def, e.comps, TABLES.has(def.key))) ?? [];
     });
     const people = ctx.entities.near(tiles[0]!, 40, 'player').filter((e) => inside.has(keyOf({ x: Math.floor(e.pos.x), y: Math.floor(e.pos.y), level: e.pos.level }))).length;
     return { tiles: tiles.length, pieces, people, outside: ctx.weather.at(tiles[0]!).celsius, open };
@@ -98,9 +93,11 @@ export function rooms({ ctx, warn }: Home): void {
     for (const [room, { at }] of known) if (t - at > 30_000) known.delete(room);
     for (const p of ctx.players.list()) {
       const room = read(p.pos);
-      const said = JSON.stringify(room ?? null);
+      // His browser offers what he may do here, and nothing else.
+      const rights = (ctx.ask('homeRights', { player: p.id, at: p.pos }) ?? 0) | (decorates(p, p.pos) ? HOME_RIGHT.decorate : 0);
+      const said = JSON.stringify([room, rights]);
       if (told.get(p.id) === said) continue;
-      if (ctx.send(p.id, 'home.room', { ...(room && { room }) })) told.set(p.id, said);
+      if (ctx.send(p.id, 'home.room', { ...(room && { room }), rights })) told.set(p.id, said);
     }
   });
   for (const gone of ['player.left', 'player.departed', 'player.connected'] as const) ctx.events.on(gone, ({ player }) => void told.delete(player));
@@ -110,6 +107,11 @@ export function rooms({ ctx, warn }: Home): void {
   const planters = new Map<number, Entity>();
   const data = (e: Entity): Piece => ctx.data<Piece>(e, () => ({}));
   const isPlanter = (e: Entity): boolean => YIELDS.has(defOf(e)?.key ?? '');
+  /** What draws current belongs to lot G. */
+  const isFlame = (e: Entity): boolean => {
+    const def = defOf(e);
+    return !!def?.light && !def.power && !def.warmth && (def.furniture?.use === 'light' || def.category === 'light');
+  };
   function ripen(e: Entity): void {
     const { hours } = YIELDS.get(defOf(e)!.key)!;
     const ripe = ctx.clock.now() - (data(e).since ?? 0) >= hours * HOUR_MS ? 1 : 0;
@@ -130,6 +132,8 @@ export function rooms({ ctx, warn }: Home): void {
     // One sees through it: its shutters are drawn back.
     if (defOf(e)?.category === 'window') ctx.entities.set(e, { open: true });
     if (defOf(e)?.furniture?.use === 'play' && !defOf(e)?.power) ctx.entities.set(e, { power: { on: false, supplied: false } });
+    // The hand that sets a lamp down lights it.
+    if (isFlame(e)) ctx.entities.set(e, { power: { on: true, supplied: true } });
   });
   ctx.events.on('structure.removed', ({ entity }) => {
     planters.delete(entity);
@@ -139,12 +143,13 @@ export function rooms({ ctx, warn }: Home): void {
     for (const e of ctx.zones.entities(zone)) {
       if (e.kind !== 'structure') continue;
       if (isPlanter(e) && e.comps.build?.owner !== undefined) planters.set(e.id, e);
+      if (isFlame(e) && e.comps.build?.owner !== undefined && !e.comps.power) ctx.entities.set(e, { power: { on: true, supplied: true } });
       // A record does not turn for ever because a zone went to sleep.
       if (e.comps.power?.on && defOf(e)?.furniture?.use === 'play' && !defOf(e)?.power) ctx.entities.set(e, { power: { on: false, supplied: false } });
     }
   });
   ctx.zones.onUnload((zone) => {
-    for (const [id, e] of planters) if (ctx.entities.get(id) !== e || [...ctx.zones.entities(zone)].includes(e)) planters.delete(id);
+    for (const [id, e] of planters) if (ctx.entities.get(id) !== e || zoneIdAt(e.pos.x, e.pos.y) === zone.id) planters.delete(id);
   });
   ctx.onReset(() => {
     for (const m of [known, told, playing, planters]) m.clear();
@@ -153,11 +158,10 @@ export function rooms({ ctx, warn }: Home): void {
     const e = ctx.entities.get(entity);
     const def = e && defOf(e);
     const use = def?.furniture?.use;
-    // A lamp with a flame: what draws current belongs to lot G.
-    const flame = !!def && !def.power && !def.warmth && !!def.light && (use === 'light' || def.category === 'light');
+    const flame = !!e && isFlame(e);
     const curtain = !!def && def.category === 'decor' && !!def.opaque;
-    if (!e || !def || def.power || !(flame || curtain || use === 'play' || isPlanter(e))) return false;
-    const no = e.ghost ? 'error.acrossBorder' : !reaches(p.pos, e.pos, REACH) || !ctx.canPerceive(p, e) ? 'error.tooFar' : ctx.allowed('structure.use', p, e);
+    if (!e || !def || def.power || !(flame || curtain || use === 'play' || isPlanter(e)) || !inView(p, e)) return false;
+    const no = e.ghost ? 'error.acrossBorder' : !reaches(p.pos, e.pos, REACH) ? 'error.tooFar' : ctx.allowed('structure.use', p, e);
     if (no) return warn(p, no), true;
     if (curtain) ctx.entities.set(e, { open: on });
     else if (flame) ctx.entities.set(e, { power: { on, supplied: true } });

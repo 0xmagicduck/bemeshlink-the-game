@@ -78,7 +78,7 @@ export function standIn(h: Home): boolean {
   ctx.use('build.toggle', 50, (p, { entity, on }) => {
     const e = ctx.entities.get(entity);
     const def = e && defOf(e);
-    if (!e || !def || e.ghost || !(def.opens || def.power || def.warmth)) return false;
+    if (!e || !def || e.ghost || !(def.opens || def.power || def.warmth) || !h.inView(p, e)) return false;
     const why = reaches(p.pos, e.pos, 4) ? ctx.allowed('structure.use', p, e) : 'error.tooFar';
     if (why) h.warn(p, why);
     else ctx.entities.set(e, def.opens ? { open: on } : { power: { on, supplied: true } });

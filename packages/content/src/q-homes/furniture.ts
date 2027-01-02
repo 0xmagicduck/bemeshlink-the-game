@@ -1,3 +1,4 @@
+import { VHF_KHZ } from '../e-content/radio.ts';
 import type { Localized, StructureDef, Tier } from '@bml/shared';
 
 export type Use = NonNullable<NonNullable<StructureDef['furniture']>['use']>;
@@ -16,9 +17,13 @@ export type Extra = {
   /** Given again every so many game hours. */
   yields?: readonly [item: string, qty: number, hours: number];
   drawW?: number;
+  /** A station of its own: what it hears goes out through the mast near the house. */
+  radio?: NonNullable<StructureDef['radio']>;
   /** Structure where it is made; the workbench by default, `hand` for none. */
   at?: string;
 };
+/** The same set as the VHF station of lot E: with the whip of the manpack, not its beam. */
+const SET: NonNullable<StructureDef['radio']> = { role: 'station', band: 'vhf', freq: VHF_KHZ, txPower: 47, canTransmit: true, gain: 2, sensitivity: -121, idleW: 6, txW: 110 };
 type Row = readonly [key: string, fr: string, en: string, descFr: string, descEn: string, tier: Tier, made: Record<string, number>, extra: Extra];
 
 /** Eight ways of living, sixteen pieces each. The rank of a row is its number: append, never insert. */
@@ -148,7 +153,7 @@ export const FURNITURE: Record<Style, readonly Row[]> = {
     ['operator-chair', 'Fauteuil d’opérateur', 'Operator’s chair', 'Il roule jusqu’au deuxième poste sans qu’on se lève.', 'It rolls to the second set without your getting up.', 3, { 'steel-tube': 2, leather: 3, bearing: 4 }, { use: 'sit' }],
     ['switchboard-bench', 'Banquette du standard', 'Switchboard bench', 'Elles étaient quatre, et connaissaient tout le monde.', 'There were four of them, and they knew everybody.', 2, { plank: 6, leather: 3, nails: 8 }, { use: 'sit', long: true }],
     ['plotting-table', 'Table des relèvements', 'Plotting table', 'Deux ficelles se croisent : quelqu’un est là.', 'Two threads cross: somebody is there.', 3, { plank: 8, glass: 3, 'steel-tube': 2, paper: 4 }, { use: 'store', long: true, table: true, slots: 6 }],
-    ['radio-desk', 'Bureau radio', 'Radio desk', 'Le cœur de la maison : le poste, le carnet, et la chaise tournée vers la porte.', 'The heart of the house: the set, the log, and a chair turned to the door.', 3, { plank: 10, 'steel-tube': 2, speaker: 1, 'copper-wire': 6, paper: 4 }, { use: 'radio', long: true, slots: 8, light: 2, at: 'electronics-bench' }],
+    ['radio-desk', 'Bureau radio', 'Radio desk', 'Le cœur de la maison : le poste, le carnet, et la chaise tournée vers la porte.', 'The heart of the house: the set, the log, and a chair turned to the door.', 3, { 'vhf-manpack': 1, plank: 10, 'steel-tube': 2, 'copper-wire': 6, paper: 4 }, { use: 'radio', long: true, slots: 8, light: 2, drawW: 6, radio: SET, at: 'electronics-bench' }],
     ['valve-lamp', 'Lampe à lampes', 'Valve lamp', 'Trois tubes morts pour la musique, vivants pour la lumière.', 'Three valves, dead to music, still good for light.', 3, { 'vacuum-tube': 3, 'copper-wire': 3, plank: 1 }, { use: 'light', light: 5, at: 'electronics-bench' }],
     ['aldis-lamp', 'Lampe de signaux', 'Signal lamp', 'Un volet, un point, un trait. Le voisin d’en face répond.', 'A shutter, a dot, a dash. Across the way, someone answers.', 3, { 'steel-tube': 2, lens: 2, 'iron-ingot': 2, 'copper-wire': 2 }, { use: 'light', light: 9 }],
     ['component-drawers', 'Tiroirs à composants', 'Component drawers', '« Résistances », « condensateurs », « ne sait pas ».', '“Resistors”, “capacitors”, “no idea”.', 2, { plank: 6, 'small-parts': 2, paper: 2 }, { use: 'store', slots: 24 }],

@@ -21,6 +21,8 @@ const whoOf = ({ kind, id }: Granted): Who => (kind === 'player' || kind === 'cl
 export function rights({ ctx, warn, claimAt }: Home): void {
   const homes = new Map<number, Granted[]>();
   const dirty = new Set<number>();
+  /** Homes this process has read or heard of. Every change is told to all: from then on its memory is newer than any row. */
+  const heard = new Set<number>();
   const allied = (a: number, b: number): boolean => ctx.replica('pact').get(`${Math.min(a, b)}:${Math.max(a, b)}`)?.kind === 'alliance';
   ctx.answer('homeRights', ({ player, at }) => {
     const claim = claimAt(at);
@@ -42,14 +44,18 @@ export function rights({ ctx, warn, claimAt }: Home): void {
        LEFT JOIN players p ON r.who_kind = 'player' AND p.id = r.who_id LEFT JOIN clans c ON r.who_kind = 'clan' AND c.id = r.who_id WHERE e.zone_id = ANY($1)`, [near]);
     const fresh = new Map<number, Granted[]>();
     for (const r of rows) fresh.set(Number(r.claim_id), [...(fresh.get(Number(r.claim_id)) ?? []), { kind: r.who_kind, id: Number(r.who_id), rights: r.rights, name: r.name ?? '' }]);
-    // What was changed here and is not saved yet is newer than what was read.
-    for (const [claim, list] of fresh) if (!dirty.has(claim)) homes.set(claim, list);
+    for (const [claim, list] of fresh) if (!heard.has(claim)) {
+      heard.add(claim);
+      homes.set(claim, list);
+    }
   });
   ctx.persist<[number, Granted[]][]>({
     copy: () => {
       if (!dirty.size) return undefined;
       const out = [...dirty].map((claim): [number, Granted[]] => [claim, [...(homes.get(claim) ?? [])]]);
       dirty.clear();
+      // For a process born since the change: it has read the rows that are being replaced.
+      for (const [claim, list] of out) ctx.bus.send('all', 'home.rights', { claim, list });
       return out;
     },
     async write(tx: PoolClient, copy) {
@@ -61,11 +67,16 @@ export function rights({ ctx, warn, claimAt }: Home): void {
   ctx.onReset(() => {
     homes.clear();
     dirty.clear();
+    heard.clear();
   });
-  ctx.bus.on('home.rights', ({ claim, list }, from) => void (from !== ctx.config.process && (list.length ? homes.set(claim, list) : homes.delete(claim))));
-  function save(claim: number, list: Granted[]): void {
+  function learn(claim: number, list: Granted[]): void {
+    heard.add(claim);
     if (list.length) homes.set(claim, list);
     else homes.delete(claim);
+  }
+  ctx.bus.on('home.rights', ({ claim, list }, from) => void (from !== ctx.config.process && learn(claim, list)));
+  function save(claim: number, list: Granted[]): void {
+    learn(claim, list);
     dirty.add(claim);
     ctx.bus.send('all', 'home.rights', { claim, list });
   }

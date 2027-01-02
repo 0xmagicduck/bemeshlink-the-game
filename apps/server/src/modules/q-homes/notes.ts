@@ -6,7 +6,7 @@ const MINE = 5;
 const TAKES = new Set(['write', 'display', 'radio']);
 
 /** What guests leave. One has to be there to write and to read: a note is not a message. */
-export function notes({ ctx, warn, decorates }: Home): void {
+export function notes({ ctx, warn, decorates, inView }: Home): void {
   async function tell(player: number, entity: number): Promise<void> {
     const { rows } = await ctx.db.query<{ id: string; at: string; author: string; text: string }>('SELECT id, at, author, text FROM home_notes WHERE entity_id = $1 ORDER BY id DESC LIMIT $2', [entity, MAX_NOTES]);
     ctx.send(player, 'home.notes', { entity, notes: rows.map((r) => ({ id: Number(r.id), at: Number(r.at), from: r.author, text: r.text })) });
@@ -14,7 +14,7 @@ export function notes({ ctx, warn, decorates }: Home): void {
   const at = (p: Parameters<typeof warn>[0], id: number) => {
     const e = ctx.entities.get(id);
     const use = e && defOf(e)?.furniture?.use;
-    const why = !e || e.comps.build?.owner === undefined || !use || !TAKES.has(use) ? 'home.no.note' : !reaches(p.pos, e.pos, EDIT_REACH) || !ctx.canPerceive(p, e) ? 'error.tooFar' : undefined;
+    const why = !e || !inView(p, e) ? 'error.gone' : e.comps.build?.owner === undefined || !use || !TAKES.has(use) ? 'home.no.note' : !reaches(p.pos, e.pos, EDIT_REACH) ? 'error.tooFar' : undefined;
     if (why) return warn(p, why), undefined;
     return e;
   };

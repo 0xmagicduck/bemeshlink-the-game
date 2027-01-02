@@ -302,6 +302,176 @@ test('a closed room tells nothing to who stands outside: neither people, nor che
   expect(spy.log.some((m) => m.name === 'home.room' && (m.data as { room?: unknown }).room)).toBe(false);
 });
 
+test('whoever tries the tiles of a closed room, or numbers, learns nothing of what it holds', async () => {
+  const { c, x, y } = await settler();
+  await house(c, x, y, 7, 5);
+  const inside = [await put(c, 'plank-chest', x + 5, y + 1), await put(c, 'paraffin-lamp', x + 5, y + 3), await put(c, 'writing-slope', x + 1, y + 1)];
+  await go(c, x + 3, y + 2);
+  const spy = await guest({ x: x + 3, y: y + 6 });
+  const own = await put(spy, 'plank-chest', x + 3, y + 7);
+  const answers = new Map<string, string[]>();
+  const tries = async (what: string, send: () => void): Promise<void> => {
+    send();
+    answers.set(what, [...(answers.get(what) ?? []), await toast(spy)]);
+  };
+  for (let dy = 1; dy < 4; dy++) for (let dx = 1; dx < 6; dx++) await tries('tiles', () => spy.send('home.move', { entity: own.id, x: x + dx, y: y + dy, rot: 0 }));
+  expect(new Set(answers.get('tiles'))).toEqual(new Set(['home.no.unseen']));
+  // By a plan too, which says why its first piece has no place.
+  spy.send('home.edit', { on: true });
+  await spy.next('home.plans');
+  spy.send('home.plan.save', { name: 'Coffre', x: x + 3, y: y + 7, w: 1, h: 1 });
+  const { list } = await spy.next('home.plans');
+  await spy.next('toast');
+  for (const [dx, dy] of [[3, 2], [5, 1], [2, 2]] as const) await tries('plan', () => spy.send('home.plan.apply', { plan: list[0]!.id, x: x + dx, y: y + dy, rot: 0 }));
+  expect(new Set(answers.get('plan'))).toEqual(new Set(['home.no.unseen']));
+  for (const id of [...inside.map((e) => e.id), c.id, 4_000_000_000]) {
+    await tries('move', () => spy.send('home.move', { entity: id, x: x + 3, y: y + 8, rot: 0 }));
+    await tries('notes', () => spy.send('home.notes', { entity: id }));
+    await tries('toggle', () => spy.send('build.toggle', { entity: id, on: true }));
+  }
+  for (const what of ['move', 'notes', 'toggle']) expect(new Set(answers.get(what)).size, what).toBe(1);
+  // At home, one lays what one likes where one likes, from the street too.
+  await go(c, x + 3, y + 6);
+  c.send('home.move', { entity: inside[0]!.id, x: x + 4, y: y + 1, rot: 0 });
+  expect(await toast(c)).toBe('error.gone');
+  const mine = await put(c, 'milking-stool', x + 5, y + 6);
+  c.send('home.move', { entity: mine.id, x: x + 4, y: y + 1, rot: 0 });
+  await c.until('carried in', () => one(x + 4, y + 1, 'milking-stool'));
+});
+
+test('the way down stays while there is a stair: its roof does not come off, and a raid locks nobody in upstairs', async () => {
+  const { c, x, y } = await settler();
+  await house(c, x, y, 5, 5);
+  const stair = await put(c, 'plank-stair', x + 3, y + 1);
+  const steps = (): number | undefined => world().tile(x + 3, y + 1, 1)?.object;
+  await c.until('steps', () => steps() === object('steps-down'));
+  c.send('climb', { x: x + 3, y: y + 1 });
+  await c.until('upstairs', () => c.pos.level === 1);
+  await go(c, x + 1, y + 3, 1);
+  const other = await guest({ x: x + 2, y: y + 2 });
+  world().set(stair, { build: { ...stair.comps.build!, owner: other.id } });
+  const roof = one(x + 3, y + 1, 'thatch-roof')!;
+  world().set(roof, { build: { ...roof.comps.build!, owner: other.id } });
+  other.send('build.remove', { entity: roof.id });
+  expect(await toast(other)).toBe('home.no.stairUnder');
+  game.cores[0]!.emit('structure.destroyed', { entity: roof.id, structure: 'thatch-roof' });
+  await settle(200);
+  expect([world().tile(x + 3, y + 1, 1)?.ground, steps()]).toEqual([ground('plank-floor'), object('steps-down')]);
+  await put(other, 'thatch-roof', x + 3, y + 1);
+  await go(c, x + 3, y + 1, 1);
+  c.send('climb', { x: x + 3, y: y + 1 });
+  await c.until('down', () => c.pos.level === 0);
+  // Everything burns but the corner where he stands: he comes down with it.
+  await go(c, x + 1, y + 3, 1);
+  game.cores[0]!.emit('structure.destroyed', { entity: stair.id, structure: 'plank-stair' });
+  for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) game.cores[0]!.emit('structure.destroyed', { entity: one(x + dx, y + dy, 'thatch-roof')!.id, structure: 'thatch-roof' });
+  await c.until('on the ground', () => c.pos.level === 0);
+});
+
+test('a stair and a hatch that were taken down go back where they were, by undoing as by hand', async () => {
+  const { c, x, y } = await settler();
+  await house(c, x, y, 5, 5);
+  const hatch = await put(c, 'cellar-hatch', x + 1, y + 1);
+  await c.until('dug', () => world().zones.get(zoneIdAt(x, y))!.changes.get(tileKey(x + 1, y + 1, -1))?.object === object('steps-up'));
+  c.send('climb', { x: x + 1, y: y + 1 });
+  await c.until('in the cellar', () => c.pos.level === -1);
+  c.send('climb', { x: x + 1, y: y + 1 });
+  await c.until('back', () => c.pos.level === 0);
+  const stair = await put(c, 'plank-stair', x + 3, y + 1);
+  await c.until('steps', () => world().tile(x + 3, y + 1, 1)?.object === object('steps-down'));
+  c.send('home.edit', { on: true });
+  for (const [e, key, dx] of [[stair, 'plank-stair', 3], [hatch, 'cellar-hatch', 1]] as const) {
+    c.send('build.remove', { entity: e.id });
+    await c.until('gone', () => !one(x + dx, y + 1, key));
+    c.send('home.undo', {});
+    const back = await c.until('undone', () => one(x + dx, y + 1, key));
+    c.send('build.remove', { entity: back.id });
+    await c.until('gone again', () => !one(x + dx, y + 1, key));
+    await put(c, key, x + dx, y + 1);
+  }
+});
+
+test('who looks through the window takes nothing off the floor; a guest who arranges carries nothing off the land', async () => {
+  const { c, x, y } = await settler();
+  await house(c, x, y, 5, 5);
+  c.send('build.remove', { entity: one(x + 2, y + 4, 'plank-wall')!.id });
+  await c.until('a hole', () => !one(x + 2, y + 4, 'plank-wall'));
+  await put(c, 'shutter-window', x + 2, y + 4);
+  give(c, 'parquet', 3);
+  const tiles = [1, 2, 3].map((dy) => ({ x: x + 2, y: y + dy }));
+  c.send('home.cover', { item: item('parquet'), tiles });
+  await c.until('laid', () => world().tile(x + 2, y + 3, 0)?.ground === ground('parquet'));
+  const other = await guest({ x: x + 2, y: y + 5 });
+  give(other, 'plank-floor');
+  for (const what of [0, item('plank-floor')]) {
+    other.send('home.cover', { item: what, tiles: [tiles[2]!] });
+    expect(['home.no.right', 'error.tooFar']).toContain(await toast(other));
+  }
+  // Inside, with his hands, it is still not his.
+  await go(other, x + 2, y + 2);
+  other.send('home.cover', { item: 0, tiles });
+  expect(await toast(other)).toBe('home.no.right');
+  expect([has(other, 'parquet'), has(other, 'plank-floor'), world().tile(x + 2, y + 3, 0)?.ground]).toEqual([0, 1, ground('parquet')]);
+
+  const claim = await put(c, 'claim-post', x + 2, y - 1).catch(() => undefined) ?? await (async () => {
+    await go(c, x + 2, y - 2);
+    return put(c, 'claim-post', x + 2, y - 1);
+  })();
+  const { radius } = content.structures.need('claim-post').claim!;
+  await go(c, x + 2, y - 2);
+  await go(other, x + 3, y - 2);
+  c.send('home.rights', { claim: claim.id, who: { t: 'player', id: other.id }, rights: HOME_RIGHT.decorate });
+  await c.next('home.rights', (d) => d.list.length === 1);
+  expect((await other.next('home.room', (d) => (d.rights & HOME_RIGHT.decorate) !== 0)).rights & HOME_RIGHT.store).toBe(0);
+  await go(c, x + 2 + radius - 2, y - 2);
+  const chest = await put(c, 'plank-chest', x + 2 + radius - 1, y - 1);
+  await go(other, x + 2 + radius - 1, y - 2);
+  while (other.log.some((m) => m.name === 'toast')) await other.next('toast');
+  other.send('home.move', { entity: chest.id, x: x + 2 + radius + 3, y: y - 1, rot: 0 });
+  expect(await toast(other)).toBe('home.no.leaves');
+  other.send('home.move', { entity: chest.id, x: x + 2 + radius - 2, y: y - 1, rot: 0 });
+  await c.until('within the land', () => Math.floor(chest.pos.x) === x + 2 + radius - 2);
+  // His owner may.
+  await go(c, x + 2 + radius - 1, y - 2);
+  c.send('home.move', { entity: chest.id, x: x + 2 + radius + 3, y: y - 1, rot: 0 });
+  await c.until('out', () => Math.floor(chest.pos.x) === x + 2 + radius + 3);
+});
+
+test('walls and roofs go up by the row, in one step, and stop where the bag does', async () => {
+  const { c, x, y } = await settler();
+  await go(c, x + 2, y + 2);
+  c.send('home.edit', { on: true });
+  await c.next('home.edit', (d) => d.on);
+  await put(c, 'plank-door', x + 1, y + 4);
+  await c.next('home.edit', (d) => d.undo === 1);
+  const ring = Array.from({ length: 25 }, (_, i) => ({ x: x + (i % 5), y: y + Math.floor(i / 5) })).filter((t) => t.x === x || t.y === y || t.x === x + 4 || t.y === y + 4);
+  const pay = (key: string, n: number): void => content.structures.need(key).cost.forEach((k) => give(c, k.item, k.qty * n));
+  pay('plank-wall', 10);
+  c.send('home.build', { structure: structure('plank-wall'), rot: 0, tiles: ring });
+  expect(await toast(c)).toBe('home.no.short');
+  await c.next('home.edit', (d) => d.undo === 2);
+  const walls = (): number => ring.filter((t) => one(t.x, t.y, 'plank-wall')).length;
+  expect(walls()).toBe(10);
+  pay('plank-wall', 20);
+  // The door stands where a wall would: there, it is closed already.
+  c.send('home.build', { structure: structure('plank-wall'), rot: 0, tiles: ring });
+  await c.next('home.edit', (d) => d.undo === 3);
+  expect([walls(), one(x + 1, y + 4, 'plank-door') !== undefined]).toEqual([15, true]);
+  pay('thatch-roof', 25);
+  // From the middle out: what rests on nothing yet waits for its neighbour.
+  c.send('home.build', { structure: structure('thatch-roof'), rot: 0, tiles: [12, 11, 13, ...Array.from({ length: 25 }, (_, i) => i).filter((i) => i < 11 || i > 13)].map((i) => ({ x: x + (i % 5), y: y + Math.floor(i / 5) })) });
+  await c.next('home.edit', (d) => d.undo === 4);
+  const roofs = (): number => Array.from({ length: 25 }, (_, i) => one(x + (i % 5), y + Math.floor(i / 5), 'thatch-roof')).filter(Boolean).length;
+  expect(roofs()).toBe(25);
+  c.send('home.undo', {});
+  await c.until('no roof', () => roofs() === 0);
+  c.send('home.undo', {});
+  await c.until('ten walls', () => walls() === 10);
+  // The desk is a set of its own for lot D, which looks for a mast around it.
+  const desk = await put(c, 'radio-desk', x + 1, y + 1);
+  await c.until('on the air', () => desk.comps.node?.role === 'station');
+});
+
 test('a window lets the neighbour look in; drawn curtains stop him, parted they let him look again', async () => {
   const { c, x, y } = await settler();
   await house(c, x, y, 5, 5);
@@ -334,6 +504,11 @@ test('a plan copies a house of two floors, elsewhere, turned, with what the bag 
   c.send('home.plan.save', { name: 'Maison', x, y, w: 5, h: 4 });
   const { list } = await c.next('home.plans');
   expect(list[0]).toMatchObject({ name: 'Maison', w: 5, h: 4 });
+  // On paper, it is shown to its author before it is built.
+  c.send('home.plan.look', { plan: list[0]!.id });
+  const drawn = await c.next('home.plan');
+  expect([drawn.plan, drawn.pieces.length, drawn.pieces.filter((p) => p.level === 1).length]).toEqual([list[0]!.id, 36, 1]);
+  expect(drawn.pieces).toContainEqual({ def: structure('plank-stair'), x: 3, y: 1, level: 0, rot: 0 });
   const roofs = 20;
   expect(list[0]!.cost.find((g) => g.item === item('reed'))!.qty).toBe(roofs * 6);
   // The bag first misses a stair, hence the floor: the rest stands.
@@ -343,7 +518,11 @@ test('a plan copies a house of two floors, elsewhere, turned, with what the bag 
   enough('plank-door');
   enough('thatch-roof', 20);
   c.send('home.plan.apply', { plan: list[0]!.id, x: x + 10, y: y + 5, rot: 1 });
-  expect((await c.next('toast', (t) => t.text.key.startsWith('home.plan.p'))).text.params.map((p) => p.value)).toEqual([{ t: 'number', v: 34 }, { t: 'number', v: 2 }]);
+  const told = (await c.next('toast', (t) => t.text.key.startsWith('home.plan.p'))).text;
+  expect(told.key).toBe('home.plan.part');
+  // What is short has a name: nobody guesses.
+  const short = content.structures.need('plank-stair').cost.toSorted((a, b) => b.qty - a.qty)[0]!;
+  expect(Object.fromEntries(told.params.map((p) => [p.key, p.value.v]))).toMatchObject({ n: 34, left: 2, item: item(short.item) });
   enough('plank-stair');
   enough('plank-chest');
   c.send('home.plan.apply', { plan: list[0]!.id, x: x + 10, y: y + 5, rot: 1 });
@@ -369,6 +548,9 @@ test('warmth, light and people make a room, and the sleeper knows it; a planter 
   c.send('build.toggle', { entity: stove.id, on: true });
   const cosy = (await c.next('home.room', (d) => (d.room?.comfort ?? 0) > bare.comfort + 15)).room!;
   expect(cosy.celsius).toBeGreaterThan(bare.celsius);
+  // A flame is lit by the hand that sets it down, and says so.
+  const lamp = await put(c, 'paraffin-lamp', x + 4, y + 3);
+  expect(lamp.comps.power).toEqual({ on: true, supplied: true });
   const planter = await put(c, pick('grow'), x + 4, y + 1);
   c.send('build.toggle', { entity: planter.id, on: true });
   expect(await toast(c)).toBe('home.no.ripe');
@@ -390,6 +572,13 @@ test('a house, its floor, its coverings and its rights are still there after a c
   await put(c, 'claim-post', x - 2, y - 1);
   await house(c, x, y, 5, 5);
   await put(c, 'plank-stair', x + 3, y + 1);
+  // A ruin of one storey beside it, roofed by the map itself: its stair opens a floor too, and keeps it.
+  for (let dy = 0; dy < 3; dy++) for (let dx = 8; dx < 11; dx++) world().setTile({ x: x + dx, y: y + dy, level: 0, ground: ground('floorboards'), object: 0 });
+  await go(c, x + 8, y + 1);
+  await put(c, 'plank-stair', x + 9, y + 1);
+  const attic = (): unknown[] => [[9, 1], [10, 2]].map(([dx, dy]) => world().zones.get(zoneIdAt(x, y))!.changes.get(tileKey(x + dx!, y + dy!, 1))?.ground);
+  await c.until('an attic', () => attic().every((g) => g === ground('plank-floor')));
+  await go(c, x + 2, y + 2);
   give(c, 'parquet', 2);
   c.send('home.cover', { item: item('parquet'), tiles: [{ x: x + 1, y: y + 1 }] });
   await c.until('laid', () => world().tile(x + 1, y + 1, 0)?.ground === ground('parquet'));
@@ -403,6 +592,10 @@ test('a house, its floor, its coverings and its rights are still there after a c
   await back.until('house', () => one(x, y, 'plank-wall'));
   expect(world().tile(x + 1, y + 1, 0)?.ground).toBe(ground('parquet'));
   expect(world().zones.get(zoneIdAt(x, y))!.changes.get(tileKey(x + 1, y + 1, 1))?.ground).toBe(ground('plank-floor'));
+  // Longer than it takes to drop a floor that nothing holds.
+  await settle(3600);
+  expect(attic()).toEqual([ground('plank-floor'), ground('plank-floor')]);
+  expect(world().zones.get(zoneIdAt(x, y))!.changes.get(tileKey(x + 9, y + 1, 1))?.object).toBe(object('steps-down'));
   back.send('home.cover', { item: 0, tiles: [{ x: x + 1, y: y + 1 }] });
   await back.until('taken up', () => world().tile(x + 1, y + 1, 0)?.ground === ground('meadow'));
   expect(has(back, 'parquet')).toBe(2);

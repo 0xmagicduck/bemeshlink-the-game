@@ -7,13 +7,15 @@ import './contracts.ts';
 const BREATHES = new Set(['player', 'mob', 'npc', 'animal', 'vehicle']);
 /** Tiles between someone and what he moves, paints or hangs. */
 export const EDIT_REACH = 7;
+/** What he can see from where he stands, on the smallest screen. Further, even in the open, a thing is not told apart from nothing. */
+const SEEN = 16;
 
 /** What this lot keeps of a zone. Keys are those of `tileKey`. */
 export type Ground = {
   /** Floors over the roofs of players */
   upper: Record<string, 1>;
-  /** Coverings laid by hand: what was under, and the item to give back */
-  laid: Record<string, { under: number; item: number }>;
+  /** Coverings laid by hand: what was under, the item to give back */
+  laid: Record<string, { under: number; item: number; /** Who laid it */ by: number }>;
 };
 /** Kept on each structure. */
 export type Piece = { /** Planter: when it was sown or picked */ since?: number };
@@ -59,17 +61,25 @@ export function home(ctx: ServerContext) {
       structures: (x, y, l) => ctx.entities.structuresAt(wrapX(x), y, l).flatMap((e) => (e === without ? [] : (defOf(e) ?? []))),
       occupied: (x, y) => ctx.entities.near({ x: x + 0.5, y: y + 0.5, level }, 1.2).some((e) => BREATHES.has(e.kind) && Math.abs(e.pos.x - x - 0.5) < 0.8 && Math.abs(e.pos.y - y - 0.5) < 0.8),
     }),
-    /** Why it may not stand there: the house first, then whoever owns the ground. */
+    /**
+     * May he be told what stands there? What he perceives, his own land, and the house under his own roof, on any of its floors. A
+     * refusal says what is on a tile: for the closed room of somebody else there is only one answer.
+     */
+    sees(p: Player, at: Pos): boolean {
+      const his = (level: number): boolean => ctx.entities.structuresAt(Math.floor(at.x), Math.floor(at.y), level).some((e) => defOf(e)?.roof && e.comps.build?.owner === p.id);
+      return ctx.canPerceive(p, at) || h.decorates(p, at) || his(at.level) || his(at.level - 1);
+    },
+    /** Why it may not stand there: whoever owns the ground first, then the house. */
     refusal(p: Player, def: StructureDef, at: Pos, rot: number, without?: Entity): string | undefined {
       const tiles = footprint(at.x, at.y, def.size, rot);
       if (!tiles.every((t) => ground(t))) return 'error.acrossBorder';
-      const why = placing(def, at.x, at.y, rot, at.level, h.site(at.level, without));
-      if (why) return why;
       for (const t of tiles) {
-        const veto = ctx.allowed('tile.change', p, { x: t.x + 0.5, y: t.y + 0.5, level: at.level });
+        const centre = { x: t.x + 0.5, y: t.y + 0.5, level: at.level };
+        // A roof only looks at walls and roofs, which everybody sees.
+        const veto = !def.roof && !h.sees(p, centre) ? 'home.no.unseen' : ctx.allowed('tile.change', p, centre);
         if (veto) return veto;
       }
-      return undefined;
+      return placing(def, at.x, at.y, rot, at.level, h.site(at.level, without));
     },
     claimAt: (at: Pos) => ctx.ask('claim', at),
     /** He may change what stands there although somebody else put it: his house, or he was given the right. */
@@ -80,12 +90,14 @@ export function home(ctx: ServerContext) {
       const member = ctx.replica('member').get(p.id);
       return claim.clan !== undefined && member?.clan === claim.clan && (member.permissions & CLAN_PERMISSION.build) !== 0;
     },
+    inView: (p: Player, e: Entity): boolean => reaches(p.pos, e.pos, SEEN) && ctx.canPerceive(p, e),
     /** A structure within his reach that he may change, or the word that says why not. */
     mine(p: Player, id: number, reach = EDIT_REACH): Entity | undefined {
       const e = ctx.entities.get(id);
-      const why = !e || e.kind !== 'structure' ? 'error.gone'
+      // What he cannot see is answered like what does not exist.
+      const why = !e || e.kind !== 'structure' || !h.inView(p, e) ? 'error.gone'
         : e.ghost ? 'error.acrossBorder'
-        : !reaches(p.pos, e.pos, reach) || !ctx.canPerceive(p, e) ? 'error.tooFar'
+        : !reaches(p.pos, e.pos, reach) ? 'error.tooFar'
         : e.comps.build?.owner === undefined ? 'home.no.map'
         : e.comps.build.owner !== p.id && !h.decorates(p, e.pos) ? 'home.no.right' : undefined;
       if (why) return h.warn(p, why), undefined;

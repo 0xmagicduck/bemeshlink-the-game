@@ -32,7 +32,7 @@ const structureOf = ({ n, key, name, desc, style, tier, extra }: Piece): Structu
   id: id(200 + n), key, name, desc, tier, category: categoryOf(extra), size: { w: extra.long ? 2 : 1, h: 1 }, solid: !extra.rug && !extra.wall, cost: itself(key),
   hp: 40 + tier * 40, color: COLOR[style],
   furniture: { style, use: extra.use, comfort: COMFORT[extra.use] + tier - 1, ...(extra.warmth && { celsius: extra.warmth }) },
-  ...(extra.slots && { slots: extra.slots }), ...(extra.light && { light: extra.light }), ...(extra.warmth && { warmth: extra.warmth }), ...(extra.drawW && { power: { drawW: extra.drawW } }),
+  ...(extra.slots && { slots: extra.slots }), ...(extra.light && { light: extra.light }), ...(extra.warmth && { warmth: extra.warmth }), ...(extra.drawW && { power: { drawW: extra.drawW } }), ...(extra.radio && { radio: extra.radio }),
 });
 
 /** What is fixed to the house, whatever its style. */

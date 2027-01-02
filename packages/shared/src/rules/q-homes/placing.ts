@@ -6,6 +6,8 @@ import { roomAround } from '../rooms.ts';
 export const TOP_FLOOR = 3;
 /** Tiles cut off from the rest of their room that bother nobody: the corner behind a wardrobe. */
 const LOST_CORNER = 2;
+/** Larger, a place without a door is a yard: one sees it being closed, and walks out in time. */
+const CELL_TILES = 64;
 
 export type Site = {
   /** Undefined: not known here. A browser only knows the level of its player. */
@@ -28,6 +30,11 @@ const roofed = (s: Site, x: number, y: number, level: number): boolean => !!s.ti
  * and adds what only it knows: reach, rights, cost.
  */
 export function placing(def: StructureDef, x: number, y: number, rot: number, level: number, s: Site): string | undefined {
+  const tiles = footprint(x, y, def.size, rot);
+  return stands(def, x, y, rot, level, s) ?? (def.solid && !def.opens && !(wayOut(tiles, level, s) && !shutsIn(tiles, level, s)) ? 'home.no.wayOut' : undefined);
+}
+/** The same, without the way through: what a drawing of a whole house may ask for each of its pieces. */
+export function stands(def: StructureDef, x: number, y: number, rot: number, level: number, s: Site): string | undefined {
   const tiles = footprint(x, y, def.size, rot);
   const layer = layerOf(def);
   for (const t of tiles) {
@@ -61,9 +68,38 @@ export function placing(def: StructureDef, x: number, y: number, rot: number, le
     if (def.leads === 'down' && level !== 0) return 'home.no.deeper';
     if (def.leads === 'up' && !roofed(s, x, y, level)) return 'home.no.stairRoof';
     const to = s.tile(x, y, level + (def.leads === 'up' ? 1 : -1));
-    if (to?.object?.solid || to?.object?.leads || (to?.ground?.solid && !to.ground.opaque) || s.structures(x, y, level + (def.leads === 'up' ? 1 : -1)).length) return 'home.no.landing';
+    // The steps of a stair that was taken down stay where they are: it may come back.
+    const own = def.leads === 'up' ? 'down' : 'up';
+    if (to?.object?.solid || (to?.object?.leads && to.object.leads !== own) || (to?.ground?.solid && !to.ground.opaque) || s.structures(x, y, level + (def.leads === 'up' ? 1 : -1)).length) return 'home.no.landing';
   }
-  return def.solid && !def.opens && !wayOut(tiles, level, s) ? 'home.no.wayOut' : undefined;
+  return undefined;
+}
+
+/** Whether these tiles, once taken, leave somebody in a small place without a door, under a roof or not. */
+function shutsIn(taken: readonly { x: number; y: number }[], level: number, s: Site): boolean {
+  const key = (x: number, y: number): string => `${x},${y}`;
+  const full = new Set(taken.map((t) => key(t.x, t.y)));
+  const seen = new Set(full);
+  const shut = (from: { x: number; y: number }): boolean => {
+    const cell = new Map<string, { x: number; y: number }>();
+    const todo = [from];
+    for (const { x, y } of todo) {
+      if (seen.has(key(x, y))) {
+        // Joined to a place from which one gets out.
+        if (!full.has(key(x, y)) && !cell.has(key(x, y))) return false;
+        continue;
+      }
+      const [at, here] = [s.tile(x, y, level), s.structures(x, y, level)];
+      if (!at || at.object?.toggles || at.object?.leads || here.some((d) => d.opens || d.leads)) return false;
+      if (at.object?.solid || at.object?.encloses || at.ground?.solid || here.some((d) => d.solid || d.encloses)) continue;
+      seen.add(key(x, y));
+      cell.set(key(x, y), { x, y });
+      if (cell.size > CELL_TILES) return false;
+      for (const [dx, dy] of SIDES) todo.push({ x: x + dx, y: y + dy });
+    }
+    return [...cell.values()].some((c) => s.occupied(c.x, c.y));
+  };
+  return taken.some((t) => SIDES.some(([dx, dy]) => shut({ x: t.x + dx, y: t.y + dy })));
 }
 
 /** A room keeps its doors, its stairs and its people joined once these tiles are taken. Outside, one always walks around. */
