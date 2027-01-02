@@ -1,6 +1,6 @@
 import { type Browser, expect, test } from '@playwright/test';
 import { content } from '../../packages/content/src/index.ts';
-import type { Vec } from '../../packages/shared/src/index.ts';
+import { FLAG, type Vec } from '../../packages/shared/src/index.ts';
 import { BRUSSELS, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
@@ -121,10 +121,11 @@ test('a counter: one button, the right price, and the purse that follows', async
   await expect.poll(() => count(p, 'bread')).toBe(4);
   expect(await count(p, 'charged-cell')).toBe(20 - 2 * price);
   // Not enough left for one more: the button says by how much.
-  await expect(counter.getByRole('button', { name: /^Il vous manque/ })).toBeDisabled();
+  await expect(counter.getByRole('button', { name: /^Piles manquantes/ })).toBeDisabled();
 
   await counter.getByRole('tab', { name: 'Reprise' }).tap();
   await counter.getByRole('button', { name: /^Miel/ }).tap();
+  await counter.getByRole('button', { name: 'Tout', exact: true }).tap();
   await counter.getByRole('button', { name: /^Vendre pour/ }).tap();
   await expect.poll(() => count(p, 'honey')).toBe(0);
   expect(await count(p, 'charged-cell')).toBeGreaterThan(20 - 2 * price);
@@ -133,6 +134,82 @@ test('a counter: one button, the right price, and the purse that follows', async
   await p.command('tp', here.x + 9, here.y);
   await expect(counter).toBeHidden();
   await page.context().close();
+});
+
+test('one sells what one has chosen, as many as one wants, and a tap too many sells nothing else', async ({ browser }) => {
+  const p = await phone(browser, await place(4));
+  const { page } = p;
+  await give(p, 'flint-arrow', 40);
+  await give(p, 'shotgun', 1);
+  await wield(p, 'sabre');
+  await p.command('combat.test', 'merchant', 'gunsmith', 1, 0);
+  await page.getByRole('button', { name: 'Commercer' }).tap();
+  const counter = page.getByRole('dialog', { name: 'Comptoir' });
+  await counter.getByRole('tab', { name: 'Reprise' }).tap();
+  // Said before it is too late: this is the one he holds.
+  await expect(counter.getByRole('button', { name: /^Sabre/ })).toContainText('dans votre main');
+  await counter.getByRole('button', { name: /^Sabre/ }).tap();
+  const sell = counter.getByRole('button', { name: /^Vendre pour/ });
+  const box = (await sell.boundingBox())!;
+  const spot = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.touchscreen.tap(...spot);
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(...spot);
+  await expect.poll(() => count(p, 'sabre')).toBe(0);
+  await page.waitForTimeout(500);
+  expect(await count(p, 'shotgun')).toBe(1);
+
+  await counter.getByRole('button', { name: /^Flèche de silex/ }).tap();
+  const some = counter.locator('output');
+  const few = Number(await some.textContent());
+  expect(few).toBeLessThan(20);
+  const cells = await count(p, 'charged-cell');
+  await counter.getByRole('button', { name: 'En vendre plus' }).tap();
+  await expect(sell).toHaveAccessibleName(/^Vendre pour 2/);
+  const two = Number(await some.textContent());
+  await sell.tap();
+  await expect.poll(() => count(p, 'flint-arrow')).toBe(40 - two);
+  expect(await count(p, 'charged-cell')).toBe(cells + 2);
+  await expect(sell).toBeHidden();
+  await page.context().close();
+});
+
+test('bent down, or on his guard: he knows it on any screen and after a reload, and the others see it', async ({ browser }) => {
+  const at = await place(5);
+  const [a, desk] = await Promise.all([phone(browser, at), browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-BE', serviceWorkers: 'block' })]);
+  const b = new Player(await desk.newPage());
+  await b.enter();
+  await b.teleport({ x: at.x + 2, y: at.y });
+  const me = await a.id();
+  await expect.poll(() => b.sees(me)).toBe(true);
+  const flagsOf = (p: Player, id: number): Promise<number> => p.page.evaluate((i) => (bml.world.entities.get(i)?.comps as { flags?: number }).flags ?? 0, id);
+
+  const low = a.page.getByRole('button', { name: 'Se baisser' });
+  await low.tap();
+  await expect.poll(async () => (await flagsOf(b, me)) & FLAG.sneaking).toBe(FLAG.sneaking);
+  await a.page.reload();
+  await a.page.getByRole('button', { name: 'Jouer' }).click();
+  await a.ready();
+  await expect(low).toHaveAttribute('aria-pressed', 'true');
+  await low.tap();
+  await expect.poll(async () => (await flagsOf(b, me)) & FLAG.sneaking).toBe(0);
+
+  // At a keyboard, the mark is there only while it lasts.
+  const mark = b.page.getByRole('button', { name: 'Se baisser' });
+  await expect(mark).toBeHidden();
+  await b.page.keyboard.press('KeyC');
+  await expect(mark).toBeVisible();
+  await b.page.keyboard.press('KeyC');
+  await expect(mark).toBeHidden();
+  await wield(b, 'sabre');
+  await b.page.keyboard.down('KeyV');
+  await expect(b.page.getByRole('button', { name: 'Parer' })).toBeVisible();
+  const other = await b.id();
+  await expect.poll(async () => (await flagsOf(a, other)) & FLAG.guarding).toBe(FLAG.guarding);
+  await b.page.keyboard.up('KeyV');
+  await expect.poll(async () => (await flagsOf(a, other)) & FLAG.guarding).toBe(0);
+  await a.page.context().close();
+  await desk.close();
 });
 
 test('a boss has its name on the map and draws where it will strike; a beginner is not hurt by a player', async ({ browser }) => {

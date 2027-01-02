@@ -257,3 +257,13 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Trois choses à lancer sont ajoutées** : bouteille incendiaire, bombe à clous, charge de démolition (celle-ci seule entame vraiment un mur). On les lance depuis le sac d'abord : la main reste pleine.
 - **Un marchand montre ses prix avant** : l'achat porte le numéro de la feuille lue, et si un prix ou le stock a changé, on revoit la feuille au lieu de payer. Le multiplicateur du lot N est borné de 0,25 à 4. Son stock revient avec le temps, calculé, même si la zone dort.
 - **Un marchand ne se blesse pas et ne parle que de près** : quatre cases, sans mur entre les deux.
+- **Se baisser et se garder se voient** : le corps plié, l'arme en travers, pour soi comme pour les autres, et la touche reste marquée tant que cela dure, même après une reconnexion. La garde passe par un indicateur d'entité (`guarding`).
+- **On ne pare qu'une fois par seconde** : relever la garde sans arrêt ne rend pas intouchable, la garde simple reste.
+- **Qui est étourdi a trois petits éclats qui tournent au-dessus de lui** : c'est le moment de frapper. Ils restent si l'on a demandé moins de mouvement, immobiles.
+- **Un boss se bat dans son arène et six cases autour.** Au-delà on ne le blesse pas, et le jeu le dit. Il marche vers qui le blesse, même la Grande Oreille que l'on croyait sourde aux coups silencieux. Sans personne autour pendant trois secondes, il se répare de 5 % par seconde.
+- **Une garnison ne naît ni devant quelqu'un (40 cases), ni dans une pièce, ni chez quelqu'un.** L'endroit est revu toutes les cinq secondes : un camp vidé se repeuple après ses trois heures, même si la zone n'a jamais dormi.
+- **La course du sanglier blesse dans le couloir dessiné, et nulle part ailleurs** : neuf cases de long, 0,6 case de part et d'autre.
+- **Une créature reste à longueur de bras, de son côté** : elle ne cache plus celui qu'elle attaque.
+- **Un coup sans effet ne pousse pas et ne fait pas saigner** : les deux voyagent avec les dégâts (`h-combat.blow`). Un feu ne brûle pas à travers un mur.
+- **Une flèche qui passe une frontière entre deux processus retombe du côté d'où elle vient** : un objet ne se crée que chez soi.
+- **On vend par nombre rond de piles** : une flèche vaut moins d'une pile, le comptoir propose donc le plus petit lot qui en vaut une, et l'on ajoute. Le sac passe avant la ceinture, et ce que l'on tient en main est signalé. Après une vente plus rien n'est choisi : une tape de trop ne vend rien.
