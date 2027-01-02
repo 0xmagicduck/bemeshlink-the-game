@@ -243,7 +243,7 @@ test('who leaves takes his data with him, then nothing about him is left', async
   }
   // What stays is a decision, and holds no word of his: an id that leads to nobody.
   expect(PERSONAL.filter((p) => p.gone === 'keep').map((p) => `${p.table}.${p.column}`)).toEqual([
-    'audit_log.actor_id', 'claims.owner_id', 'radio_nodes.owner_id', 'clans.leader_id', 'contracts.author_id', 'contracts.signer_id', 'transfers.from_id', 'transfers.to_id', 'story_votes.player_id', 'animals.keeper_id',
+    'audit_log.actor_id', 'claims.owner_id', 'clan_territories.owner_id', 'radio_nodes.owner_id', 'clans.leader_id', 'contracts.author_id', 'contracts.signer_id', 'transfers.from_id', 'transfers.to_id', 'story_votes.player_id', 'animals.keeper_id',
   ]);
   // The set of our filling is not one: the radio could not read it at its next start.
   await sql("DELETE FROM radio_nodes WHERE spec = '{}'");
