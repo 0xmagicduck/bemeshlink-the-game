@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { CLAN_PERMISSION, can } from '../permissions.ts';
 import { RADIO_RED } from '../f-art/index.ts';
-import { CLAN_COLORS, DAY, FIRST_ROLES, bound, clanKey, cleanTag, nextRaid, opposed, personVeto, shareOut, validName, wallVeto, warOutcome } from './index.ts';
+import { CLAN_COLORS, DAY, FIRST_ROLES, bound, clanKey, cleanTag, leastPact, nextRaid, opposed, personVeto, shareOut, validName, wallVeto, warOutcome } from './index.ts';
 
 const HOUR = 3_600_000;
 const war = { id: 1, a: 10, b: 20, startsAt: DAY, endsAt: 8 * DAY, slot: { startMinute: 1380, minutes: 120 } };
@@ -74,4 +74,10 @@ test('the next window: the one that is open, the next day, none after the war', 
   expect(nextRaid(war.slot, war, 0)).toEqual({ opens: DAY, closes: DAY + HOUR });
   expect(nextRaid(war.slot, war, 7 * DAY + 23.5 * HOUR)).toEqual({ opens: 7 * DAY + 23 * HOUR, closes: 8 * DAY });
   expect(nextRaid(war.slot, war, 8 * DAY)).toBeUndefined();
+});
+
+test('a pact offered during another lasts longer than it', () => {
+  expect(leastPact(undefined, 5 * DAY)).toBe(1);
+  expect(leastPact(12 * DAY, 5 * DAY)).toBe(8);
+  expect(leastPact(12 * DAY, 5 * DAY + HOUR)).toBe(7);
 });

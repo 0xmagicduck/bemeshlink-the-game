@@ -80,11 +80,17 @@ export const feature: ClientFeature = {
       const now = ctx.state.now();
       const raids = c.ties.value.wars.flatMap((w) => {
         const r = c.raids(w);
-        return r && r.opens - now < SOON_MS ? [{ w, open: r.opens <= now, at: r.opens <= now ? r.closes : r.opens }] : [];
+        return r && r.opens - now < SOON_MS ? [{ w, open: r.opens <= now, at: r.opens <= now ? r.closes : r.opens, now }] : [];
       });
       return (
         <div class="clan-notice" aria-live="polite">
-          {raids.map(({ w, open, at }) => <p key={w.id} class={open ? 'clan-open' : ''}>{open ? t('clan.hud.open', { clan: w.name, until: hour(at, ctx.lang.value) }) : t('clan.hud.soon', { clan: w.name, at: hour(at, ctx.lang.value) })}</p>)}
+          {raids.map(({ w, open, at, now: from }) => (
+            <p key={w.id} class={open ? 'clan-open' : ''}>
+              {/* What is read aloud does not change each minute. */}
+              <span aria-hidden="true">{t(open ? 'clan.hud.open' : 'clan.hud.soon', { clan: w.name, left: c.left(at - from) })}</span>
+              <span class="clan-said">{t(open ? 'clan.hud.open.said' : 'clan.hud.soon.said', { clan: w.name, at: hour(at, ctx.lang.value) })}</span>
+            </p>
+          ))}
           {fresh && <p class="clan-land"><Pennant tag={fresh.clan.tag} color={fresh.clan.color} />{fresh.clan.id === c.clan.value?.id ? t('clan.land.home') : t('clan.land.enter', { clan: fresh.name })}</p>}
         </div>
       );

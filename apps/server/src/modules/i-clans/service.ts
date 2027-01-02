@@ -2,7 +2,7 @@ import { content, stackSize } from '@bml/content';
 import { ALL_CLAN_PERMISSIONS, type ClanPermission, type ClientMessages, type Goods, type I18nText, type ItemStack, type Pos, type RaidSlot, type Replicas, type ServerMessages, WAR_NOTICE_MS, addStack, can, canGrant, canManage, countItem, takeSlot, validSlot, warActive, zoneIdAt } from '@bml/shared';
 import {
   BREAK_NOTICE_MS, DAY, FIRST_ROLES, INVITE_MS, KILL_POINTS, MAX_MEMBERS, MAX_ROLES, MAX_TAX, MAX_WARS, type Outcome, PACT_DAYS, PROPOSAL_MS, SAME_VICTIM_MS, TREASURY_SLOTS, TRUCE_MS, WAR_MS, WAR_TARGET, type WarGoal, bound,
-  clanKey, cleanTag, opposed, razePoints, shareOut, territoryLimit, validColor, validName, warOutcome,
+  LEDGER_LINES, clanKey, cleanTag, opposed, razePoints, shareOut, territoryLimit, validColor, validName, warOutcome,
 } from '@bml/shared/rules/i-clans/index';
 import { randomBytes } from 'node:crypto';
 import type { ServerContext, ServiceHandle, TextParams } from '../../core/api.ts';
@@ -27,10 +27,12 @@ type Kept = {
   landless?: number;
   /** By clan: what ended a war cannot be taken back. */
   truces?: Record<number, number>;
+  /** By clan: a war declared and called off before its first day. Not another one against them until then. */
+  calledOff?: Record<number, number>;
 };
 type Clan = { id: number; name: string; tag: string; color: number; motto: string; leader: number; channel: number; createdAt: number; tax: number; kept: Kept; roles: Map<number, Role>; members: Map<number, Member>; land: Map<number, { claim: number; owner: number }> };
 type Relation = { a: number; b: number; kind: 'alliance' | 'pact'; since: number; until?: number; channel?: number; key?: string };
-type Proposal = { id: number; from: number; to: number; kind: 'alliance' | 'pact' | 'peace'; days: number; at: number };
+type Proposal = { id: number; from: number; to: number; kind: 'alliance' | 'pact' | 'peace'; days: number; at: number; /** They said no: its authors have not put it away yet */ refused: boolean };
 type War = { id: number; a: number; b: number; goal: WarGoal; tribute: Goods[]; declaredAt: number; startsAt: number; endsAt: number; slot: RaidSlot; attackerScore: number; defenderScore: number; target: number; begun: boolean; people: Map<number, number>; names: [string, string] };
 type Invite = { by: string; until: number };
 
@@ -52,12 +54,13 @@ declare module '@bml/shared/registry' {
     invite: [{ player: number; name: string } & ({ who: number } | { callsign: string }), void];
     'invite.heard': [{ letter: number; player: number }, void];
     land: [{ player: number; claim: number; on: boolean; /** Where it stands and whose it is, when it is in view */ zone?: number; owner?: number }, void];
-    treasury: [{ entity: number; at: Pos; by: number }, void];
     /** Somebody was killed, something was torn down. The service knows whether it belongs to a war. */
     'war.fact': [{ by: number; victim: number } | { by: number; owners: number[]; structure: string }, void];
   }
   interface Mail {
-    /** To the `clans` service: this structure is no more. What it kept falls there. */
+    /** To the `clans` service: a treasury stands there. Not a request: the service would keep one that a crash of the zone has erased. */
+    'clan.built': { entity: number; at: Pos; by: number };
+    /** To the `clans` service: this treasury or this claim is no more. What it kept falls there, the land it held is free. */
     'clan.fallen': { entity: number; at: Pos };
   }
 }
@@ -65,6 +68,10 @@ declare module '@bml/shared/registry' {
 const STAND_MS = 12_000;
 const TICK_MS = 1000;
 const PAGE = 50;
+/** The map goes to everybody: this often at most, whatever is marked on it. */
+const MAP_MS = 3000;
+/** What a whole clan reads or hears again: nobody does it over and over. Game time. */
+const AGAIN_MS = 5000;
 const pair = (x: number, y: number): [number, number] => (x < y ? [x, y] : [y, x]);
 const pairKey = (x: number, y: number): string => pair(x, y).join(':');
 const newKey = (): string => randomBytes(16).toString('hex');
@@ -112,7 +119,10 @@ export function clansService(ctx: ServerContext): void {
   const asked = new Map<string, number>();
   let handle: ServiceHandle;
   let tuning = false;
-  let [next, retune] = [0, 0];
+  let [next, retune, purge] = [0, 0, 0];
+  let map = { dirty: false, next: 0 };
+  /** Life of the radio service we last told everything to. */
+  let heardBy: string | undefined;
   let running = false;
   const now = (): number => ctx.clock.now();
 
@@ -127,6 +137,7 @@ export function clansService(ctx: ServerContext): void {
   };
   function clear(): void {
     running = false;
+    heardBy = undefined;
     rows.clear();
     for (const m of [clans, memberOf, relations, proposals, wars, invites, letters, stands, stale, channels, lately, asked]) m.clear();
   }
@@ -149,7 +160,7 @@ export function clansService(ctx: ServerContext): void {
     for (const r of await all<{ clan_id: Id; player_id: Id; expires_at: Id; name: string | null }>('SELECT i.*, p.name FROM clan_invites i LEFT JOIN players p ON p.id = i.invited_by')) invitesOf(Number(r.player_id)).set(Number(r.clan_id), { by: r.name ?? '?', until: Number(r.expires_at) });
     for (const r of await all<{ zone_id: Id; clan_id: Id; claim_id: Id; owner_id: Id }>('SELECT * FROM clan_territories')) clans.get(Number(r.clan_id))?.land.set(Number(r.zone_id), { claim: Number(r.claim_id), owner: Number(r.owner_id) });
     for (const r of await all<{ a: Id; b: Id; kind: Relation['kind']; since: Id; until: Id | null; channel_id: Id | null; channel_key: string | null }>('SELECT * FROM clan_relations')) relations.set(pairKey(Number(r.a), Number(r.b)), { a: Number(r.a), b: Number(r.b), kind: r.kind, since: Number(r.since), ...(r.until !== null && { until: Number(r.until) }), ...(r.channel_id !== null && { channel: Number(r.channel_id), key: r.channel_key! }) });
-    for (const r of await all<{ id: Id; from_clan: Id; to_clan: Id; kind: Proposal['kind']; days: number; created_at: Id }>('SELECT * FROM clan_proposals')) proposals.set(Number(r.id), { id: Number(r.id), from: Number(r.from_clan), to: Number(r.to_clan), kind: r.kind, days: r.days, at: Number(r.created_at) });
+    for (const r of await all<{ id: Id; from_clan: Id; to_clan: Id; kind: Proposal['kind']; days: number; created_at: Id; refused: boolean }>('SELECT * FROM clan_proposals')) proposals.set(Number(r.id), { id: Number(r.id), from: Number(r.from_clan), to: Number(r.to_clan), kind: r.kind, days: r.days, at: Number(r.created_at), refused: r.refused });
     type WarRow = Record<'id' | 'attacker' | 'defender' | 'declared_at' | 'starts_at' | 'ends_at', Id> & { goal: WarGoal; tribute: Goods[]; slot_start_minute: number; slot_minutes: number; attacker_score: number; defender_score: number; target_score: number; x: string; y: string };
     for (const r of await all<WarRow>('SELECT w.*, a.name AS x, b.name AS y FROM wars w JOIN clans a ON a.id = w.attacker JOIN clans b ON b.id = w.defender WHERE w.ended_at IS NULL')) {
       wars.set(Number(r.id), { id: Number(r.id), a: Number(r.attacker), b: Number(r.defender), goal: r.goal, tribute: r.tribute, declaredAt: Number(r.declared_at), startsAt: Number(r.starts_at), endsAt: Number(r.ends_at), slot: { startMinute: r.slot_start_minute, minutes: r.slot_minutes }, attackerScore: r.attacker_score, defenderScore: r.defender_score, target: r.target_score, begun: now() >= Number(r.starts_at), people: new Map(), names: [r.x, r.y] });
@@ -160,9 +171,6 @@ export function clansService(ctx: ServerContext): void {
     h.reset('pact', [...relations].map(([k, { a, b, kind, until }]) => [k, { a, b, kind, ...(until !== undefined && { until }) }] as const));
     h.reset('war', [...wars.values()].map((w) => [w.id, front(w)] as const));
     h.reset('warSide', [...new Set([...wars.values()].flatMap((w) => [...w.people.keys()]))].map((p) => [p, sidesOf(p)] as const));
-    // shortcut: every channel is told again at each start; only those that changed when there are thousands of clans.
-    for (const c of clans.values()) channels.add(c.channel);
-    for (const r of relations.values()) if (r.channel !== undefined) channels.add(r.channel);
     for (const c of clans.keys()) stale.add(c);
     running = true;
   }
@@ -202,16 +210,25 @@ export function clansService(ctx: ServerContext): void {
   function write(c: Clan, key: string, params: TextParams): void {
     const [at, text] = [now(), textOf(key, params)];
     rows.mark('clan_log', { id: ctx.newId() }, () => ({ at, clan_id: c.id, text }));
+    // An open ledger is read again when the state comes.
+    stale.add(c.id);
   }
   /** In the ledgers of both. Several ways to tell the same fact, so that a year of it can be read. */
   function chronicle(a: number, b: number, key: string, params: TextParams, ways = 2): void {
     const [at, text] = [now(), textOf(`${key}.${ctx.rng.int(1, ways)}`, params)];
     rows.mark('diplomatic_log', { id: ctx.newId() }, () => ({ at, a, b, text }));
+    stale.add(a).add(b);
   }
-  const fresh = (key: string): boolean => {
-    if (now() - (lately.get(key) ?? -Infinity) < SAME_VICTIM_MS) return false;
+  const fresh = (key: string, ms = SAME_VICTIM_MS): boolean => {
+    if (now() - (lately.get(key) ?? -Infinity) < ms) return false;
     lately.set(key, now());
     return true;
+  };
+  /** Something the whole clan will notice, or a refusal. */
+  const calm = (c: Clan, what: string, player: number): boolean => {
+    if (fresh(`${what}:${c.id}`, AGAIN_MS)) return true;
+    no(player, 'clan.no.soon');
+    return false;
   };
   const both = (w: War): Clan[] => [w.a, w.b].flatMap((id) => clans.get(id) ?? []);
 
@@ -228,6 +245,8 @@ export function clansService(ctx: ServerContext): void {
     if (!c || !m || !role) return void no(player, 'clan.no.clan');
     return what && !can(role.permissions, what) ? void no(player, 'clan.no.right') : { c, m, role };
   }
+  /** He was in it when it was declared, and has gone since: no side tells him how it goes. */
+  const outside = (w: War, player: number): boolean => ![w.a, w.b].includes(memberOf.get(player)?.id ?? -1);
   const openWars = (clan: number): War[] => [...wars.values()].filter((w) => w.a === clan || w.b === clan);
   const warWith = (x: number, y: number): War | undefined => openWars(x).find((w) => w.a === y || w.b === y);
 
@@ -272,6 +291,22 @@ export function clansService(ctx: ServerContext): void {
     }
   }
 
+  /**
+   * The radio answers before it has saved: if it dies then, or changes process, it comes back with the key and the listeners of before. So a
+   * new life of it is told everything again, and what it still has of clans and alliances that are no more.
+   * shortcut: every channel each time; only those that changed when there are thousands of clans.
+   */
+  async function watchRadio(): Promise<void> {
+    const life = (await ctx.db.query<{ epoch: string }>("SELECT epoch FROM services WHERE name = 'radio'")).rows[0]?.epoch;
+    if (life === undefined || String(life) === heardBy) return;
+    const { rows: known } = await ctx.db.query<{ id: string }>("SELECT id FROM radio_channels WHERE kind IN ('clan', 'alliance')");
+    if (!running) return;
+    heardBy = String(life);
+    for (const { id } of known) channels.add(Number(id));
+    for (const c of clans.values()) channels.add(c.channel);
+    for (const r of relations.values()) if (r.channel !== undefined) channels.add(r.channel);
+  }
+
   // ---- What each one sees --------------------------------------------------------------------------------------------
   /** Somewhere else, the content is nobody's business: goods are where they are. */
   function treasuryFor(player: number, c: Clan): { treasury: ItemStack[]; owed: ItemStack[] } {
@@ -280,6 +315,16 @@ export function clansService(ctx: ServerContext): void {
     if (at === c.kept.treasury?.entity) return { treasury: full(c.kept.stock), owed: full(c.kept.owed[player] ?? []) };
     const due = [...clans.values()].find((x) => x.kept.treasury?.entity === at)?.kept.dues.find((d) => d.to === c.id);
     return { treasury: [], owed: full(due?.slots ?? []).slice(0, 32) };
+  }
+  /** What is owed for a lost war is known to both; what is already set aside, only in front of it. */
+  function duesFor(player: number, c: Clan): ServerMessages['diplomacy.state']['dues'] {
+    const sum = (goods: Goods[]): Goods[] => [...goods.reduce((m, g) => m.set(g.item, (m.get(g.item) ?? 0) + g.qty), new Map<number, number>())].map(([item, qty]) => ({ item, qty }));
+    const at = stands.get(player)?.at;
+    return [...clans.values()].flatMap((x) => x.kept.dues.filter((d) => x === c || d.to === c.id).flatMap((d) => {
+      const other = clans.get(x === c ? d.to : x.id);
+      const ready = full(d.slots).map(({ item, qty }) => ({ item, qty }));
+      return other ? [{ ...badge(other), ours: x === c, goods: sum([...ready, ...d.missing]), ready: at !== undefined && at === x.kept.treasury?.entity ? sum(ready) : [], until: d.until }] : [];
+    })).slice(0, 32);
   }
   const badge = (c: Clan): { clan: { id: number; tag: string; color: number }; name: string } => ({ clan: { id: c.id, tag: c.tag, color: c.color }, name: c.name });
   function tell(player: number): void {
@@ -302,20 +347,21 @@ export function clansService(ctx: ServerContext): void {
       // Only for who may answer: the others will read how it ended.
       proposals: !c || !can(c.roles.get(m!.role)!.permissions, 'diplomacy') ? [] : [...proposals.values()].flatMap((p) => {
         const other = clans.get(p.from === c.id ? p.to : p.to === c.id ? p.from : -1);
-        return other ? [{ id: p.id, ...badge(other), kind: p.kind, mine: p.from === c.id }] : [];
+        return other && (!p.refused || p.from === c.id) ? [{ id: p.id, ...badge(other), kind: p.kind, mine: p.from === c.id, days: p.days, refused: p.refused }] : [];
       }).slice(0, 64),
       wars: [...wars.values()].flatMap((w) => {
         const us = side(w);
         const other = us === undefined ? undefined : clans.get(us === w.a ? w.b : w.a);
         const attacker = us === w.a;
-        return other ? [{ id: w.id, ...badge(other), attacker, goal: w.goal, ...(w.tribute.length && { tribute: w.tribute }), startsAt: w.startsAt, endsAt: w.endsAt, slot: w.slot, ourScore: attacker ? w.attackerScore : w.defenderScore, theirScore: attacker ? w.defenderScore : w.attackerScore, target: w.target }] : [];
+        return other ? [{ id: w.id, ...badge(other), attacker, goal: w.goal, ...(w.tribute.length && { tribute: w.tribute }), startsAt: w.startsAt, endsAt: w.endsAt, slot: w.slot, ourScore: attacker ? w.attackerScore : w.defenderScore, theirScore: attacker ? w.defenderScore : w.attackerScore, target: w.target, ...(us !== c?.id && { under: us === w.a ? w.names[0] : w.names[1] }) }] : [];
       }).slice(0, 16),
+      dues: c ? duesFor(player, c) : [],
     });
   }
   const tellInvite = (player: number, c: Clan, { by }: Invite): void => void ctx.send(player, 'clan.invited', { clan: c.id, name: c.name, tag: c.tag, by });
   const territories = (): ServerMessages['clan.territories'] => ({ list: [...clans.values()].filter((c) => c.land.size).slice(0, 512).map((c) => ({ ...badge(c), cells: [...c.land.keys()].slice(0, 256) })) });
   /** The land of a clan is public, like its flag. */
-  const redraw = (): void => ctx.sendAll('clan.territories', territories());
+  const redraw = (): void => void (map.dirty = true);
 
   // ---- Coming and going ----------------------------------------------------------------------------------------------
   function enlist(c: Clan, player: number, name: string, role: Role): void {
@@ -348,7 +394,7 @@ export function clansService(ctx: ServerContext): void {
     handle.publish('member', player, undefined);
     const wages = full(c.kept.owed[player] ?? []);
     delete c.kept.owed[player];
-    store(c.kept.stock, wages);
+    shelve(c, wages);
     let lost = false;
     for (const [zone, { owner }] of c.land) if (owner === player) lost = unland(c, zone) || lost;
     tune(c, true);
@@ -410,10 +456,17 @@ export function clansService(ctx: ServerContext): void {
   }
 
   // ---- Treasury ------------------------------------------------------------------------------------------------------
-  /** What was kept falls there, whoever is around. */
+  /** Back in the chest. What no longer fits falls at its foot: nothing is ever lost. */
+  function shelve(c: Clan, stacks: ItemStack[]): void {
+    const over = store(c.kept.stock, stacks);
+    const at = c.kept.treasury?.at;
+    // Without a treasury the stock is empty, for it fell with it: everything fits.
+    if (over.length && at) ctx.mail({ zone: zoneIdAt(at.x, at.y) }, 'spill', { at, stacks: over });
+  }
+  /** What was kept falls there, whoever is around. What is still owed for a war stays owed. */
   function spill(c: Clan, at: Pos | undefined): void {
     const stacks = [...full(c.kept.stock), ...Object.values(c.kept.owed).flatMap(full), ...c.kept.dues.flatMap((d) => full(d.slots))];
-    Object.assign(c.kept, { stock: empty(TREASURY_SLOTS), owed: {}, dues: [] });
+    Object.assign(c.kept, { stock: empty(TREASURY_SLOTS), owed: {}, dues: c.kept.dues.flatMap((d) => (d.missing.length ? [{ ...d, slots: empty(32) }] : [])) });
     if (stacks.length && at) ctx.mail({ zone: zoneIdAt(at.x, at.y) }, 'spill', { at, stacks });
   }
   const hand = (player: number, stacks: ItemStack[], key: string): void => {
@@ -422,13 +475,17 @@ export function clansService(ctx: ServerContext): void {
   /** The winner is served first, from what is there and from what comes. */
   function settle(c: Clan): void {
     for (const d of c.kept.dues) {
+      const aside: Goods[] = [];
       d.missing = d.missing.flatMap(({ item, qty }) => {
         const got = draw(c.kept.stock, item, qty);
         const over = store(d.slots, got);
-        store(c.kept.stock, over);
+        shelve(c, over);
         const left = qty - got.reduce((n, s) => n + s.qty, 0) + over.reduce((n, s) => n + s.qty, 0);
+        if (left < qty) aside.push({ item, qty: qty - left });
         return left ? [{ item, qty: left }] : [];
       });
+      // Their own goods leave the shelf: they have to read where they went.
+      if (aside.length) write(c, many('clan.log.aside', aside), { clan: d.name, ...things(aside) });
     }
   }
   /** It stands where he stands, and it is theirs. */
@@ -457,6 +514,12 @@ export function clansService(ctx: ServerContext): void {
     handle.publish('pact', key, { a, b, kind, ...(until !== undefined && { until }) });
     stale.add(x).add(y);
   }
+  const truceOf = (c: Clan, other: number): number => c.kept.truces?.[other] ?? 0;
+  const saveProposal = (p: Proposal): void => rows.mark('clan_proposals', { id: p.id }, () => ({ from_clan: p.from, to_clan: p.to, kind: p.kind, days: p.days, created_at: p.at, refused: p.refused }));
+  /** What was offered between these two and no longer has an object. */
+  const settled = (x: number, y: number, kinds: readonly Proposal['kind'][]): void => {
+    for (const p of proposals.values()) if (kinds.includes(p.kind) && pairKey(p.from, p.to) === pairKey(x, y)) withdrawProposal(p);
+  };
   function withdrawProposal(p: Proposal): void {
     proposals.delete(p.id);
     rows.mark('clan_proposals', { id: p.id });
@@ -478,7 +541,7 @@ export function clansService(ctx: ServerContext): void {
     for (const p of w.people.keys()) say(p, 'war.begins', { a: w.names[0], b: w.names[1] }, 'warning');
     stale.add(w.a).add(w.b);
   }
-  function finish(w: War, outcome: Outcome | 'peace', how: 'score' | 'white' | 'time' | 'peace' | 'gone'): void {
+  function finish(w: War, outcome: Outcome | 'peace' | 'calledOff', how: 'score' | 'white' | 'time' | 'peace' | 'gone' | 'calledOff'): void {
     wars.delete(w.id);
     saveWar(w, outcome);
     handle.publish('war', w.id, undefined);
@@ -489,9 +552,11 @@ export function clansService(ctx: ServerContext): void {
     const [winner, loser] = outcome === 'defender' ? [w.names[1], w.names[0]] : w.names;
     const points = outcome === 'defender' ? { won: w.defenderScore, lost: w.attackerScore } : { won: w.attackerScore, lost: w.defenderScore };
     chronicle(w.a, w.b, won ? `diplo.war.${how === 'score' ? 'won' : how}` : `diplo.war.${how}`, { winner, loser, a: w.names[0], b: w.names[1], ...points });
-    for (const p of people) say(p, won ? 'war.over.won' : `war.over.${outcome}`, { winner, loser, a: w.names[0], b: w.names[1] });
-    for (const p of proposals.values()) if (p.kind === 'peace' && pairKey(p.from, p.to) === pairKey(w.a, w.b)) withdrawProposal(p);
-    if (a && b) {
+    for (const p of people) say(p, outcome === 'attacker' && w.goal === 'tribute' && how !== 'gone' ? 'war.over.tribute' : won ? 'war.over.won' : `war.over.${outcome}`, { winner, loser, a: w.names[0], b: w.names[1] });
+    settled(w.a, w.b, ['peace']);
+    // There was no war: nobody is bound by its end, and the one who called for it does not call again at once.
+    if (a && b && outcome === 'calledOff') a.kept.calledOff = { ...a.kept.calledOff, [b.id]: now() + TRUCE_MS };
+    else if (a && b) {
       const until = now() + TRUCE_MS;
       bind(a.id, b.id, 'pact', until);
       for (const [x, y] of [[a, b], [b, a]] as const) x.kept.truces = { ...x.kept.truces, [y.id]: until };
@@ -505,11 +570,10 @@ export function clansService(ctx: ServerContext): void {
         b.kept.dues.push({ to: a.id, name: a.name, slots: empty(32), missing: structuredClone(w.tribute), until: now() + TRUCE_MS });
         settle(b);
       }
-      touch(a);
-      touch(b);
     }
+    for (const c of [a, b]) if (c) touch(c);
     // Those who had left are told too: nobody is after them any more.
-    for (const p of people) if (!memberOf.has(p)) tell(p);
+    for (const p of people) if (outside(w, p)) tell(p);
   }
   function score(w: War, by: number, points: number): void {
     if (by === w.a) w.attackerScore = Math.min(w.attackerScore + points, 65_535);
@@ -551,6 +615,8 @@ export function clansService(ctx: ServerContext): void {
         if (!own) return;
         if (!validColor(a.data.color)) return no(player, 'clan.no.color');
         const motto = ctx.cleanText(a.data.motto);
+        if (motto === own.c.motto && a.data.color === own.c.color) return;
+        if (!calm(own.c, 'settings', player)) return;
         if (motto !== own.c.motto) write(own.c, motto ? 'clan.log.motto' : 'clan.log.noMotto', { who: name, motto });
         const repaint = own.c.color !== a.data.color;
         Object.assign(own.c, { color: a.data.color, motto });
@@ -668,6 +734,7 @@ export function clansService(ctx: ServerContext): void {
         const own = mandate(player, 'economy');
         if (!own || own.c.tax === a.data.percent) return;
         if (a.data.percent > MAX_TAX) return no(player, 'clan.no.tax', { max: MAX_TAX });
+        if (!calm(own.c, 'tax', player)) return;
         own.c.tax = a.data.percent;
         write(own.c, a.data.percent ? 'clan.log.tax' : 'clan.log.noTax', { who: name, percent: a.data.percent });
         touch(own.c);
@@ -730,6 +797,7 @@ export function clansService(ctx: ServerContext): void {
       case 'clan.key.rotate': {
         const own = mandate(player, 'channelKey');
         if (!own) return;
+        if (!calm(own.c, 'key', player)) return;
         tune(own.c, true);
         write(own.c, 'clan.log.key', { who: name });
         return say(player, 'clan.key.changed', {}, 'success');
@@ -759,13 +827,13 @@ export function clansService(ctx: ServerContext): void {
         const { kind } = a.data;
         const [war, tie] = [warWith(own.c.id, other.id), relations.get(pairKey(own.c.id, other.id))];
         if (kind === 'peace' ? !war : war) return no(player, kind === 'peace' ? 'diplo.no.atPeace' : 'diplo.no.atWar');
-        if (kind === 'alliance' && tie?.kind === 'alliance') return no(player, 'diplo.no.already');
-        if (kind === 'pact' && tie?.kind === 'alliance') return no(player, 'diplo.no.already');
+        if (kind !== 'peace' && tie?.kind === 'alliance') return no(player, 'diplo.no.already');
         const days = kind === 'alliance' ? 0 : Math.min(Math.max(a.data.days, PACT_DAYS.min), PACT_DAYS.max);
+        if (kind === 'pact' && (tie?.until ?? 0) >= now() + days * DAY) return no(player, 'diplo.no.shorter');
         for (const p of proposals.values()) if (p.from === own.c.id && p.to === other.id && p.kind === kind) withdrawProposal(p);
-        const p: Proposal = { id: ctx.newId(), from: own.c.id, to: other.id, kind, days, at: now() };
+        const p: Proposal = { id: ctx.newId(), from: own.c.id, to: other.id, kind, days, at: now(), refused: false };
         proposals.set(p.id, p);
-        rows.mark('clan_proposals', { id: p.id }, () => ({ from_clan: p.from, to_clan: p.to, kind, days, created_at: p.at }));
+        saveProposal(p);
         stale.add(p.from).add(p.to);
         // Offered, taken back, offered again: their ledger is not a wall to write on.
         if (fresh(`${p.from}:${p.to}:${kind}`)) chronicle(p.from, p.to, `diplo.${kind}.offered`, { a: own.c.name, b: other.name, who: name, days });
@@ -780,15 +848,27 @@ export function clansService(ctx: ServerContext): void {
         const p = proposals.get(a.data.proposal);
         const other = clans.get(p?.from === own?.c.id ? p?.to ?? -1 : p?.from ?? -1);
         if (!own || !p || !other || (p.to !== own.c.id && p.from !== own.c.id)) return;
-        withdrawProposal(p);
         const names = { a: other.name, b: own.c.name, who: name, days: p.days };
         // The one who made it takes it back: a proposal is accepted by the other side alone.
-        if (p.from === own.c.id) return;
-        if (!a.data.accept) return chronicle(other.id, own.c.id, `diplo.${p.kind}.refused`, names);
+        if (p.from === own.c.id) return withdrawProposal(p);
+        if (p.refused) return;
+        if (!a.data.accept) {
+          // The line stays with those who asked, until they put it away: an answer is not a silence.
+          p.refused = true;
+          saveProposal(p);
+          return chronicle(other.id, own.c.id, `diplo.${p.kind}.refused`, names);
+        }
+        withdrawProposal(p);
         const war = warWith(own.c.id, other.id);
         if (p.kind === 'peace') return war && finish(war, 'peace', 'peace');
         if (war) return no(player, 'diplo.no.atWar');
-        bind(own.c.id, other.id, p.kind, p.kind === 'pact' ? now() + p.days * DAY : undefined);
+        // Time has passed since it was offered: a word already given is never made shorter by a new one.
+        const tie = relations.get(pairKey(own.c.id, other.id));
+        const until = now() + p.days * DAY;
+        if (tie?.kind === 'alliance') return no(player, 'diplo.no.already');
+        if (p.kind === 'pact' && (tie?.until ?? 0) >= until) return no(player, 'diplo.no.shorter');
+        bind(own.c.id, other.id, p.kind, p.kind === 'pact' ? until : undefined);
+        settled(own.c.id, other.id, ['alliance', 'pact']);
         return chronicle(other.id, own.c.id, `diplo.${p.kind}.signed`, names, p.kind === 'alliance' ? 3 : 2);
       }
       case 'diplomacy.break': {
@@ -796,8 +876,10 @@ export function clansService(ctx: ServerContext): void {
         const other = clans.get(a.data.clan);
         const tie = own && other && relations.get(pairKey(own.c.id, other.id));
         if (!own || !other || !tie) return;
-        const until = now() + BREAK_NOTICE_MS;
-        if ((own.c.kept.truces?.[other.id] ?? 0) > now()) return no(player, 'diplo.no.truce');
+        const truce = truceOf(own.c, other.id);
+        // An alliance made during a truce may be broken; the truce is still there under it.
+        const until = Math.max(now() + BREAK_NOTICE_MS, truce);
+        if (tie.kind === 'pact' && truce > now()) return no(player, 'diplo.no.truce');
         if (tie.kind === 'pact' && (tie.until ?? Infinity) <= until) return no(player, 'diplo.no.lapsing');
         const days = Math.floor((now() - tie.since) / DAY);
         // The doors close at once; the blades wait a day.
@@ -816,6 +898,7 @@ export function clansService(ctx: ServerContext): void {
         if (a.data.goal === 'territory' && !other.land.size) return no(player, 'war.no.land');
         if (warWith(own.c.id, other.id)) return no(player, 'war.no.already');
         if (bound(relations.get(pairKey(own.c.id, other.id)), now())) return no(player, 'war.no.word');
+        if ((own.c.kept.calledOff?.[other.id] ?? 0) > now()) return no(player, 'war.no.calledOff');
         if (openWars(own.c.id).length >= MAX_WARS) return no(player, 'war.no.fronts');
         if (openWars(other.id).length >= MAX_WARS) return no(player, 'war.no.theirFronts');
         const w: War = { id: ctx.newId(), a: own.c.id, b: other.id, goal: a.data.goal, tribute, declaredAt: now(), startsAt: now() + WAR_NOTICE_MS, endsAt: now() + WAR_NOTICE_MS + WAR_MS, slot: a.data.slot, attackerScore: 0, defenderScore: 0, target: WAR_TARGET, begun: false, people: new Map(), names: [own.c.name, other.name] };
@@ -823,7 +906,7 @@ export function clansService(ctx: ServerContext): void {
         saveWar(w);
         handle.publish('war', w.id, front(w));
         for (const c of both(w)) for (const p of c.members.keys()) side(w, p, c.id);
-        for (const p of proposals.values()) if (p.kind !== 'peace' && pairKey(p.from, p.to) === pairKey(w.a, w.b)) withdrawProposal(p);
+        settled(w.a, w.b, ['alliance', 'pact']);
         chronicle(w.a, w.b, many(`diplo.war.${w.goal}`, tribute), { a: w.names[0], b: w.names[1], who: name, ...(tribute.length && things(tribute)) });
         // A matter of safety: who may strike you is never hidden behind a radio.
         for (const p of w.people.keys()) say(p, 'war.declared', { a: w.names[0], b: w.names[1] }, 'warning');
@@ -832,7 +915,10 @@ export function clansService(ctx: ServerContext): void {
       case 'war.surrender': {
         const own = mandate(player, 'war');
         const w = wars.get(a.data.war);
-        if (!own || !w || (w.a !== own.c.id && w.b !== own.c.id)) return;
+        if (!own) return;
+        if (!w || (w.a !== own.c.id && w.b !== own.c.id)) return no(player, 'diplo.no.atPeace');
+        // Nobody has fought yet: the one who declared it takes it back, and wins nothing by it, not even a truce.
+        if (w.a === own.c.id && now() < w.startsAt) return finish(w, 'calledOff', 'calledOff');
         return finish(w, w.a === own.c.id ? 'defender' : 'attacker', 'white');
       }
     }
@@ -841,14 +927,23 @@ export function clansService(ctx: ServerContext): void {
   // ---- Time ----------------------------------------------------------------------------------------------------------
   function tick(): void {
     for (const id of stale) for (const p of clans.get(id)?.members.keys() ?? []) tell(p);
-    for (const w of wars.values()) if (stale.has(w.a) || stale.has(w.b)) for (const p of w.people.keys()) if (!memberOf.has(p)) tell(p);
+    for (const w of wars.values()) if (stale.has(w.a) || stale.has(w.b)) for (const p of w.people.keys()) if (outside(w, p)) tell(p);
     stale.clear();
     const t = performance.now();
+    if (map.dirty && t >= map.next) {
+      map = { dirty: false, next: t + MAP_MS };
+      ctx.sendAll('clan.territories', territories());
+    }
     // At once: who has just been excluded still has the key.
     if (channels.size && t >= retune) void tuneRadio();
     if (t < next) return;
     next = t + TICK_MS;
     const at = now();
+    watchRadio().catch(() => undefined);
+    if (at >= purge) {
+      purge = at + DAY;
+      trim().catch(() => undefined);
+    }
     for (const [p, s] of stands) if (t - s.seen > STAND_MS) leaveStand(p);
     for (const [id, l] of letters) if (l.until < at) letters.delete(id);
     for (const [player, mine] of invites) for (const [clan, i] of mine) if (i.until < at) uninvite(player, clan);
@@ -864,12 +959,16 @@ export function clansService(ctx: ServerContext): void {
     }
     for (const c of clans.values()) for (const d of c.kept.dues) if (d.until <= at) {
       c.kept.dues = c.kept.dues.filter((x) => x !== d);
-      store(c.kept.stock, full(d.slots));
+      shelve(c, full(d.slots));
       if (d.missing.length || full(d.slots).length) chronicle(c.id, d.to, d.missing.length ? 'diplo.tribute.unpaid' : 'diplo.tribute.left', { loser: c.name, winner: d.name });
       touch(c);
     }
     for (const [key, when] of asked) if (t - when > TICK_MS) asked.delete(key);
     for (const [key, when] of lately) if (at - when > SAME_VICTIM_MS) lately.delete(key);
+  }
+  /** A ledger keeps its last pages, and the first line: who founded the clan. shortcut: reads the whole table, once a day; by clan when it is large. */
+  async function trim(): Promise<void> {
+    await ctx.db.query(`DELETE FROM clan_log l USING (SELECT id, row_number() OVER (PARTITION BY clan_id ORDER BY at DESC, id DESC) AS n FROM clan_log) x WHERE x.id = l.id AND x.n > ${LEDGER_LINES} AND l.text->>'key' <> 'clan.log.founded'`);
   }
   function greet(player: number): void {
     tell(player);
@@ -895,7 +994,24 @@ export function clansService(ctx: ServerContext): void {
     settle(c);
     touch(c);
   });
+  ctx.onMail('clan.built', (_to, { entity, at, by }) => {
+    const c = memberOf.get(by);
+    if (!c || c.kept.treasury || [...clans.values()].some((x) => x.kept.treasury?.entity === entity)) return;
+    c.kept.treasury = { entity, at };
+    write(c, 'clan.log.treasury', { who: c.members.get(by)!.name });
+    touch(c);
+    say(by, 'clan.treasury.open', { clan: c.name }, 'success');
+  });
+  function claimLost(claim: number): void {
+    for (const c of clans.values()) for (const [zone, l] of c.land) if (l.claim === claim) {
+      unland(c, zone);
+      write(c, 'clan.log.landLost', {});
+      touch(c);
+      redraw();
+    }
+  }
   ctx.onMail('clan.fallen', (_to, { entity, at }) => {
+    claimLost(entity);
     const c = [...clans.values()].find((x) => x.kept.treasury?.entity === entity);
     if (!c) return;
     delete c.kept.treasury;
@@ -960,7 +1076,7 @@ export function clansService(ctx: ServerContext): void {
         const { c } = own;
         if (!on) {
           const cell = [...c.land].find(([, l]) => l.claim === claim)?.[0];
-          if (cell === undefined) return;
+          if (cell === undefined || !calm(c, 'land', player)) return;
           unland(c, cell);
           write(c, 'clan.log.landLeft', { who: c.members.get(player)!.name });
         } else {
@@ -969,6 +1085,7 @@ export function clansService(ctx: ServerContext): void {
           const holder = [...clans.values()].find((x) => x.land.has(zone));
           if (holder) return no(player, holder === c ? 'clan.no.landOurs' : 'clan.no.landTaken', { clan: holder.name });
           if (c.land.size >= territoryLimit(c.members.size)) return no(player, 'clan.no.landMax', { n: territoryLimit(c.members.size) });
+          if (!calm(c, 'land', player)) return;
           c.land.set(zone, { claim, owner });
           rows.mark('clan_territories', { zone_id: zone }, () => ({ clan_id: c.id, claim_id: claim, owner_id: owner }));
           write(c, 'clan.log.land', { who: c.members.get(player)!.name });
@@ -976,14 +1093,6 @@ export function clansService(ctx: ServerContext): void {
         }
         touch(c);
         redraw();
-      },
-      treasury({ entity, at, by }) {
-        const c = memberOf.get(by);
-        if (!c || c.kept.treasury || [...clans.values()].some((x) => x.kept.treasury?.entity === entity)) return;
-        c.kept.treasury = { entity, at };
-        write(c, 'clan.log.treasury', { who: c.members.get(by)!.name });
-        touch(c);
-        say(by, 'clan.treasury.open', { clan: c.name }, 'success');
       },
       'war.fact'(fact) {
         const us = sidesOf(fact.by);
@@ -1007,14 +1116,7 @@ export function clansService(ctx: ServerContext): void {
         const w = warWith(by, against);
         if (w && warActive(w, now()) && points > 0) score(w, by, Math.floor(points));
       },
-      'claim.removed'({ claim }) {
-        for (const c of clans.values()) for (const [zone, l] of c.land) if (l.claim === claim) {
-          unland(c, zone);
-          write(c, 'clan.log.landLost', {});
-          touch(c);
-          redraw();
-        }
-      },
+      'claim.removed': ({ claim }) => claimLost(claim),
       async forget({ player }) {
         const c = memberOf.get(player);
         const name = c?.members.get(player)?.name;

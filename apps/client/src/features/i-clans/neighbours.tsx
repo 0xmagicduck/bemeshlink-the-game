@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { type Goods, RAID_SLOT_MINUTES, type RaidSlot, type Vec, WAR_GOALS, ZONE_TILES, deltaX, zoneOrigin } from '@bml/shared';
-import { territoryLimit } from '@bml/shared/rules/i-clans/index';
+import { PACT_DAYS, leastPact, territoryLimit } from '@bml/shared/rules/i-clans/index';
 import { useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { drawContours } from '../../core/contours.ts';
@@ -51,11 +51,12 @@ function WarPart({ c, w }: { c: Clans; w: War }) {
   const lang = c.ctx.lang.value;
   const raids = c.raids(w);
   const now = c.ctx.state.now();
-  const inside = c.clan.value !== undefined;
-  const phase = !raids ? t('clan.war.last', { when: c.when(w.endsAt) }) : raids.opens <= now ? t('clan.war.open', { until: hour(raids.closes, lang) }) : t(now < w.startsAt ? 'clan.war.notice' : 'clan.war.closed', { when: c.when(raids.opens) });
+  const early = w.attacker && now < w.startsAt;
+  const phase = !raids ? t('clan.war.last', { when: c.when(w.endsAt) }) : raids.opens <= now ? t('clan.war.open', { left: c.left(raids.closes - now), until: hour(raids.closes, lang) }) : t(now < w.startsAt ? 'clan.war.notice' : 'clan.war.closed', { when: c.when(raids.opens) });
   const goal = w.goal === 'raids' ? t('clan.war.goal.raids') : t(`clan.war.goal.${w.goal}.${w.attacker ? 'attack' : 'defend'}`, { goods: goodsText(c, w.tribute ?? []) });
   const surrender = async (): Promise<void> => {
-    if (await ui.confirm({ title: t('clan.war.surrender.ask', { clan: w.name }), text: t('clan.war.surrender.text', { clan: w.name }), confirm: t('clan.war.surrender'), danger: true })) send('war.surrender', { war: w.id });
+    const way = early ? 'clan.war.callOff' : 'clan.war.surrender';
+    if (await ui.confirm({ title: t(`${way}.ask`, { clan: w.name }), text: t(`${way}.text`, { clan: w.name }), confirm: t(way), danger: true })) send('war.surrender', { war: w.id });
   };
   return (
     <section class="clan-war">
@@ -63,11 +64,11 @@ function WarPart({ c, w }: { c: Clans; w: War }) {
       <p class={raids && raids.opens <= now ? 'clan-open' : ''}>{phase}</p>
       <Day c={c} slot={w.slot} />
       <Score c={c} w={w} />
-      <p class="clan-quiet">{goal}</p>
-      {inside && (
+      <p class="clan-quiet">{w.under === undefined ? goal : t('clan.war.under', { clan: w.under })}</p>
+      {w.under === undefined && (
         <div class="clan-choice">
-          {c.may('diplomacy') && !c.ties.value.proposals.some((p) => p.clan.id === w.clan.id && p.kind === 'peace') && <Button onClick={() => send('diplomacy.propose', { clan: w.clan.id, kind: 'peace', days: 0 })}>{t('clan.war.peace')}</Button>}
-          {c.may('war') && <Button tone="danger" onClick={() => void surrender()}>{t('clan.war.surrender')}</Button>}
+          {c.may('diplomacy') && !c.ties.value.proposals.some((p) => p.clan.id === w.clan.id && p.kind === 'peace' && !p.refused) && <Button onClick={() => send('diplomacy.propose', { clan: w.clan.id, kind: 'peace', days: 0 })}>{t('clan.war.peace')}</Button>}
+          {c.may('war') && <Button tone="danger" onClick={() => void surrender()}>{t(early ? 'clan.war.callOff' : 'clan.war.surrender')}</Button>}
         </div>
       )}
     </section>
@@ -148,23 +149,33 @@ export function Neighbours({ c }: { c: Clans }) {
   void c.beat.value;
   const { t, send } = c.ctx;
   const clan = c.clan.value!;
-  const { relations, proposals } = c.ties.value;
-  const lang = c.ctx.lang.value;
+  const { relations, proposals, dues } = c.ties.value;
   const bound = new Set(relations.map((r) => r.clan.id));
   const others = c.known().filter((b) => !bound.has(b.clan.id));
   return (
     <>
       <Wars c={c} />
+      {dues.length > 0 && (
+        <section class="clan-part">
+          <h3>{t('clan.dues')}</h3>
+          {dues.map((d) => (
+            <div key={`${d.clan.id}:${d.ours}`} class="clan-tie">
+              <Sign b={d} />
+              <p><b>{d.name}</b><small>{t(d.ours ? 'clan.due.ours' : 'clan.due.theirs', { goods: goodsText(c, d.goods), until: c.date(d.until) })}</small></p>
+            </div>
+          ))}
+        </section>
+      )}
       {proposals.length > 0 && (
         <section class="clan-part">
           <h3>{t('clan.offers')}</h3>
           {proposals.map((p) => (
             <div key={p.id} class="clan-tie">
               <Sign b={p} />
-              <p><b>{p.name}</b><small>{t(p.mine ? `clan.offer.mine.${p.kind}` : `clan.offer.${p.kind}`)}</small></p>
+              <p><b>{p.name}</b><small>{t(`clan.offer.${p.refused ? 'no.' : p.mine ? 'mine.' : ''}${p.kind}`, { n: p.days })}</small></p>
               <div class="clan-choice">
                 {!p.mine && <Button tone="primary" onClick={() => send('diplomacy.answer', { proposal: p.id, accept: true })}>{t('clan.offer.accept')}</Button>}
-                <Button onClick={() => send('diplomacy.answer', { proposal: p.id, accept: false })}>{t(p.mine ? 'clan.offer.withdraw' : 'clan.offer.refuse')}</Button>
+                <Button onClick={() => send('diplomacy.answer', { proposal: p.id, accept: false })}>{t(p.refused ? 'clan.offer.clear' : p.mine ? 'clan.offer.withdraw' : 'clan.offer.refuse')}</Button>
               </div>
             </div>
           ))}
@@ -182,7 +193,7 @@ export function Neighbours({ c }: { c: Clans }) {
           empty={<p class="clan-quiet">{t('clan.ties.none')}</p>}
           rows={relations.map((r) => ({
             id: r.clan.id, title: r.name, picture: <Sign b={r} />, onSelect: () => (c.page.value = { is: 'clan', id: r.clan.id }),
-            detail: r.kind === 'alliance' ? t('clan.tie.alliance') : t('clan.tie.pact', { until: new Date(r.until ?? 0).toLocaleString(lang, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }),
+            detail: r.kind === 'alliance' ? t('clan.tie.alliance') : t('clan.tie.pact', { until: c.date(r.until ?? 0) }),
           }))}
         />
       </Crease>
@@ -198,11 +209,13 @@ export function Neighbours({ c }: { c: Clans }) {
 export function Other({ c, id }: { c: Clans; id: number }) {
   void c.beat.value;
   const { t, send, ui } = c.ctx;
-  const b = c.known().find((x) => x.clan.id === id);
+  const { b, here } = c.about(id);
   const days = useSignal(14);
-  if (!b) return <Over c={c} title="">{null}</Over>;
+  if (!b) return <Over c={c} title={t('clan.talk.gone')}>{null}</Over>;
   const tie = c.ties.value.relations.find((r) => r.clan.id === id);
   const war = c.ties.value.wars.find((w) => w.clan.id === id);
+  const least = Math.max(2, leastPact(tie?.until, c.ctx.state.now()));
+  const wanted = Math.max(days.value, least);
   const back = (): void => void (c.page.value = undefined);
   const lapse = async (): Promise<void> => {
     if (await ui.confirm({ title: t('clan.tie.break.ask', { clan: b.name }), text: t('clan.tie.break.text'), confirm: t('clan.tie.break'), danger: true })) {
@@ -214,19 +227,21 @@ export function Other({ c, id }: { c: Clans; id: number }) {
     <Over c={c} title={b.name === b.clan.tag ? t('clan.talk.unknown') : b.name} sign={b.clan}>
       {c.may('diplomacy') && !war && tie?.kind !== 'alliance' && (
         <>
-          <p class="clan-quiet">{t('clan.talk.reach')}</p>
+          <p class="clan-quiet">{t(here ? 'clan.talk.reach' : 'clan.talk.gone.text')}</p>
           <div class="clan-form">
             <p>{t('clan.talk.alliance.text')}</p>
             <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'alliance', days: 0 }), back())}>{t('clan.talk.alliance')}</Button>
           </div>
-          <Crease>
-            <div class="clan-form">
-              <Field label={t('clan.talk.days', { n: days.value })}>
-                <input type="range" min={2} max={90} value={days.value} onInput={(e) => (days.value = e.currentTarget.valueAsNumber)} />
-              </Field>
-              <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'pact', days: days.value }), back())}>{t('clan.talk.pact')}</Button>
-            </div>
-          </Crease>
+          {least <= PACT_DAYS.max && (
+            <Crease>
+              <div class="clan-form">
+                <Field label={t('clan.talk.days', { n: wanted })}>
+                  <input type="range" min={least} max={PACT_DAYS.max} value={wanted} onInput={(e) => (days.value = e.currentTarget.valueAsNumber)} />
+                </Field>
+                <Button onClick={() => (send('diplomacy.propose', { clan: id, kind: 'pact', days: wanted }), back())}>{t('clan.talk.pact')}</Button>
+              </div>
+            </Crease>
+          )}
         </>
       )}
       <Crease>
@@ -243,12 +258,12 @@ export function Declare({ c, id }: { c: Clans; id: number }) {
   void c.beat.value;
   const { t, send, ui, name } = c.ctx;
   const lang = c.ctx.lang.value;
-  const b = c.known().find((x) => x.clan.id === id);
+  const { b, here } = c.about(id);
   const items = [...content.items.list].toSorted((x, y) => name(x).localeCompare(name(y)));
   const [goal, start, minutes] = [useSignal<(typeof WAR_GOALS)[number]>('raids'), useSignal(20 * 60), useSignal(120)];
   const goods = useSignal<Goods[]>([]);
   const [item, qty] = [useSignal(items[0]!.id), useSignal(10)];
-  if (!b) return <Over c={c} title="">{null}</Over>;
+  if (!b) return <Over c={c} title={t('clan.talk.gone')}>{null}</Over>;
   const slot: RaidSlot = { startMinute: (((start.value + new Date().getTimezoneOffset()) % 1440) + 1440) % 1440, minutes: minutes.value };
   const midnight = new Date(c.ctx.state.now()).setHours(0, 0, 0, 0);
   const time = hour(midnight + start.value * MINUTE, lang);
@@ -299,6 +314,7 @@ export function Declare({ c, id }: { c: Clans; id: number }) {
         <Field label={t('clan.declare.length', { n: length })}>
           <input type="range" min={RAID_SLOT_MINUTES.min} max={RAID_SLOT_MINUTES.max} step={30} value={minutes.value} aria-valuetext={length} onInput={(e) => (minutes.value = e.currentTarget.valueAsNumber)} />
         </Field>
+        {!here && <p class="clan-quiet" role="status">{t('clan.talk.gone.text')}</p>}
         <Button type="submit" tone="danger" disabled={goal.value === 'tribute' && !goods.value.length}>{t('clan.declare')}</Button>
       </form>
     </Over>

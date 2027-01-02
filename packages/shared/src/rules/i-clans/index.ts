@@ -24,6 +24,8 @@ export const PACT_DAYS = { min: 1, max: 90 } as const;
 export const SAME_VICTIM_MS = 30 * 60_000;
 /** Slots of a treasury: what fits in `clan.state`. */
 export const TREASURY_SLOTS = 120;
+/** Lines a clan ledger keeps: a few months of a busy clan. */
+export const LEDGER_LINES = 2000;
 
 /** As far as the core carries a voice: words between clans and invitations go no further without a radio. */
 export const VOICE_TILES = 20;
@@ -100,6 +102,9 @@ export const warOutcome = (w: { attackerScore: number; defenderScore: number; ta
 
 /** May a war be declared with what binds the two clans today? Only a word about to lapse lets it through. */
 export const bound = (relation: { kind: 'alliance' | 'pact'; until?: number } | undefined, now: number): boolean => relation !== undefined && (relation.kind === 'alliance' || (relation.until ?? Infinity) > now + WAR_NOTICE_MS);
+
+/** Shortest pact worth offering to a clan one is already bound to until `until`: a new word never shortens the old one. */
+export const leastPact = (until: number | undefined, now: number): number => Math.max(PACT_DAYS.min, Math.floor(((until ?? now) - now) / DAY) + 1);
 
 /** Next opening and closing of the daily window, from `now`. Inside it, `opens` is in the past. */
 export function nextRaid(slot: { startMinute: number; minutes: number }, war: { startsAt: number; endsAt: number }, now: number): { opens: number; closes: number } | undefined {

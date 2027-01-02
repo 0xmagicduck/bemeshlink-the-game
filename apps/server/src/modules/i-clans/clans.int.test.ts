@@ -1,88 +1,12 @@
-import { content } from '@bml/content';
-import { CLAN_PERMISSION as P, type ClientMessages, type RaidSlot, type ServerMessageName, type ServerMessages, type Vec, zoneIdAt } from '@bml/shared';
+import { CLAN_PERMISSION as P, type ServerMessages, zoneIdAt } from '@bml/shared';
 import { DAY } from '@bml/shared/rules/i-clans/index';
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { ServerContext } from '../../core/api.ts';
-import { createContext } from '../../core/context.ts';
-import { type Game, TestClient, startGame } from '../../core/testing.ts';
-import { chain } from '../d-radio/air.fixture.ts';
+import { expect, test } from 'vitest';
+import type { TestClient } from '../../core/testing.ts';
+import { type State, build, clanOf, ctx, ford, gather, go, ground, held, home, ids, item, last, person, poll, refused, restart, secret, skip, slot, slotOf, sql, strikes, ties, wait, who } from './clans.fixture.ts';
 
 /** Two clans at the same ford, and one of their people far away with a radio: everything that happens to them, in order. */
-let game: Game;
-let ctx: ServerContext;
-let both: ServerContext[] = [];
-let ground: number | undefined;
-let ford: Vec | undefined;
-const who = {} as Record<'ada' | 'bob' | 'cara' | 'dan' | 'eve', TestClient>;
-const item = (key: string): number => content.items.need(key).id;
-/** Where it is simulated: the players may be in one process or the other. */
-const home = (id: number): ServerContext => both.find((c) => c.entities.get(id)?.ghost === false)!;
-const strikes = (by: TestClient, target: number): string | undefined => home(target).allowed('attack', { id: by.id, player: by.id }, home(target).entities.get(target)!);
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const last = <K extends ServerMessageName>(c: TestClient, name: K): ServerMessages[K] | undefined => c.log.findLast((m) => m.name === name)?.data as ServerMessages[K] | undefined;
-type State = NonNullable<ServerMessages['clan.state']['clan']>;
-const clanOf = (c: TestClient, what: string, test_: (s: State) => unknown = () => true): Promise<State> => c.until(`clan: ${what}`, () => ((s) => s && (test_(s) ? s : undefined))(last(c, 'clan.state')?.clan));
-const ties = (c: TestClient, what: string, test_: (s: ServerMessages['diplomacy.state']) => unknown): Promise<ServerMessages['diplomacy.state']> => c.until(`diplomacy: ${what}`, () => ((s) => s && (test_(s) ? s : undefined))(last(c, 'diplomacy.state')));
-/** The refusal of what was just asked: whatever was said before does not count. */
-async function refused<K extends keyof ClientMessages>(c: TestClient, name: K, data: ClientMessages[K]): Promise<string> {
-  c.log = c.log.filter((m) => m.name !== 'toast');
-  c.send(name, data);
-  return (await c.next('toast', (t) => t.level === 'warning')).text.key;
-}
-const poll = <T>(read: () => T): ReturnType<typeof expect.poll<T>> => expect.poll(read, { timeout: 15_000 });
-async function go(c: TestClient, to: Vec): Promise<void> {
-  await c.command('tp', to.x, to.y);
-  await c.until('there', () => Math.hypot(c.pos.x - to.x, c.pos.y - to.y) < 2);
-  // What is around him now, as the service was told.
-  await wait(300);
-}
-const flush = async (): Promise<void> => void (await Promise.all(game.cores.map((core) => core.persistence.flush())));
-const sql = async <T>(query: string, ...args: unknown[]): Promise<T[]> => (await flush(), (await ctx.db.query(query, args)).rows as T[]);
-/** Secret of a channel, as the radio keeps it. */
-const secret = async (name: string): Promise<{ key: string; members: number[] }> => {
-  const [row] = await sql<{ key_hex: string; members: string[] | null }>('SELECT c.key_hex, array_agg(m.player_id) AS members FROM radio_channels c LEFT JOIN radio_channel_members m ON m.channel_id = c.id WHERE c.name = $1 GROUP BY c.id', name);
-  return { key: row?.key_hex ?? '', members: (row?.members ?? []).map(Number).toSorted((a, b) => a - b) };
-};
-const ids = (...c: TestClient[]): number[] => c.map((x) => x.id).toSorted((a, b) => a - b);
-async function person(name: string, at: Vec, ...items: [string, number][]): Promise<TestClient> {
-  const c = await TestClient.guest(game.ports[1]!, at, name);
-  for (const [key, qty] of items) await c.command('give', item(key), qty);
-  return c;
-}
-async function build(c: TestClient, key: string, dx = 1, dy = 0): Promise<number> {
-  const before = new Set(c.entities.keys());
-  await c.command('radio.test', 'place', key, dx, dy);
-  return c.until(key, () => [...c.entities].find(([id, e]) => !before.has(id) && e.kind === 'structure')?.[0]);
-}
-const slotOf = (c: TestClient, key: string): { container: number; slot: number } => [...c.containers].flatMap(([container, b]) => b.slots.flatMap((s, slot) => (s?.item === item(key) ? [{ container, slot }] : [])))[0]!;
-const held = (stacks: { item: number; qty: number }[], key: string): number => stacks.reduce((n, s) => n + (s.item === item(key) ? s.qty : 0), 0);
-/** The day as it is now in the game, so that the daily window is open when we want. */
-const slot = (shift = -60): RaidSlot => ({ startMinute: (((Math.floor(ctx.clock.now() / 60_000) + shift) % 1440) + 1440) % 1440, minutes: 240 });
-const skip = (days: number): Promise<string[]> => who.ada.command('clock', 1, Math.round(days * 1440));
-/** Restarts the service from the database, in one process or the other. */
-async function restart(): Promise<void> {
-  await flush();
-  await game.cores.find((core) => core.services.held().includes('clans'))!.services.stop();
-  await who.ada.until('the clans run again', () => game.cores.some((core) => core.services.running().some((r) => r.name === 'clans')), 30_000);
-}
+gather('clans', [['plank', 40], ['rope', 10]], [['candle', 30]]);
 let [watch, guild] = [0, 0];
-
-beforeAll(async () => {
-  [ford] = chain(1, 1);
-  game = await startGame('clans', 2, { BML_LINGER_MS: '0' });
-  both = game.cores.map((core) => createContext(core, 'l-accounts'));
-  ctx = both[1]!;
-  for (const c of both) c.answer('claim', () => (ground === undefined ? undefined : { entity: 0, owner: ground }));
-  who.ada = await person('Ada', ford!, ['plank', 40], ['rope', 10]);
-  await who.ada.command('weather', 'clear', 0);
-  who.bob = await person('Bob', { x: ford!.x + 2, y: ford!.y });
-  who.cara = await person('Cara', { x: ford!.x, y: ford!.y + 4 }, ['candle', 30]);
-  who.dan = await person('Dan', { x: ford!.x + 2, y: ford!.y + 4 });
-}, 120_000);
-afterAll(async () => {
-  await Promise.all(Object.values(who).map((c) => c.close()));
-  await game.stop();
-});
 
 test('a clan is founded, its name is its own, and who joins it has its flag and its channel', async () => {
   const { ada, bob, cara } = who;
@@ -156,12 +80,12 @@ test('the treasury is a place: its goods are seen, left and taken there alone', 
   await bob.until('his six planks', () => bob.count(item('plank')) === 6);
 
   // Ten steps away, it is out of reach and nobody says what it holds.
-  await go(ada, { x: ford!.x + 12, y: ford!.y });
+  await go(ada, { x: ford.x + 12, y: ford.y });
   await clanOf(ada, 'nothing to see from here', (s) => !s.treasury.length && !s.owed.length);
   expect(await refused(ada, 'clan.withdraw', { item: item('plank'), qty: 1 })).toBe('clan.no.treasury');
   expect(await refused(ada, 'clan.collect', {})).toBe('clan.no.treasury');
   expect(await refused(ada, 'clan.deposit', { ...slotOf(ada, 'plank'), qty: 1 })).toBe('clan.no.treasury');
-  await go(ada, { x: ford!.x, y: ford!.y });
+  await go(ada, { x: ford.x, y: ford.y });
   await clanOf(ada, 'back at it', (s) => held(s.treasury, 'plank') === 1);
 });
 
@@ -171,11 +95,11 @@ test('the ledger is read at the treasury, and holds who did what', async () => {
   const { entries } = await ada.next('clan.log');
   expect(entries.map((e) => e.text.key)).toEqual(expect.arrayContaining(['clan.log.founded', 'clan.log.joined', 'clan.log.deposit', 'clan.log.payout', 'clan.log.collect']));
   expect(entries.at(-1)?.text.key).toBe('clan.log.founded');
-  await go(ada, { x: ford!.x + 12, y: ford!.y });
+  await go(ada, { x: ford.x + 12, y: ford.y });
   await wait(300);
   ada.send('clan.log', {});
   expect(await ada.next('clan.log')).toEqual({ entries: [], more: false });
-  await go(ada, { x: ford!.x, y: ford!.y });
+  await go(ada, { x: ford.x, y: ford.y });
 });
 
 test('everything is there again after a restart of the service', async () => {
@@ -194,7 +118,7 @@ test('everything is there again after a restart of the service', async () => {
 test('an invitation by radio exists only once it is heard', async () => {
   const { ada } = who;
   // A fresh pair of sets, each in view of the other.
-  who.eve = await person('Eve', { x: ford!.x + 90, y: ford!.y }, ['mesh-companion', 1]);
+  who.eve = await person('Eve', { x: ford.x + 90, y: ford.y }, ['mesh-companion', 1]);
   const { eve } = who;
   await ada.command('give', item('mesh-companion'), 1);
   const set = (c: TestClient): Promise<ServerMessages['radio.nodes']['nodes'][number]> => c.until('a set', () => last(c, 'radio.nodes')?.nodes.find((n) => n.role === 'companion'));
@@ -216,7 +140,7 @@ test('land follows the claims of its people, and its limit', async () => {
   const claim = await build(ada, 'claim-post', -2, 0);
   expect(await refused(bob, 'clan.territory', { claim, on: true })).toBe('clan.no.right');
   ada.send('clan.territory', { claim, on: true });
-  const cell = zoneIdAt(ford!.x, ford!.y);
+  const cell = zoneIdAt(ford.x, ford.y);
   // Land is public, like a flag: everybody sees it.
   const told = await cara.next('clan.territories', (t) => t.list.some((l) => l.clan.id === watch));
   expect(told.list[0]).toMatchObject({ name: 'Veilleurs du Gué', cells: [cell] });
@@ -235,9 +159,9 @@ test('two clans become allies by voice, share a channel, and take their word bac
   dan.send('clan.answer', { clan: guild, accept: true });
   await clanOf(dan, 'joined');
   // Nobody of the other clan within voice, no radio path to them: a name on a list is not somebody.
-  await go(ada, { x: ford!.x + 60, y: ford!.y });
+  await go(ada, { x: ford.x + 60, y: ford.y });
   expect(await refused(ada, 'diplomacy.propose', { clan: guild, kind: 'alliance', days: 0 })).toBe('diplo.no.reach');
-  await go(ada, { x: ford!.x, y: ford!.y });
+  await go(ada, { x: ford.x, y: ford.y });
   ada.send('diplomacy.propose', { clan: guild, kind: 'alliance', days: 0 });
   const offer = (await ties(cara, 'an offer', (s) => s.proposals.length)).proposals[0]!;
   expect(offer).toMatchObject({ kind: 'alliance', mine: false, name: 'Veilleurs du Gué' });
@@ -278,9 +202,9 @@ test('a war: notice, daily window, raid, and leaving the clan is not leaving the
   const war = (await ties(dan, 'war is declared', (s) => s.wars.length)).wars[0]!;
   expect(war).toMatchObject({ attacker: false, goal: 'tribute', ourScore: 0 });
   // Notice is given: nothing may be struck yet, except what stands on one's own ground (lot G says whose it is).
-  ground = ada.id;
+  ground.of = ada.id;
   expect(strikes(ada, shed)).toBeUndefined();
-  ground = undefined;
+  ground.of = undefined;
   expect(strikes(ada, shed)).toBe('protection.noWar');
   // She leaves, and the war keeps her.
   dan.send('clan.leave', {});
@@ -324,7 +248,7 @@ test('the tribute is fetched at the treasury of the loser, from what he has and 
   // The rest comes out of the next deposit.
   cara.send('clan.deposit', { ...slotOf(cara, 'candle'), qty: 10 });
   await clanOf(cara, 'six are left', (s) => held(s.treasury, 'candle') === 6);
-  await go(ada, { x: ford!.x + 1, y: ford!.y + 5 });
+  await go(ada, { x: ford.x + 1, y: ford.y + 5 });
   await clanOf(ada, 'hers to take', (s) => held(s.owed, 'candle') === 12);
   // This chest is not the one of her clan.
   expect(await refused(ada, 'clan.deposit', { ...slotOf(ada, 'plank'), qty: 1 })).toBe('clan.no.treasury');
@@ -367,7 +291,7 @@ test('a war for land takes it, and it cannot be taken back at once; time alone g
   expect(await refused(ada, 'diplomacy.break', { clan: guild })).toBe('diplo.no.truce');
   await skip(7.1);
   await ties(ada, 'the truce is over', (s) => !s.relations.length);
-  await go(ada, ford!);
+  await go(ada, ford);
   ada.send('war.declare', { clan: guild, slot: slot(), goal: 'territory' });
   await ties(cara, 'war again', (s) => s.wars.length);
   // Points before the first day count for nothing.
@@ -398,13 +322,13 @@ test('deleting an account hands the clan over, and the ledgers forget the name',
   expect(rows.filter((r) => r.text.includes('"Ada"'))).toEqual([]);
   expect(rows.some((r) => r.text.includes('"Eve"'))).toBe(true);
   // The last one turns the light off.
-  await go(eve, { x: ford!.x, y: ford!.y });
+  await go(eve, { x: ford.x, y: ford.y });
   await clanOf(eve, 'one plank', (s) => s.atTreasury && held(s.treasury, 'plank') === 1);
   // Who built it is no longer one of them: it is theirs, and not hers to break, even on her own ground.
   const chest = ctx.replica('clan').get(watch)!.treasury!.entity;
-  ground = ada.id;
+  ground.of = ada.id;
   expect(strikes(ada, chest)).toBe('protection.noWar');
-  ground = undefined;
+  ground.of = undefined;
   expect(await refused(eve, 'clan.disband', {})).toBe('clan.no.full');
   eve.send('clan.withdraw', { item: item('plank'), qty: 1 });
   await eve.until('the last plank', () => eve.count(item('plank')) === 1);

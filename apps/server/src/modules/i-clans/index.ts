@@ -58,7 +58,7 @@ export const module: ServerModule = {
         if (looks === 0 || (e && looks % REPEAT_LOOKS === 0)) clans.cast('stand', { player: p.id, name: p.name, ...(e && { at: e.id }), near: [] });
         // Built before his clan was, or moved: it is theirs the day he comes back to it.
         const c = clanOf(p.id);
-        if (e && c !== undefined && e.comps.build?.owner === p.id && !clan.get(c)?.treasury) clans.cast('treasury', { entity: e.id, at: e.pos, by: p.id });
+        if (e && c !== undefined && e.comps.build?.owner === p.id && looks % REPEAT_LOOKS === 0 && !clan.get(c)?.treasury) ctx.mail({ service: 'clans' }, 'clan.built', { entity: e.id, at: e.pos, by: p.id });
       }
     });
     for (const name of ['player.left', 'player.departed'] as const) ctx.events.on(name, ({ player }) => void seen.delete(player));
@@ -111,23 +111,28 @@ export const module: ServerModule = {
       ctx.mail({ service: 'clans' }, 'treasury', { clan: own, stacks: [stack], player: p.id, entity: e.id });
       ctx.events.emit('goods.moved', { how: 'deposit', from: { player: p.id }, to: { clan: own }, stacks: [stack] });
     });
-    ctx.intent('clan.territory', (p, { claim, on }) => {
-      if (!may(p, 'territory')) return;
+    /** Claims being saved. */
+    const marking = new Set<number>();
+    ctx.intent('clan.territory', async (p, { claim, on }) => {
+      if (!may(p, 'territory') || marking.has(claim)) return;
       const e = ctx.entities.get(claim);
       if (category(e) !== 'claim' || !atHand(p, e)) return no(p, 'clan.no.claim');
       const owner = e.comps.build?.owner;
-      clans.cast('land', { player: p.id, claim, on, zone: zoneIdAt(e.pos.x, e.pos.y), ...(owner !== undefined && { owner }) });
+      const at = zoneIdAt(e.pos.x, e.pos.y);
+      marking.add(claim);
+      // The claim first: the service must never keep a land whose claim a crash of this zone would erase.
+      await ctx.flush().finally(() => marking.delete(claim));
+      clans.cast('land', { player: p.id, claim, on, zone: at, ...(owner !== undefined && { owner }) });
     });
 
     // ---- What is built, what falls --------------------------------------------------------------------------------------
     ctx.events.on('structure.built', ({ entity, by }) => {
       const e = ctx.entities.get(entity);
-      if (e && by !== undefined && category(e) === 'treasury') clans.cast('treasury', { entity, at: e.pos, by });
+      if (e && by !== undefined && category(e) === 'treasury') ctx.mail({ service: 'clans' }, 'clan.built', { entity, at: e.pos, by });
     });
     ctx.events.on('structure.removed', ({ entity, structure, at }) => {
       const what = content.structures.get(structure)?.category;
-      if (what === 'treasury') ctx.mail({ service: 'clans' }, 'clan.fallen', { entity, at });
-      if (what === 'claim') clans.cast('claim.removed', { claim: entity });
+      if (what === 'treasury' || what === 'claim') ctx.mail({ service: 'clans' }, 'clan.fallen', { entity, at });
     });
     ctx.guard('structure.remove', (_p, e) => (category(e) === 'treasury' && [...clan.values()].some((c) => c.treasury?.entity === e.id && !c.treasury.empty) ? 'clan.no.full' : undefined));
 

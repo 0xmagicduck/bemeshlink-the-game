@@ -49,8 +49,9 @@ export function Stores({ c }: { c: Clans }) {
       {boss ? (
         <div class="clan-form">
           <Field label={t('clan.store.tax', { n: tax.value })} hint={t('clan.store.tax.hint')}>
-            <input type="range" min={0} max={MAX_TAX} value={tax.value} aria-valuetext={`${tax.value} %`} onInput={(e) => (tax.value = e.currentTarget.valueAsNumber)} onChange={() => send('clan.tax', { percent: tax.value })} />
+            <input type="range" min={0} max={MAX_TAX} value={tax.value} aria-valuetext={`${tax.value} %`} onInput={(e) => (tax.value = e.currentTarget.valueAsNumber)} />
           </Field>
+          <Button disabled={tax.value === clan.tax} onClick={() => send('clan.tax', { percent: tax.value })}>{t('clan.store.tax.set')}</Button>
           <h3>{t('clan.store.weights')}</h3>
           <ul class="clan-weights">
             {clan.members.map((m) => (
@@ -75,6 +76,17 @@ export function Stores({ c }: { c: Clans }) {
       <Button tone="primary" onClick={() => send('clan.collect', {})}>{t(clan.atTreasury ? 'clan.store.owed.take' : 'clan.store.tribute.take')}</Button>
     </section>
   );
+  /** Gone from the shelf and still in the chest: whose it is now, and what is missing. */
+  const aside = c.ties.value.dues.filter((d) => d.ours).map((d) => {
+    const missing = d.goods.flatMap((g) => ((n) => (n > 0 ? [{ item: g.item, qty: n }] : []))(g.qty - (d.ready.find((r) => r.item === g.item)?.qty ?? 0)));
+    return (
+      <section key={d.clan.id} class="clan-offer">
+        <p>{t('clan.store.aside', { clan: d.name })}</p>
+        {d.ready.length > 0 && <p><b>{goodsText(c, d.ready)}</b></p>}
+        <p class="clan-quiet">{missing.length ? t('clan.store.aside.missing', { goods: goodsText(c, missing), until: c.date(d.until) }) : t('clan.store.aside.ready', { until: c.date(d.until) })}</p>
+      </section>
+    );
+  });
   if (!clan.atTreasury) return <>{owed}<Empty title={t('clan.store.away')} text={t('clan.store.away.text')} />{economy}</>;
 
   const inside: Cell[] = heaps(clan.treasury).map((stack) => ({ id: `in:${stack.item}`, stack }));
@@ -119,6 +131,7 @@ export function Stores({ c }: { c: Clans }) {
   return (
     <>
       {owed}
+      {aside}
       <section class="clan-part">
         <h3>{t('clan.store.here')}</h3>
         {inside.length ? <Cells c={c} label={t('clan.store.here')} cells={inside} chosen={chosen.value} onPick={pick} /> : !onTheWay.length && <p class="clan-quiet">{t('clan.store.empty')}</p>}

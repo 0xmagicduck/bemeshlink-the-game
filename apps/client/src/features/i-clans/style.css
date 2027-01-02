@@ -1,6 +1,6 @@
 /* A clan is a flag, a chest and a ledger. Its cloth is the only colour it brings. */
-.pennant { width: 2.625rem; height: 1.5625rem; flex: none; text-shadow: none; }
-.pennant text { font: 700 11.5px var(--faces); fill: var(--deep); }
+.pennant { width: 3.5rem; height: 2.0625rem; flex: none; text-shadow: none; }
+.pennant text { font: 700 13.5px var(--faces); fill: var(--deep); }
 .pennant-large { width: 6.5rem; height: 3.8125rem; }
 .clan-head { display: flex; align-items: center; gap: 1rem; }
 .clan-head > div { min-width: 0; overflow-wrap: anywhere; }
@@ -45,7 +45,7 @@
 .clan-war header { display: flex; align-items: center; gap: 0.75rem; }
 .clan-open { color: var(--hurt); font-weight: 700; }
 .clan-day { display: block; width: 100%; overflow: visible; }
-.clan-day text { font: 11.5px var(--faces); fill: var(--muted); }
+.clan-day text { font: 13.5px var(--faces); fill: var(--muted); }
 .clan-score { display: grid; gap: 0.375rem; }
 .clan-score > div { position: relative; display: flex; justify-content: space-between; height: 0.625rem; background: var(--deep); }
 .clan-score > div::after { content: ''; position: absolute; left: calc(50% - 1px); top: -0.1875rem; bottom: -0.1875rem; width: 2px; background: var(--text); }
@@ -55,7 +55,7 @@
 .clan-tie { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.75rem; align-items: center; }
 .clan-tie small { display: block; color: var(--muted); font-size: 0.8125rem; }
 .clan-tie .clan-choice { grid-column: 2; }
-.list-picture:has(.pennant) { width: 2.625rem; }
+.list-picture:has(.pennant) { width: 3.5rem; }
 
 /* The ledger is read, not scanned. */
 .clan-books { display: flex; gap: 0.25rem; }
@@ -69,5 +69,6 @@
 
 .clan-notice { display: grid; gap: 0.375rem; max-width: min(18rem, calc(100vw - 9rem)); }
 .clan-notice:empty { display: none; }
+.clan-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .clan-land { display: flex; align-items: center; gap: 0.5rem; font: 1.1875rem/1.2 var(--names); }
 .crease > h3:has(+ .clan-quiet, + .clan-form) { margin-bottom: 0.375rem; }

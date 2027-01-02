@@ -11,7 +11,13 @@ export function Ledger({ c }: { c: Clans }) {
   const lang = c.ctx.lang.value;
   const book = useSignal<(typeof BOOKS)[number]>('diplomacy.log');
   const here = c.clan.value?.atTreasury;
-  useEffect(() => BOOKS.forEach((b) => c.read(b)), [here]);
+  const read = (): void => BOOKS.forEach((b) => c.read(b));
+  useEffect(read, [here]);
+  // Each line written comes with a new state: the page follows what happens while it is open.
+  useEffect(() => {
+    const soon = setTimeout(read, 400);
+    return () => clearTimeout(soon);
+  }, [c.clan.value, c.ties.value]);
   const all = c.ledger.value;
   const open = all[book.value];
   if (!open || !all['clan.log']) return null;

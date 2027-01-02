@@ -163,7 +163,8 @@ export function Member({ c, id }: { c: Clans; id: number }) {
   const m = clan.members.find((x) => x.id === id);
   const mine = c.mine.value!;
   const role = clan.roles.find((r) => r.id === m?.role);
-  if (!m || !role) return <Over c={c} title="">{null}</Over>;
+  const wanted = useSignal<number | undefined>(undefined);
+  if (!m || !role) return <Over c={c} title={t('clan.member.gone')}>{null}</Over>;
   const leads = clan.leader === c.ctx.state.me.value?.id;
   const given = clan.roles.filter((r) => canGrant(mine, r));
   const [roles, kick] = [canManage(mine, role, 'roles') && given.length > 0, canManage(mine, role, 'kick')];
@@ -173,11 +174,20 @@ export function Member({ c, id }: { c: Clans; id: number }) {
   return (
     <Over c={c} title={m.name}>
       {roles ? (
-        <Field label={t('clan.member.role')}>
-          <select value={m.role} onChange={(e) => send('clan.role.assign', { player: id, role: Number(e.currentTarget.value) })}>
-            {[...new Set([role, ...given])].toSorted((a, b) => a.rank - b.rank).map((r) => <option key={r.id} value={r.id}>{c.roleName(r)}</option>)}
-          </select>
-        </Field>
+        <form
+          class="clan-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send('clan.role.assign', { player: id, role: wanted.value ?? m.role });
+          }}
+        >
+          <Field label={t('clan.member.role')}>
+            <select value={wanted.value ?? m.role} onChange={(e) => (wanted.value = Number(e.currentTarget.value))}>
+              {[...new Set([role, ...given])].toSorted((a, b) => a.rank - b.rank).map((r) => <option key={r.id} value={r.id}>{c.roleName(r)}</option>)}
+            </select>
+          </Field>
+          <Button type="submit" disabled={(wanted.value ?? m.role) === m.role}>{t('clan.member.give')}</Button>
+        </form>
       ) : (
         <p>{c.roleName(role)}</p>
       )}
