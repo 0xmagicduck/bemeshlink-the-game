@@ -23,10 +23,13 @@ test('one fells a tree with an axe, and what it gives is in the bag', async ({ p
   const from = zoneOrigin(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
   const open = (x: number, y: number): boolean => !objects[indexInZone(x, y)] && content.grounds.byId(ground[indexInZone(x, y)]!)?.solid !== true;
   const trees = Array.from(objects, (id, i) => ({ id, x: from.x + (i % ZONE_TILES), y: from.y + Math.floor(i / ZONE_TILES) })).filter((t) => felled.has(t.id) && t.y < from.y + ZONE_TILES - 4 && [1, 2].every((d) => [-1, 0, 1].every((dx) => open(t.x + dx, t.y + d))));
-  const tree = trees.toSorted((a, b) => Math.hypot(a.x - BRUSSELS.x, a.y - BRUSSELS.y) - Math.hypot(b.x - BRUSSELS.x, b.y - BRUSSELS.y))[0]!;
-  await p.teleport({ x: tree.x + 0.5, y: tree.y + 1.5 });
+  const far = (t: { x: number; y: number }): number => Math.hypot(t.x - BRUSSELS.x, t.y - BRUSSELS.y);
   const fell = page.getByRole('button', { name: /^Abattre/ });
-  await expect(fell).toBeVisible();
+  // The server hides ore by chance, sometimes beside a tree, and the button names the nearest thing: then another tree.
+  for (const tree of trees.toSorted((t, u) => far(t) - far(u)).slice(0, 5)) {
+    await p.teleport({ x: tree.x + 0.5, y: tree.y + 1.5 });
+    if (await fell.waitFor({ timeout: 5000 }).then(() => true, () => false)) break;
+  }
   await fell.click();
   await expect(page.getByText(/^Il faut un outil : .*hache/i)).toBeVisible();
   await p.command('give', content.items.need('stone-axe').id, 1);
