@@ -36,10 +36,18 @@ const tab = (p: Player, name: string): Promise<void> => p.page.getByRole('tab', 
 /** What the menu of the nearest thing offers, wherever the one it belongs to comes in the list. */
 async function act(p: Player, name: string): Promise<void> {
   const [main, more, entry] = [p.page.locator('.main-action').filter({ hasText: name }), p.page.locator('.more'), p.page.getByRole('menuitem', { name })];
-  await expect(main.or(more).first()).toBeVisible();
-  if (await main.isVisible()) return main.click();
-  await more.click();
-  await entry.click();
+  // Something else may be nearer: one turns round.
+  for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']) {
+    await main.or(more).first().waitFor({ timeout: 1500 }).catch(() => undefined);
+    if (await main.isVisible()) return main.click();
+    if (await more.isVisible()) {
+      await more.click();
+      if (await entry.isVisible()) return entry.click();
+      await p.page.keyboard.press('Escape');
+    }
+    await p.page.keyboard.press(key, { delay: 80 });
+  }
+  await expect(main).toBeVisible();
 }
 const count = (p: Player, key: string): Promise<number> =>
   p.page.evaluate((id) => {
