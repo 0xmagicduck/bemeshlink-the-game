@@ -252,7 +252,7 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une moitié de page du Registre par région, en damier** : qui reste chez soi ne trouve que des moitiés du même bord. La moitié est celle de la région où on la ramasse.
 - **Rapprocher deux moitiés demande l'accord de l'autre et laisse une copie à chacun** : un fragment est un texte, pas un objet, il ne se perd ni ne se vend. Par radio, seul un poste porté sur soi envoie une page.
 - **Une voix par station, et une seule par cellule : la plus ancienne.** Cinquante stations dans un champ sont un seul endroit de la carte. Il faut douze cellules et un côté devant l'autre ; sinon la question reste ouverte. Une station compte si elle est reliée à une ville, dès que des villes existent.
-- **Le dernier chapitre attend dix villes tenues un jour entier**, par gros temps si le lot J en fait. Limite connue : un changement de processus du service remet ce jour à zéro.
+- **Le dernier chapitre attend dix villes tenues un jour entier**, par gros temps si le lot J en fait. Le début de ce jour, et l'orage traversé, sont enregistrés : un changement de processus ne remet rien à zéro.
 - **La fin change le monde pour de bon** : rallumer fait parler tous les coffrets à la nuit ; garder ce qu'on a bâti met un répéteur LoRa dans chaque coffret, pour les messages de tous.
 - **Un personnage ne prend sa maison que lorsque quelqu'un approche de sa ville**, à quatre zones : personne ne peut le remarquer, et dessiner seize villes à chaque démarrage retardait tout le serveur.
 - **Les personnages ne se battent pas et ne meurent pas.** Le coup est refusé avec une phrase.
@@ -264,4 +264,14 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Une moitié de page se lit vraiment à moitié** : chaque ligne s'arrête au bord coupé, du côté que l'on tient.
 - **Qui possède déjà un poste ne lit pas les notes qui apprennent à en faire un** : l'étape passe sans rien écrire.
 - **Les scènes sont des objets du décor** (`scene-*`) posés par la génération dans les ruines, grottes, camps et repaires ; les regarder donne une phrase, rien d'autre.
-- **Ce qu'une histoire laisse n'appartient à personne** : banc, four, planche ou cairn ne se démontent pas et se voient par tous.
+- **Ce qu'une histoire laisse n'appartient à personne** : banc, four, planche ou cairn ne se démontent pas et se voient par tous. Seul celui qui revendique le terrain les déblaie : une histoire ne doit pas murer quelqu'un chez lui.
+- **À chaque lieu d'histoire, quelque chose à voir** : piquet au chiffon, chèvre, mât qui penche, quelqu'un qui fait signe. Le Carnet dit ce que l'on cherche. Ce repère est dressé à 45 cases de qui le cherche, retiré quand plus personne n'est autour, et n'est jamais enregistré. Il n'a pas de flèche, et n'apparaît sur aucune carte.
+- **La direction se redit en chemin, quand il reste moins de 40 % de ce qui avait été dit.** Huit côtés du ciel et six longueurs suffisent alors à arriver à pied ; un bouton « Refaire le point » la redemande. C'est ce que ferait quelqu'un qui s'arrête pour relever la tête.
+- **Une ruine est une vraie maison de la carte** où l'on peut entrer : deux par zone au plus, à 150 cases l'une de l'autre, tirées de la graine. Aucun lieu d'un autre lot n'est déplacé.
+- **Un seul coffret froid apprend à parler par seconde** : chaque premier mot coûte un calcul de portée. Trente coffrets réveillés ensemble arrêtaient le serveur un quart de seconde ; ils parlent maintenant l'un après l'autre.
+- **Les voix sont comptées toutes les dix secondes, jamais à chaque vote**, et une station ne change pas d'avis entre deux comptes.
+- **Une demande de coffret mène au coffret muet**, pas au plus proche de celui qui écoute. Le remettre en marche passe par le courrier durable : les piles et le coffret survivent chacun à un arrêt.
+- **Ce qui est fait de l'autre côté d'une frontière compte** : le processus qui voit l'événement prévient celui du joueur, et l'histoire commence là où la chose a eu lieu.
+- **Un indicatif de personnage voyage en français et se traduit à l'affichage** (`callsign.*`) : « Petite Ourse » et « Little Bear » sont la même station sur les ondes.
+- **Un personnage ne se promène que dans la zone de sa maison** : de l'autre côté, un autre processus ne saurait pas qui marche.
+- **Une réponse fermée dit ce qui lui manque, et s'ouvre dès qu'on l'a.** Une condition qui n'est pas un objet (souvenir, réputation) n'est pas affichée du tout : la montrer raconterait l'histoire d'avance.
