@@ -85,7 +85,7 @@ export const SERVER_MESSAGES = {
   /** Without `station`: the queue made by hand. */
   'craft.state': struct({ station: optional(c.id), jobs: array(craftJob, 16), /** Finished, waiting to be collected */ done: array(c.itemStack, 16) }),
 
-  'claim.info': struct({ entity: c.id, owner: c.name, radius: u8, upkeepUntil: c.time, shared: array(struct({ id: c.id, name: c.name }), 32), shielded: bool, mine: bool }),
+  'claim.info': struct({ entity: c.id, owner: c.name, radius: u8, upkeepUntil: c.time, shared: array(struct({ id: c.id, name: c.name }), 32), shielded: bool, mine: bool, /** He may build there: his own, his clan's, or shared with him */ builds: bool }),
   'power.info': struct({ entity: c.id, supplyW: f32, drawW: f32, chargeWh: f32, capacityWh: f32, /** Seconds before it is empty at this rate */ autonomy: optional(u32), links: array(c.id, 32) }),
   'home.state': struct({ bases: array(struct({ id: c.id, label: c.name }), 16), chosen: optional(c.id) }),
   'travel.list': struct({ bases: array(struct({ id: c.id, label: c.name, owner: c.name, linked: bool, cost: array(c.goods, 4) }), 64) }),
@@ -96,7 +96,7 @@ export const SERVER_MESSAGES = {
   /** Why an attack did nothing: protection, shield, truce. */
   'combat.refused': struct({ target: optional(c.id), text: c.i18nText }),
   'combat.ammo': struct({ loaded: u16, capacity: u16, reserve: u16, reloadUntil: c.time }),
-  death: struct({ cause: c.i18nText, pos: spot, respawnAt: c.time, bases: array(struct({ id: c.id, label: c.name }), 16) }),
+  death: struct({ cause: c.i18nText, pos: spot, respawnAt: c.time, bases: array(struct({ id: c.id, label: c.name }), 16), /** A bag fell there: with empty hands, none does */ bag: bool }),
   /** Active protections, for the HUD. */
   protection: struct({ beginnerUntil: c.time, invulnerableUntil: c.time, combatUntil: c.time }),
 

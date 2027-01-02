@@ -2,7 +2,7 @@ import { weatherAt, daylight } from './time.ts';
 
 /** An installation: everything linked by cables around one battery bank. Energy is integrated from timestamps, never tick by tick. */
 export type PowerState = { chargeWh: number; capacityWh: number; at: number };
-export type PowerLoad = { drawW: number; /** Constant supply that never stops: water wheel */ supplyW: number; /** One entry for each supply that ends: a generator when its tank is empty (`until`, game time), a crank being turned */ fuel?: { w: number; until: number }[]; solarW: number; windW: number };
+export type PowerLoad = { drawW: number; /** Constant supply that never stops: water wheel */ supplyW: number; /** One entry for each supply that ends: a generator when its tank is empty (`until`, game time), a crank being turned. Negative: a machine that stops by itself, a workshop at the end of its queue */ fuel?: { w: number; until: number }[]; solarW: number; windW: number };
 
 const HOUR = 3_600_000;
 /** Precision of the solar and wind integration. */
