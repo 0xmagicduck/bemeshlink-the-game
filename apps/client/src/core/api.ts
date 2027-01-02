@@ -22,7 +22,7 @@ export type Params = Record<string, string | number>;
 
 /** Places of the HUD. Lot K owns the arrangement; each place stacks its entries by `order`. */
 export type HudSlot = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'centre' | /** Full width along the bottom edge: the dial */ 'dock';
-export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean };
+export type Action = { /** i18n key */ label: string; run(): void; danger?: boolean; /** Only in the menu of what was touched: never the main button, nor the action key */ aside?: boolean };
 export type View = { /** World position at the centre of the visible part of the world */ centre: Pos; /** Pixels per tile */ scale: number; width: number; height: number };
 
 export type ClientContext = {
@@ -74,6 +74,8 @@ export type ClientContext = {
     /** Asks before something that cannot be undone. Texts already translated. False when the player backs out. */
     confirm(question: Question): Promise<boolean>;
     toast(level: ServerMessages['toast']['level'], key: string, params?: Params): void;
+    /** Refusals of the gateway (`error`): return true when a form has shown this one beside the hand, and no toast repeats it. */
+    refusal(take: (code: string) => boolean): void;
   };
   /** Adds the actions of a lot to the menu of an entity that is tapped. The first one runs with the action key. */
   actions(provider: (entity: ClientEntity) => Action[]): void;

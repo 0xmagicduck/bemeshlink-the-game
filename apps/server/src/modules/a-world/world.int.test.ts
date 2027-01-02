@@ -147,6 +147,21 @@ test('many zones asked at once all have their crates', async () => {
   }, { timeout: 20_000, interval: 50 }).toEqual(wanted);
 });
 
+test('a crate whose place was taken by a tree stands beside it', async () => {
+  const [a, b] = game.cores as [Core, Core];
+  const { x, y } = zoneOf(zoneIdAt(at(4.8357, 45.764).x, at(4.8357, 45.764).y));
+  const zone = zoneIdAt((x - (x % 2) + 8) * ZONE_TILES, y * ZONE_TILES);
+  // Drawn by the other process, so that this one reads what is written here.
+  const { ground, objects } = await b.terrain(zone, 0);
+  const solid = (i: number): boolean => tileSolid(ground[i]!, objects[i]!);
+  const tree = [...objects.keys()].find((i) => i > ZONE_TILES * 9 && objects[i] && solid(i) && !solid(i + ZONE_TILES) && !content.grounds.byId(ground[i]!)!.cover)!;
+  await a.db.query("UPDATE world_hidden SET hidden = jsonb_set(hidden, '{crates}', $2) WHERE zone_id = $1", [zone, JSON.stringify([[0, tree % ZONE_TILES, Math.floor(tree / ZONE_TILES), 'crate-house']])]);
+  await a.zones.ensure(zone);
+  const def = content.structures.need('forgotten-crate').id;
+  const crates = (): number[] => [...a.world.entities.values()].filter((e) => e.def === def && e.zone === zone && !e.ghost).map((e) => indexInZone(Math.floor(e.pos.x) % ZONE_TILES, Math.floor(e.pos.y) % ZONE_TILES));
+  await expect.poll(crates, { timeout: 10_000 }).toEqual([tree + ZONE_TILES]);
+});
+
 test('a world drawn from another map, or another seed, is noticed', async () => {
   const { db } = game.cores[0]!;
   const { print } = (await db.query<{ print: string }>('SELECT print FROM world_map')).rows[0]!;

@@ -59,14 +59,16 @@ export const module: ServerModule = {
       filled.levels.push(level);
       ctx.touch(zone);
       const origin = zoneOrigin(zone.id);
-      const put = (key: string, x: number, y: number, rot: number, loot: string | undefined): void => {
+      const put = (key: string, x: number, y: number, rot: number, loot: string | undefined): boolean => {
         const def = content.structures.get(key);
         // The map may have changed since the draw.
-        if (!def || ctx.tiles.blocked(origin.x + x, origin.y + y, level) || terrain.ground[indexInZone(x, y)] === 0) return;
+        if (!def || ctx.tiles.blocked(origin.x + x, origin.y + y, level) || terrain.ground[indexInZone(x, y)] === 0) return false;
         const slots = def.slots ? rollLoot(loot, def.slots, ctx.rng) : undefined;
         ctx.entities.spawn({ kind: 'structure', def: def.id, pos: { x: origin.x + x + 0.5, y: origin.y + y + 0.5, level }, comps: { hp: { now: def.hp, max: def.hp }, build: { rot, tier: def.tier ?? 1, decay: 0, access: 'everyone' } }, ...(slots && { containers: [{ kind: 'chest', slots }] }) });
+        return true;
       };
-      for (const [l, x, y, loot] of hidden.crates) if (l === level) put('forgotten-crate', x, y, 0, loot);
+      // The plants came after the draw, and one may stand on the crate of a camp: it keeps its neighbours free.
+      for (const [l, x, y, loot] of hidden.crates) if (l === level && !put('forgotten-crate', x, y, 0, loot)) put('forgotten-crate', x, y + 1, 0, loot);
       for (const f of surface.furniture) if (f.level === level) put(f.key, f.x, f.y, f.rot, f.loot);
     };
     ctx.zones.onLevel((zone, level, terrain) => void fill(zone, level, terrain).catch((e: Error) => ctx.log('warn', 'zone not furnished', { error: e.message })));
