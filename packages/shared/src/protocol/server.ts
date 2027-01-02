@@ -175,11 +175,13 @@ export const SERVER_MESSAGES = {
   'clan.territories': struct({ list: array(struct({ clan: c.clanBadge, name: c.name, cells: array(c.zoneCell, 256) }), 512) }),
   'diplomacy.state': struct({
     relations: array(struct({ clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact']), until: optional(c.time) }), 64),
-    proposals: array(struct({ id: c.id, clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact', 'peace']), mine: bool }), 64),
+    proposals: array(struct({ id: c.id, clan: c.clanBadge, name: c.name, kind: oneOf(['alliance', 'pact', 'peace']), mine: bool, /** Of a pact */ days: u8, /** They said no. Only its authors see it, until they withdraw it */ refused: bool }), 64),
     wars: array(
-      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(c.WAR_GOALS), tribute: optional(array(c.goods, 4)), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16 }),
+      struct({ id: c.id, clan: c.clanBadge, name: c.name, attacker: bool, goal: oneOf(c.WAR_GOALS), tribute: optional(array(c.goods, 4)), startsAt: c.time, endsAt: c.time, slot: c.raidSlot, ourScore: u16, theirScore: u16, target: u16, /** Clan he fights for, when it is not his own any more: only its people may end it */ under: optional(c.name) }),
       16,
     ),
+    /** Tributes of lost wars. `ours`: his clan owes it. `ready`: set aside, told only to who stands at that treasury */
+    dues: array(struct({ clan: c.clanBadge, name: c.name, ours: bool, goods: array(c.goods, 4), ready: array(c.goods, 4), until: c.time }), 32),
   }),
   'diplomacy.log': struct({ entries: array(logEntry, 50), more: bool }),
 
