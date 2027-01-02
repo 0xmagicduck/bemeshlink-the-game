@@ -34,6 +34,7 @@ export const PERSONAL: readonly Personal[] = [
   // The ground and what stands on it belong to lot G, which hears `player.deleted`.
   { table: 'claims', column: 'owner_id', take: 'label, x, y, radius, upkeep_until', gone: 'keep' },
   { table: 'claims', column: 'shared_with', gone: { set: 'shared_with = array_remove(shared_with, $1)' } },
+  { table: 'clan_territories', column: 'owner_id', gone: 'keep' },
   { table: 'radio_nodes', column: 'owner_id', take: 'callsign, spec', gone: 'keep' },
   { table: 'radio_callsigns', column: 'player_id', take: 'callsign', gone: 'delete' },
   { table: 'radio_channel_members', column: 'player_id', take: '(SELECT name FROM radio_channels c WHERE c.id = channel_id) AS channel', gone: 'delete' },
@@ -77,7 +78,7 @@ export const NOBODY = new Set([
   'zone_id', 'entity_id', 'container_id', 'channel_id', 'clan_id', 'role_id', 'war_id', 'claim_id', 'notice_id', 'stall_id', 'ref_id', 'node_id', 'loft_id', 'mother_id', 'father_id',
   'radio_messages.target_id', 'notices.target_id', 'radio_messages.from_node', 'radio_messages.seq', 'radio_contacts.cell', 'radio_contacts.route', 'radio_cables.a', 'radio_cables.b', 'radio_state.salt',
   'clan_relations.a', 'clan_relations.b', 'clan_relations.since', 'clan_relations.until', 'clan_proposals.from_clan', 'clan_proposals.to_clan', 'clan_roles.permissions', 'clans.color', 'wars.attacker', 'wars.defender',
-  'diplomatic_log.a', 'diplomatic_log.b', 'tile_changes.tile', 'mine_tiles.tile', 'mine_tiles.at', 'handled_by',
+  'diplomatic_log.a', 'diplomatic_log.b', 'tile_changes.tile', 'mine_tiles.tile', 'mine_tiles.at', 'handled_by', 'cities.voice_id',
 ]);
 
 /** Those written above, and the tables that came since with the two usual names. */
