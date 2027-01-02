@@ -4,12 +4,15 @@ import { type Vec, ZONE_TILES, type ZoneTerrain, distance, hash, indexInZone, zo
 
 /** Houses somebody left as they were: so many in a zone, so far from one another, and a floor one can stand on. */
 const RUINS = { most: 2, apart: 150 };
+const AROUND = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].flatMap((dx) => (dx || dy ? [[dx, dy] as const] : [])));
 /** The map has no ruin of its own. In some of its houses, one enters a story: the seed says which ones. */
 export function findRuins(zone: number, { ground, objects, pois }: ZoneTerrain, seed: number): void {
   const origin = zoneOrigin(zone);
-  const floor = (x: number, y: number): boolean => Boolean(content.grounds.byId(ground[indexInZone(x, y)]!)?.cover) && !tileSolid(ground[indexInZone(x, y)]!, objects[indexInZone(x, y)]!);
+  const inside = (x: number, y: number): boolean => Boolean(content.grounds.byId(ground[indexInZone(x, y)]!)?.cover);
+  // Furniture fills the rooms: one stands at the middle, and some of what is around is free.
+  const free = (x: number, y: number): boolean => inside(x, y) && !tileSolid(ground[indexInZone(x, y)]!, objects[indexInZone(x, y)]!);
   const rooms: { x: number; y: number; h: number }[] = [];
-  for (let y = 4; y < ZONE_TILES - 4; y += 3) for (let x = 4; x < ZONE_TILES - 4; x += 3) if (floor(x, y) && [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => floor(x + dx, y + dy)))) rooms.push({ x: origin.x + x + 0.5, y: origin.y + y + 0.5, h: hash(seed, zone, x, y) });
+  for (let y = 4; y < ZONE_TILES - 4; y += 3) for (let x = 4; x < ZONE_TILES - 4; x += 3) if (free(x, y) && AROUND.every(([dx, dy]) => inside(x + dx, y + dy)) && AROUND.filter(([dx, dy]) => free(x + dx, y + dy)).length >= 4) rooms.push({ x: origin.x + x + 0.5, y: origin.y + y + 0.5, h: hash(seed, zone, x, y) });
   const found: Vec[] = [];
   for (const { x, y } of rooms.toSorted((a, b) => a.h - b.h)) {
     if (found.length === RUINS.most) break;

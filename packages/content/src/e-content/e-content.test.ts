@@ -133,7 +133,8 @@ test('everything has a name and a line of its own in both languages', () => {
     expect(d.name.fr === d.name.en && !SAME.has(d.key), d.key).toBe(false);
     expect(d.desc!.fr === d.desc!.en, d.key).toBe(false);
   }
-  const named = [items.list, structures.list, vehicles.list, mobs.list, bosses.list, content.animals.list, merchants.list, skills.list].flat() as { key: string; name: Localized; desc?: Localized }[];
+  // A thing one carries and puts down keeps its name and its line.
+  const named = [items.list.filter((i) => !i.places || i.places !== i.key), structures.list, vehicles.list, mobs.list, bosses.list, content.animals.list, merchants.list, skills.list].flat() as { key: string; name: Localized; desc?: Localized }[];
   const twice = (list: string[]): string[] => list.filter((n, i) => list.indexOf(n) !== i);
   for (const lang of ['fr', 'en'] as const) {
     expect(twice(named.map((d) => d.name[lang].toLowerCase())), lang).toEqual([]);
@@ -143,7 +144,7 @@ test('everything has a name and a line of its own in both languages', () => {
 });
 
 test('every item is for something', () => {
-  const used = new Set([...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
+  const used = new Set([...content.grounds.list.flatMap((g) => (g.covering ? [{ item: g.covering, qty: 1 }] : [])), ...recipes.list.flatMap((r) => r.input), ...structures.list.flatMap((s) => [...s.cost, ...(s.claim?.upkeep ?? [])]), ...vehicles.list.flatMap((v) => v.cost)].map((c) => c.item));
   const direct = ['tool', 'weapon', 'ammo', 'armor', 'consume', 'battery', 'radio', 'teaches', 'plants', 'places', 'bagSlots', 'readouts', 'fuelWh'] as const;
   const eaten = new Set(content.animals.list.flatMap((a) => a.eats));
   const tagged = ['dye', 'money', ...eaten];

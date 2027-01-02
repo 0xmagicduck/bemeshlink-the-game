@@ -256,16 +256,23 @@ export function levelOf(zone: number, level: number, surface: Surface, hidden: H
   if (level < 0) {
     out.ground.fill(BEDROCK);
     out.biomes.fill(content.biomes.need('underground').id);
-    for (const [l, cx, cy, r] of hidden.caves) {
-      if (l !== level) continue;
-      for (let y = Math.max(cy - r, 1); y <= Math.min(cy + r, ZONE_TILES - 2); y++) for (let x = Math.max(cx - r, 1); x <= Math.min(cx + r, ZONE_TILES - 2); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) out.ground[at(x, y)] = GALLERY;
-    }
-    for (const [l, x0, y0, x1, y1] of hidden.rooms) if (l === level) for (let y = Math.max(y0, 1); y <= Math.min(y1, ZONE_TILES - 2); y++) out.ground.fill(SHELTER, at(Math.max(x0, 1), y), at(Math.min(x1, ZONE_TILES - 2), y) + 1);
   }
   for (const p of surface.floors) if (p.level === level) [out.ground[p.at], out.objects[p.at]] = [p.ground, p.object];
   for (const f of surface.furniture) {
     const def = content.objects.get(f.key);
     if (def && f.level === level && level !== 0) out.objects[at(f.x, f.y)] = def.id;
+  }
+  if (level < 0) {
+    // A cave under a house breaks into its cellar: the way stays open, and so do the stairs.
+    const dig = (i: number, ground: number): void => {
+      out.ground[i] = ground;
+      if (!content.objects.byId(out.objects[i]!)?.leads) out.objects[i] = 0;
+    };
+    for (const [l, cx, cy, r] of hidden.caves) {
+      if (l !== level) continue;
+      for (let y = Math.max(cy - r, 1); y <= Math.min(cy + r, ZONE_TILES - 2); y++) for (let x = Math.max(cx - r, 1); x <= Math.min(cx + r, ZONE_TILES - 2); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) dig(at(x, y), GALLERY);
+    }
+    for (const [l, x0, y0, x1, y1] of hidden.rooms) if (l === level) for (let y = Math.max(y0, 1); y <= Math.min(y1, ZONE_TILES - 2); y++) for (let x = Math.max(x0, 1); x <= Math.min(x1, ZONE_TILES - 2); x++) dig(at(x, y), SHELTER);
   }
   for (const [l, x, y, key] of hidden.objects) {
     const def = content.objects.get(key);

@@ -70,7 +70,8 @@ export async function survey(zones: readonly number[], spent: Spent = { zones: 0
           for (let t = 0; t < CHUNK_TILES ** 2; t++) {
             const i = (Math.floor(chunk / ZONE_CHUNKS) * CHUNK_TILES + Math.floor(t / CHUNK_TILES)) * ZONE_TILES + (chunk % ZONE_CHUNKS) * CHUNK_TILES + (t % CHUNK_TILES);
             const g = content.grounds.byId(terrain.ground[i]!)!;
-            if (!g.solid) area++;
+            // A cellar is no place to prospect.
+            if (!g.solid && (level === 0 || !g.cover)) area++;
             if (!g.solid && g.water) wet = true;
             const key = terrain.objects[i] ? content.objects.byId(terrain.objects[i]!)!.key : '';
             if (key && (level < 0 || !SPREAD.has(key))) add(here.count, key);
