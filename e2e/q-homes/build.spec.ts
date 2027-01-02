@@ -120,6 +120,15 @@ for (const [name, field, options] of [
     await p.send('build.remove', { entity: chest });
     await expect(say).toContainText('5 × 5 cases. Il manque');
     await shot('plan');
+    if (name === 'phone') {
+      // The fullest hand there is, on the narrowest phone as well: every button whole.
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const button of await crate.locator('.crate-head button, .crate-hand button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(700);
+    }
     // Two tiles away from the house it was copied from, it falls on it: nothing is missing but the lamp, which nobody sees from outside.
     await middle(3);
     await expect(say).toContainText('Il manque 1 × Lampe à pétrole.');
