@@ -84,14 +84,15 @@ test('on the land of somebody else, one is told whose it is, and offered nothing
   const other = await his.newPage();
   const guest = new Player(other);
   await guest.enter();
-  await guest.teleport({ x: x + 0.5, y: y + 1.5 });
+  // The post is between them: he is nearer to it than to her, whom he could trade with.
+  await guest.teleport({ x: x + 2.5, y: y + 0.5 });
   for (const [key, n] of Object.entries(costs('plank-wall'))) await guest.command('give', content.items.need(key).id, n);
   await use(other, 'Borne', 'Territoire');
   await expect(other.getByText(/^À : \S+/)).toBeVisible();
   await expect(other.getByText(/on ne bâtit que sur invitation/)).toBeVisible();
   for (const name of [/^Entretenir/, 'Démonter', /^Améliorer/, 'Nommer']) await expect(other.getByRole('button', { name })).toHaveCount(0);
   await other.keyboard.press('Escape');
-  await guest.teleport({ x: x - 0.5, y: y + 1.5 });
+  await guest.teleport({ x: x - 1.5, y: y + 0.5 });
   const chest = other.locator('.main-action').filter({ hasText: 'Coffre' });
   await expect(chest).toBeVisible();
   await chest.click();
