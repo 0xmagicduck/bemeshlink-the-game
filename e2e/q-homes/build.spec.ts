@@ -34,7 +34,7 @@ for (const [name, field, options] of [
       for (const { item, qty } of costOf(key)) await give(p, item, qty * n);
     };
     await pay('plank-wall', 15);
-    await pay('thatch-roof', 20);
+    await pay('thatch-roof', 25);
     await pay('plank-door', 1);
     await give(p, 'paraffin-lamp');
     const crate = page.getByRole('region', { name: 'Aménager' });
@@ -63,8 +63,8 @@ for (const [name, field, options] of [
     await expect.poll(() => hands.there('plank-door', x + 2, y + 4)).toBeTruthy();
     await crate.getByRole('button', { name: 'Toit de chaume' }).click();
     await tap(x, y);
-    await tap(x + 4, y + 3);
-    await expect.poll(() => count('thatch-roof')).toBe(20);
+    await tap(x + 4, y + 4);
+    await expect.poll(() => count('thatch-roof')).toBe(25);
     await crate.getByRole('tab', { name: 'Meubles' }).click();
     await crate.getByRole('button', { name: 'Lampe à pétrole' }).click();
     await tap(x + 3, y + 1);
@@ -86,7 +86,7 @@ for (const [name, field, options] of [
     await expect(crate).toHaveCount(0);
     await page.waitForTimeout(300);
     await tap(x + 3, y + 1);
-    await page.getByRole('button', { name: 'Souffler' }).or(page.getByRole('menuitem', { name: 'Souffler' })).last().click();
+    await page.locator('.menu').getByText('Souffler').click();
     await expect.poll(lit).toBe(false);
     expect(await page.evaluate((to) => bml.scene.under(to)?.def, { x: x + 2.5, y: y + 4.2, level: 0 })).toBe(structure('plank-door'));
 
@@ -118,13 +118,13 @@ for (const [name, field, options] of [
     await middle(3);
     await expect(say).toContainText('Il manque 1 × Lampe à pétrole.');
     await pay('plank-wall', 15);
-    await pay('thatch-roof', 20);
+    await pay('thatch-roof', 25);
     await middle(9);
     await expect(say).toContainText('Il manque');
     if (name === 'phone') await put.click();
     else await tap(x + 9, y + 2);
     await expect.poll(() => count('plank-wall')).toBe(30);
-    await expect(page.getByText(/3[56] pièces posées, \d en attente\. Il manque 1 × /)).toBeVisible();
+    await expect(page.getByText(/4[01] pièces posées, \d en attente\. Il manque 1 × /)).toBeVisible();
     await shot('two-houses');
     await context.close();
   });
