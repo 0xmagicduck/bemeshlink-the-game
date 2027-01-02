@@ -125,6 +125,7 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
       s.trust = 0;
       s.friend = p.id;
     }
+    const closed = nextTrust(def, s)?.opens;
     if (gained && (s.keeper === undefined || mine)) {
       s.trust = Math.min(100, s.trust + gained);
       s.fedAt = now;
@@ -134,6 +135,7 @@ export function createHands(farm: Farm, life: Life, walk: Walk) {
     const next = wants(p, e, s);
     if (s.keeper !== undefined && !mine) tell(p.id, 'animals.fedTheirs', soon);
     else if (mine && !gained && s.trust < 100) tell(p.id, 'animals.tooSoon', soon);
+    else if (mine && closed && closed !== nextTrust(def, s)?.opens) tell(p.id, `animals.opened.${closed}`, { who: farm.nameOf(e) }, 'success');
     else if (mine && next) tell(p.id, 'animals.next', next);
     walk.voice(e, 'eat');
     ctx.events.emit('item.used', { player: p.id, item: content.items.byId(taken.item)!.key });

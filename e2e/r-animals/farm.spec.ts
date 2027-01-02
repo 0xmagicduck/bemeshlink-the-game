@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 import { content } from '../../packages/content/src/index.ts';
 import { DAY_MS, type Vec, ZONE_TILES, dayFraction, zoneIdAt, zoneOf } from '../../packages/shared/src/index.ts';
 import { BRUSSELS, openNear } from '../a-world/ground.ts';
@@ -12,8 +12,10 @@ const beasts = (p: Player, key: string): Promise<Beast[]> => p.page.evaluate((de
 const give = (p: Player, key: string, qty: number): Promise<void> => p.command('give', content.items.need(key).id, qty);
 const menu = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
 /** Stands beside it: it may have taken a few steps meanwhile. Then its menu, whatever else is around. */
-async function act(p: Player, id: number, action: string | undefined): Promise<void> {
+async function act(p: Player, id: number, action: string | undefined, done?: () => Promise<boolean>): Promise<void> {
   await expect(async () => {
+    // A slow page may have taken the click it gave no answer for.
+    if (await done?.()) return;
     const at = (await p.where(id))!;
     if (Math.hypot((await p.position()).x - at.x, (await p.position()).y - at.y) > 1.5) await p.teleport({ x: at.x + 0.8, y: at.y });
     const point = await p.page.evaluate((i) => {
@@ -32,42 +34,44 @@ const meal = async (p: Player, id: number, says: RegExp): Promise<void> => {
 };
 
 /**
- * A clear row, `reach` tiles on both sides of a column, with `band` more above and below for what strays from it. Asked from the
- * game itself: what was hidden or has grown there is drawn by chance.
+ * A clear row, `reach` tiles on both sides of a column (or of one up to `aside` further), with `band` more above and below for what
+ * strays from it. Asked from the game itself: what was hidden or has grown there is drawn by chance.
  */
-async function rowAt(p: Player, x: number, y: number, reach: number, band: number): Promise<Vec> {
+async function rowAt(p: Player, x: number, y: number, reach: number, band: number, aside = 0): Promise<Vec> {
   for (let from = y; from < y + 240; from += 24) {
     await p.teleport({ x, y: from });
     await p.page.waitForTimeout(1000);
-    const row = await p.page.evaluate(([x, from, reach, band]) => {
+    const found = await p.page.evaluate(([x, from, reach, band, aside]) => {
       const { world } = (globalThis as unknown as { bml: { world: { blocked(x: number, y: number): boolean; tile(x: number, y: number): unknown } } }).bml;
-      const clear = (row: number): boolean => {
+      const clear = (x: number, row: number): boolean => {
         for (let dy = -band; dy <= band; dy++) for (let dx = -reach; dx <= reach; dx++) if (!world.tile(x + dx, row + dy) || world.blocked(x + dx, row + dy)) return false;
         return true;
       };
-      for (let row = from - 12; row < from + 12; row++) if (clear(row)) return row;
+      for (let row = from - 12; row < from + 12; row++) for (let dx = 0; dx <= aside; dx++) for (const at of [x + dx, x - dx]) if (clear(at, row)) return { x: at, y: row + 0.5 };
       return undefined;
-    }, [Math.floor(x), Math.floor(from), reach, band] as const);
-    if (row !== undefined) return { x, y: row + 0.5 };
+    }, [Math.floor(x), Math.floor(from), reach, band, aside] as const);
+    if (found) return found;
   }
   throw new Error('no clear row');
 }
+/** Each test has its own meadow: what another left there would be under the same tap. */
+const yard = (n: number, { repeatEachIndex }: TestInfo): Promise<Vec> => openNear({ x: BRUSSELS.x - 100 * (n + 2 * repeatEachIndex), y: BRUSSELS.y }, 6);
 const { x: column, y: line } = zoneOf(zoneIdAt(BRUSSELS.x, BRUSSELS.y));
 
-test('tame a hen by hand, pair it, see a chick born, then ride a horse across the border between two processes', async ({ page }) => {
+test('tame a hen by hand, pair it, see a chick born, then ride a horse across the border between two processes', async ({ page }, info) => {
   test.slow();
   const p = new Player(page);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   await p.enter();
-  await p.teleport(await openNear(BRUSSELS, 6));
+  await p.teleport(await yard(0, info));
   const mine = await p.id();
   await give(p, 'hay', 30);
 
   // Nobody's: it takes several meals, with time in between.
   await p.command('animal', 'hen', 1, 'wild');
-  await expect.poll(async () => (await beasts(p, 'hen')).length).toBeGreaterThan(0);
-  const [hen] = await beasts(p, 'hen');
+  let hen: Beast | undefined;
+  await expect.poll(async () => (hen = (await beasts(p, 'hen')).find((h) => h.keeper === undefined))).toBeDefined();
   await meal(p, hen!.id, /un peu moins de distance/);
   expect((await beasts(p, 'hen')).find((h) => h.id === hen!.id)?.keeper).toBeUndefined();
   await p.command('clock', 1, 16);
@@ -122,7 +126,7 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   test.slow();
   const p = new Player(page);
   await p.enter();
-  const road = await rowAt(p, (column + 0.5) * ZONE_TILES, (line + 0.5) * ZONE_TILES, 16, 2);
+  const road = await rowAt(p, (column + 0.5) * ZONE_TILES, (line + 0.5) * ZONE_TILES, 16, 2, 24);
   const home = { x: road.x - 11, y: road.y };
   await p.teleport(home);
   await give(p, 'hay', 10);
@@ -180,15 +184,15 @@ test('a pigeon carries a letter to the loft where it was raised', async ({ page 
   await p.command('weather');
 });
 
-test('an animal is asked for or stolen, never one for the other; given, it is given once', async ({ page, browser }) => {
+test('an animal is asked for or stolen, never one for the other; given, it is given once', async ({ page, browser }, info) => {
   test.slow();
   const keeper = new Player(page);
   await keeper.enter();
-  const at = await openNear(BRUSSELS, 6);
+  const at = await yard(1, info);
   await keeper.teleport(at);
   await keeper.command('animal', 'donkey', 1, 'tame');
   const mine = await keeper.id();
-  const donkey = async (p: Player): Promise<Beast | undefined> => (await beasts(p, 'donkey')).find((b) => b.keeper === mine || b.id === id);
+  const donkey = async (p: Player): Promise<Beast | undefined> => (await beasts(p, 'donkey')).find((b) => (id ? b.id === id : b.keeper === mine));
   let id = 0;
   await expect.poll(async () => (id = (await donkey(keeper))?.id ?? 0)).toBeGreaterThan(0);
 
@@ -198,9 +202,12 @@ test('an animal is asked for or stolen, never one for the other; given, it is gi
   await friend.teleport({ x: at.x + 1.5, y: at.y });
   await expect.poll(() => friend.sees(id)).toBe(true);
   // Nothing to do there but look: no saddle for him, and no theft behind a polite word.
-  await act(friend, id, undefined);
   const sheet = other.getByRole('dialog', { name: 'Carnet d’élevage' });
-  await expect(sheet.getByText('Une bête qui suit déjà quelqu’un.')).toBeVisible();
+  // Its keeper may stand in front of it.
+  await expect(async () => {
+    await act(friend, id, undefined);
+    await expect(sheet.getByText('Une bête qui suit déjà quelqu’un.')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await expect(sheet.getByRole('button', { name: 'Nourrir' })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Voler cette bête' }).click();
   await other.getByRole('dialog', { name: 'Voler cette bête ?' }).getByRole('button', { name: 'Annuler' }).click();
@@ -208,9 +215,10 @@ test('an animal is asked for or stolen, never one for the other; given, it is gi
   await expect(page.locator('.toast').filter({ hasText: /demande la corde/ })).toBeVisible();
   expect((await donkey(friend))?.keeper).toBe(mine);
 
-  await act(keeper, id, 'Mettre la corde');
-  await expect.poll(async () => (await beasts(keeper, 'donkey'))[0]!.led).toBe(mine);
-  await act(keeper, id, 'Lâcher la corde');
+  const held = async (): Promise<boolean> => (await donkey(keeper))?.led === mine;
+  await act(keeper, id, 'Mettre la corde', held);
+  await expect.poll(held).toBe(true);
+  await act(keeper, id, 'Lâcher la corde', async () => !(await held()));
   const his = await friend.id();
   await expect.poll(async () => (await donkey(friend))?.keeper).toBe(his);
   await expect(sheet.getByText('vous suit')).toBeVisible();

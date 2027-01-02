@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
 import { ANIMAL_GEAR, type AnimalDef, DAY_MS, isNight } from '@bml/shared';
-import { KEEPS, nextTrust } from '@bml/shared/rules/r-animals/index';
+import { KEEPS, WINDED, nextTrust } from '@bml/shared/rules/r-animals/index';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { ClientEntity } from '../../core/api.ts';
@@ -66,7 +66,7 @@ function Sheet({ s, e, def }: { s: Stock; e: ClientEntity; def: AnimalDef }) {
         <div class="beast-needs">
           {(['food', 'water', 'warmth', 'health'] as const).map((n) => <Progress key={n} label={t(`animals.need.${n}`)} value={info.needs[n]} max={100} low={info.needs[n] < 40} reading={t(word(n, info.needs[n]))} />)}
           <Progress label={t('animals.need.trust')} value={info.trust} max={100} low={info.trust < KEEPS} reading={t(word('trust', info.trust))} />
-          {carrier && <Progress label={t('animals.need.breath')} value={carrier.energy} max={100} low={carrier.energy < 20} reading={t(word('breath', carrier.energy))} />}
+          {carrier && <Progress label={t('animals.need.breath')} value={carrier.energy} max={100} low={carrier.energy <= WINDED} reading={t(word('breath', carrier.energy))} />}
         </div>
       )}
       {next && !young && <p class="beast-note">{t('animals.nextMeals', { left: next.meals, minutes: def.taming.everyMinutes, goal: t(`animals.opens.${next.opens}`) })}</p>}

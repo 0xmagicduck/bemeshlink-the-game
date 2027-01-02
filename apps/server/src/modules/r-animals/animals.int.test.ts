@@ -99,6 +99,12 @@ test('tamed by patience, bred, milked: one meal is one meal, one birth is one bi
 
   const [mate] = (await made(c, 'goat', 1, 'tame')) as [number];
   await c.until('seen', () => c.entities.has(mate));
+  // The meal that opens something says what.
+  Object.assign(stateOf(core, wild), { trust: 44, food: 20, fedAt: 0 });
+  beside(core, wild, c);
+  await feed(c, wild);
+  await toast(c, 'animals.opened.mates');
+  await c.next('animal.info', (i) => i.entity === wild);
   stateOf(core, wild).trust = 80;
   for (const id of [wild, mate]) stateOf(core, id).food = 90;
   c.send('animal.breed', { a: wild, b: mate });

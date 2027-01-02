@@ -38,4 +38,4 @@
 .letter-blank:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
 .letter-blank textarea:focus-visible { outline: none; }
 .beast-whistle { background: var(--ink); font-weight: 400; }
-.beast-breath { width: 9rem; }
+.beast-breath { width: 12.5rem; }
