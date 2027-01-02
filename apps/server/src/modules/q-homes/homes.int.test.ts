@@ -1,10 +1,11 @@
 import { content } from '@bml/content';
 import { HOME_RIGHT, type Vec, ZONE_TILES, lonLatToTile, tileKey, zoneIdAt, zoneOf } from '@bml/shared';
+import { WIRE_TILES } from '@bml/shared/rules/g-survival/index';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Ent, PlayerEnt } from '../../core/world.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
 
-/** Homes, played by clients without a screen. The stand-in of lot G builds while it is not there. */
+/** Homes, played by clients without a screen. Lot G builds, takes down and keeps the land. */
 let game: Game;
 let middle: Vec;
 const clients: TestClient[] = [];
@@ -16,13 +17,19 @@ const give = (c: TestClient, key: string, qty = 1): void => void expect(game.cor
 const has = (c: TestClient, key: string): number => game.cores[0]!.inventory.api.count(me(c), item(key));
 const at = (x: number, y: number, level = 0): Ent[] => world().structuresAt(x, y, level);
 const one = (x: number, y: number, key: string, level = 0): Ent | undefined => at(x, y, level).find((e) => e.def === structure(key));
-const toast = async (c: TestClient): Promise<string> => (await c.next('toast')).text.key;
+/** The next refusal: what a skill teaches is told the same way. */
+const toast = async (c: TestClient): Promise<string> => (await c.next('toast', (t) => t.level === 'warning')).text.key;
+/** A hand puts one thing down at a time: lot G ignores what comes faster. */
+const PLACE_MS = 90;
 const go = async (c: TestClient, x: number, y: number, level = 0): Promise<void> => {
   world().place(me(c), { x: x + 0.5, y: y + 0.5, level });
   me(c).reset = true;
   await c.until('there', () => c.pos.level === level && Math.hypot(c.pos.x - x - 0.5, c.pos.y - y - 0.5) < 0.6);
 };
 
+/** Sown in all seasons, and a lamp on a wire. */
+const CROP = 'leek-crop';
+const LAMP = content.structures.list.find((s) => s.category === 'light' && s.power)!.key;
 let plots = 0;
 /** A player on a lawn of his own, far from the others. */
 async function settler(name?: string): Promise<{ c: TestClient; x: number; y: number }> {
@@ -37,6 +44,8 @@ async function settler(name?: string): Promise<{ c: TestClient; x: number; y: nu
 async function guest(where: Vec, name?: string): Promise<TestClient> {
   const c = await TestClient.guest(game.ports[0]!, where, name);
   clients.push(c);
+  // He has read what a claim post tells of real addresses.
+  c.send('claim.acknowledge', {});
   await go(c, where.x, where.y);
   return c;
 }
@@ -44,6 +53,7 @@ async function put(c: TestClient, key: string, x: number, y: number, rot = 0): P
   const level = c.pos.level;
   const piece = content.items.list.find((i) => i.places === key);
   for (const { item: i, qty } of piece ? [{ item: piece.key, qty: 1 }] : content.structures.need(key).cost) give(c, i, qty);
+  await settle(PLACE_MS);
   c.send('build.place', { structure: structure(key), x, y, rot });
   return c.until(`${key} at ${x}, ${y}`, () => one(x, y, key, level)).catch((e: Error) => {
     throw new Error(`${e.message}: ${c.log.filter((m) => m.name === 'toast').map((m) => JSON.stringify(m.data)).at(-1)}`);
@@ -97,6 +107,7 @@ test('a stair under a roof opens a floor, which one builds, furnishes and climbs
   // A roof beside the house makes the floor larger, and nothing stands where there is no floor.
   give(c, 'plank', 50);
   give(c, 'cord', 10);
+  await settle(PLACE_MS);
   c.send('build.place', { structure: structure('plank-wall'), x: x + 5, y: y + 1, rot: 0 });
   expect(await toast(c)).toBe('home.no.floor');
   const chest = await put(c, 'plank-chest', x + 1, y + 1);
@@ -254,11 +265,19 @@ test('nobody touches the home of another; a right given in person opens, and is 
   expect(await tryDoor(stranger)).toBe('refused');
   await go(other, x + 2, y + 2);
   other.send('container.open', { entity: chest.id });
-  expect(await toast(other)).toBe('home.no.right');
+  expect(await toast(other)).toBe('build.notYours');
   other.send('home.move', { entity: sofa.id, x: x + 2, y: y + 1, rot: 0 });
   expect(await toast(other)).toBe('home.no.right');
   c.send('home.rights', { claim: claim.id, who: { t: 'player', id: other.id }, rights: 15 });
   await c.next('home.rights', (d) => d.list[0]?.rights === 15);
+  // He may take down what his host built there, but not the post that makes it a home.
+  const shelf = await put(c, seat, x + 3, y + 3);
+  other.send('build.remove', { entity: shelf.id });
+  await c.until('taken down by the guest', () => !world().entities.has(shelf.id));
+  await go(other, x + 2, y - 1);
+  other.send('build.remove', { entity: claim.id });
+  expect(await toast(other)).toBe('build.notYours');
+  await go(other, x + 2, y + 2);
   other.send('home.edit', { on: true });
   other.send('home.move', { entity: sofa.id, x: x + 2, y: y + 1, rot: 0 });
   await c.until('moved by the guest', () => Math.floor(sofa.pos.x) === x + 2);
@@ -537,6 +556,37 @@ test('a plan copies a house of two floors, elsewhere, turned, with what the bag 
   await c.until('lawn again', () => at(x + 10, y + 5).length === 0);
 });
 
+test('what is no part of a house keeps the rule of lot G when one goes back or carries: crops, land, cables', async () => {
+  const { c, x, y } = await settler();
+  await go(c, x, y);
+  const claim = await put(c, 'claim-post', x - 1, y - 2);
+  c.send('home.edit', { on: true });
+  await c.next('home.edit', (d) => d.on);
+  c.send('build.remove', { entity: claim.id });
+  await c.until('no land', () => !world().entities.has(claim.id));
+  c.send('home.undo', {});
+  expect(await toast(c)).toBe('home.no.undo');
+  const crop = await put(c, CROP, x + 1, y + 1);
+  c.send('build.remove', { entity: crop.id });
+  await c.until('dug up', () => !world().entities.has(crop.id));
+  world().setTile({ x: x + 1, y: y + 1, level: 0, ground: ground('cement-floor'), object: 0 });
+  give(c, CROP.replace('-crop', ''));
+  await c.next('home.edit', (d) => d.undo === 2);
+  c.send('home.undo', {});
+  expect(await toast(c)).toMatch(/^build\.no\.(soil|sky)$/);
+
+  const links = (e: Ent): number[] => (e.data['g-survival'] as { links?: number[] }).links ?? [];
+  const source = await put(c, 'solar-panel', x + 1, y - 2);
+  const lamp = await put(c, LAMP, x + 1, y);
+  expect([links(source), links(lamp)]).toEqual([[lamp.id], [source.id]]);
+  for (let dx = 5; dx <= 5 + WIRE_TILES; dx += 5) {
+    await go(c, x + dx - 1, y - 1);
+    c.send('home.move', { entity: lamp.id, x: x + dx, y, rot: 0 });
+    await c.until('carried', () => Math.floor(lamp.pos.x) === x + dx);
+  }
+  expect([links(source), links(lamp)]).toEqual([[], []]);
+});
+
 test('a wide plan goes back whole from where it was laid', async () => {
   const { c, x, y } = await settler();
   c.send('home.edit', { on: true });
@@ -561,7 +611,8 @@ test('warmth, light and people make a room, and the sleeper knows it; a planter 
   const pick = (use: string, more: (s: (typeof content.structures.list)[number]) => boolean = () => true) => content.structures.list.find((s) => s.furniture?.use === use && !s.power && more(s))!.key;
   const stove = await put(c, pick('heat', (s) => s.size.w === 1), x + 1, y + 1);
   await put(c, pick('sleep'), x + 2, y + 1);
-  c.send('build.toggle', { entity: stove.id, on: true });
+  // Lit by who builds it, and fed by hand since: lot G keeps the fire.
+  await c.until('lit', () => stove.comps.power?.on);
   const cosy = (await c.next('home.room', (d) => (d.room?.comfort ?? 0) > bare.comfort + 15)).room!;
   expect(cosy.celsius).toBeGreaterThan(bare.celsius);
   // A flame is lit by the hand that sets it down, and says so.

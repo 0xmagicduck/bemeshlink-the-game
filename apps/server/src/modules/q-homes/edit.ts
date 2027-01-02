@@ -72,7 +72,8 @@ export function edit(h: Home): void {
   });
   const leaving = new Map<number, Simple>();
   ctx.guard('structure.remove', (p, e) => {
-    if (editing.has(p.id)) leaving.set(e.id, { do: 'place', was: e.id, def: e.def, look: lookOf(e.comps), ...spotOf(e) });
+    // Marking out land again is the affair of lot G: how many one has, what is around.
+    if (editing.has(p.id) && !defOf(e)?.claim) leaving.set(e.id, { do: 'place', was: e.id, def: e.def, look: lookOf(e.comps), ...spotOf(e) });
     return undefined;
   });
   ctx.events.on('structure.removed', ({ entity, by, destroyed }) => {
