@@ -215,7 +215,7 @@ test('the roof stays open over the player while a door is used', async ({ page }
       for (let i = 0; i < n; i++) {
         await new Promise(requestAnimationFrame);
         const [x, y] = [innerWidth / 2, innerHeight / 2 - 10];
-        for (const roof of bml.scene.layer(250).children[0]!.children!) {
+        for (const roof of bml.scene.layer(250).children.flatMap((c) => c.children ?? [])) {
           const box = roof.getBounds();
           if (x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height) most = Math.max(most, roof.visible ? roof.alpha! : 0);
         }
@@ -229,7 +229,7 @@ test('the roof stays open over the player while a door is used', async ({ page }
   await expect.poll(leaf).toBeTruthy();
   const before = await leaf();
   // Nothing over him may also mean that the house is not drawn yet: only a roof that went away is hidden.
-  await page.waitForFunction(() => bml.scene.layer(250).children[0]!.children!.some((roof) => !roof.visible));
+  await page.waitForFunction(() => bml.scene.layer(250).children.flatMap((c) => c.children ?? []).some((roof) => !roof.visible));
   await expect.poll(() => over(1)).toBe(0);
   const watched = over(40);
   await page.keyboard.press('e');
