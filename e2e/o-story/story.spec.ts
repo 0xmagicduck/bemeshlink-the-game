@@ -269,6 +269,8 @@ test('with the words of the notebook and his own legs, he finds the place', asyn
   await shot(ida, '1440-missing');
   await page.setViewportSize(PHONE);
   await shot(ida, '390-missing');
+  // He stopped at the edge of the place, and the relay may have taken him out of it: one leads a goat from where it is.
+  await ida.teleport({ x: from.x + far.x, y: from.y + far.y });
   await ida.command('give', item('rope'), 1);
   await expect(lead).toBeEnabled();
   await lead.click();
