@@ -299,7 +299,7 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
     return [
       ...(def.opens ? [toggle(e.comps.open ? 'thing.shut' : 'thing.open', !e.comps.open)] : []),
       ...(def.workshop && built ? [{ label: 'craft.title', run: () => open(e, 'work', true) }] : []),
-      ...(def.slots ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []),
+      ...(def.slots && !def.stall ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []),
       ...(def.category === 'bed' || def.furniture?.use === 'sleep' ? [{ label: 'thing.sleep', run: () => ctx.send('rest', { on: true, entity: e.id }) }] : []),
       ...(def.claim ? [{ label: 'claim.title', run: () => open(e, 'land') }] : []),
       ...(built && isFire(def) ? [{ label: 'power.feed', run: () => open(e, 'fire') }] : []),

@@ -16,7 +16,7 @@ const keys = (list: readonly { key: string }[]): string[] => list.map((d) => d.k
 const all = reachable();
 /** Objects that come with the map of lot A. Once its twelve landscapes are there, each of them has to exist. */
 const LOT_A = new Set(['fallen-branch', 'bush', 'tree', 'herbs', 'nettle', 'mushroom', 'reeds', 'driftwood', 'pine', 'birch', 'dead-tree', 'hedge', 'berry-bush', 'wild-wheat', 'heather', 'shells', 'dry-scrub', 'boulder', 'ore-clay', 'ore-copper', 'ore-tin', 'ore-iron', 'ore-galena', 'ore-flint', 'ore-silver', 'ore-coal', 'ore-quartz', 'car-wreck', 'rubble', 'scrap-heap', 'lamp-post', 'barrel']);
-/** Money: lot N says how it is made. Until then merchants pay with it. */
+/** Money: lot N says how it is made. */
 const MONEY = 'charged-cell';
 
 test('there is enough of everything', () => {
@@ -35,7 +35,7 @@ test('there is enough of everything', () => {
 });
 
 test('everything can be had from nothing: no item, recipe, structure or vehicle waits for itself', () => {
-  expect(keys(items.list).filter((k) => !all.items.has(k) && k !== MONEY)).toEqual([]);
+  expect(keys(items.list).filter((k) => !all.items.has(k))).toEqual([]);
   expect(keys(recipes.list).filter((k) => !all.recipes.has(k))).toEqual([]);
   expect(keys(structures.list).filter((k) => !all.structures.has(k))).toEqual([]);
   expect(keys(vehicles.list).filter((k) => !all.vehicles.has(k))).toEqual([]);
@@ -167,10 +167,12 @@ test('every made thing finds a buyer', () => {
 
 test('no loop makes value: whatever is made holds no more matter than what went in, and sells below its price', () => {
   // Matter never grows, whichever recipes follow each other.
-  // Only what this lot prices: `matterOf` knows nothing of the things of others.
-  for (const r of recipes.list.filter((r) => [...r.output, ...r.input].every((c) => matterOf(c.item) !== undefined))) {
-    const sum = (list: Count[]): number => list.reduce((n, c) => n + (matterOf(c.item) ?? Number.NaN) * c.qty, 0);
-    expect(sum(r.output), r.key).toBeLessThanOrEqual(sum(r.input) + 1e-9);
+  const sum = (list: Count[], of: (key: string) => number | undefined): number => list.reduce((n, c) => n + (of(c.item) ?? Number.NaN) * c.qty, 0);
+  const value = (key: string): number | undefined => items.need(key).value;
+  for (const r of recipes.list) {
+    // `matterOf` knows nothing of the things of other lots: these must not be worth making from what a merchant sells, for a merchant who buys.
+    if ([...r.output, ...r.input].every((c) => matterOf(c.item) !== undefined)) expect(sum(r.output, matterOf), r.key).toBeLessThanOrEqual(sum(r.input, matterOf) + 1e-9);
+    else expect(sum(r.output, value) * BUY_RATE, r.key).toBeLessThan(sum(r.input, value) * SELL_RATE);
   }
   // Labour adds a bounded share, smaller than what separates the two prices of a merchant.
   expect(Math.max(...LABOUR) * BUY_RATE).toBeLessThan(SELL_RATE);

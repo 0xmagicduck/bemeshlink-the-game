@@ -65,7 +65,7 @@ export type ClientContext = {
   readonly ui: {
     hud(slot: HudSlot, entry: { order: number; component: ComponentType; /** Hidden until the player owns an object that gives it */ needs?: Readout }): void;
     /** A sheet on a phone, a side panel on a computer. One at a time. It gets a button in the bar when it has an icon. */
-    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout }): void;
+    panel(panel: { id: string; /** i18n key */ title: string; component: ComponentType; /** SVG path data, 24 x 24 */ icon?: string; order?: number; /** Shown on its button; 0 = nothing */ badge?: ReadonlySignal<number>; /** KeyboardEvent.code */ key?: string; needs?: Readout; /** Shown while this is true, even without what `needs` asks for */ or?: ReadonlySignal<boolean> }): void;
     open(id: string): void;
     close(): void;
     readonly opened: ReadonlySignal<string | undefined>;
