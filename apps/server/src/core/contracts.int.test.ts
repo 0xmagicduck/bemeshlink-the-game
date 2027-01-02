@@ -13,7 +13,7 @@ let ctx: { west: Record<'d' | 'g', ServerContext>; east: ServerContext };
 let border: Vec;
 const clients: TestClient[] = [];
 const [stone, wood] = ['stone', 'wood'].map((key) => content.items.need(key).id) as [number, number];
-const [bedrock, gallery, sand] = ['bedrock', 'gallery', 'sand'].map((key) => content.grounds.need(key).id) as [number, number, number];
+const [gallery, sand] = ['gallery', 'sand'].map((key) => content.grounds.need(key).id) as [number, number];
 const join = async (process: number, at: Vec, level = 0): Promise<TestClient> => {
   const c = await TestClient.guest(game.ports[process]!, at);
   clients.push(c);
@@ -200,7 +200,8 @@ test('a lot shapes a level under the changes of the players, in both processes, 
 
   const far = zoneIdAt(border.x + 40 * ZONE_TILES, border.y);
   const [deep, again, deeper] = await Promise.all([shaped[0]!.terrain.read(far, -2), shaped[0]!.terrain.read(far, -2), shaped[0]!.terrain.read(far, -3)]);
-  expect([deep.ground[0], deeper.ground[0]]).toEqual([sand, bedrock]);
+  // Lot P gives each depth its own rock.
+  expect([deep.ground[0], content.grounds.byId(deeper.ground[0]!)?.rock !== undefined]).toEqual([sand, true]);
   expect(again).toBe(deep);
   expect(west.world.zones.has(far)).toBe(false);
   await Promise.all([c.close(), twin.close()]);

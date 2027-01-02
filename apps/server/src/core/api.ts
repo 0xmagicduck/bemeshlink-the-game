@@ -261,6 +261,8 @@ export type ServerContext = {
     /** Just before the last save. Its entities are still there. Not called when the state is dropped: see `onReset`. */
     onUnload(hook: (zone: Zone) => void): void;
     list(): Iterable<Zone>;
+    /** Wakes a level nobody is on, for whoever is about to change it: until then `tiles.get` knows nothing of it. */
+    level(zone: number, level: number): Promise<void>;
     /** Private state of this lot on the zone; `touch(zone)` after a change. */
     data<T extends object>(zone: Zone, init: () => T): T;
     entities(zone: Zone): Iterable<Entity>;
