@@ -1,11 +1,13 @@
 import { content } from '@bml/content';
+import { SIGN_STRUCTURES } from '@bml/content/o-story/signs';
 import { type Pos, ZONE_TILES, distance, reaches, zoneIdAt, zoneOrigin } from '@bml/shared';
 import type { Player, ServerModule, Zone } from '../../core/api.ts';
 import { createEngine } from './engine.ts';
 import './names.ts';
 import { people } from './people.ts';
-import { leaveScenes } from './scenes.ts';
-import { EARSHOT, linkedCities, storyService } from './service.ts';
+import { findRuins, leaveScenes } from './scenes.ts';
+import { signs } from './signs.ts';
+import { COUNT_MS, EARSHOT, linkedCities, storyService } from './service.ts';
 
 /** Arm's length, for a page or for a station. */
 const HAND = 4;
@@ -18,23 +20,29 @@ export const module: ServerModule = {
   setup(ctx) {
     const cities = linkedCities(ctx);
     storyService(ctx, cities);
-    const engine = createEngine(ctx, cities);
+    const engine = createEngine(ctx, cities, signs(ctx, (key, at) => spawn(content.characters.need(key), at)));
     const { spawn } = people(ctx, engine);
     const story = ctx.service('story');
     const online = (id: number): Player | undefined => {
       const p = ctx.players.get(id);
       return p?.online ? p : undefined;
     };
-    ctx.terrain.refine((zone, level, terrain) => leaveScenes(zone, level, terrain, ctx.config.seed));
+    ctx.terrain.refine((zone, level, terrain) => {
+      if (level === 0) findRuins(zone, terrain, ctx.config.seed);
+      leaveScenes(zone, level, terrain, ctx.config.seed);
+    });
     ctx.answer('standing', ({ player, faction }) => {
       const p = ctx.players.get(player);
       return p ? engine.standing(engine.life(p), faction) : (content.factions.get(faction)?.start ?? 0);
     });
-    // What a story leaves is for everybody: nobody takes it down.
-    const left = new Set(content.stories.list.flatMap((s) => s.steps.flatMap((x) => (x.choices ?? []).flatMap((c) => (c.effects ?? []).flatMap((e) => ('spawn' in e && e.spawn.structure ? [e.spawn.structure] : [])))).concat('watch-relay')).map((k) => content.structures.need(k).id));
-    ctx.guard('structure.remove', (_p, e) => (left.has(e.def) && e.comps.build?.owner === undefined ? 'story.notYours' : undefined));
+    // What a story leaves is for everybody: a passer-by does not take it down.
+    const left = new Set(content.stories.list.flatMap((s) => s.steps.flatMap((x) => (x.choices ?? []).flatMap((c) => (c.effects ?? []).flatMap((e) => ('spawn' in e && e.spawn.structure ? [e.spawn.structure] : []))))).map((k) => content.structures.need(k).id));
     const relayDef = content.structures.need('watch-relay');
-    ctx.guard('attack', (_who, target) => (target.kind === 'structure' && target.def === relayDef.id ? 'story.notYours' : undefined));
+    /** The boxes, and what marks a place while somebody looks for it. */
+    const kept = new Set([relayDef.id, ...SIGN_STRUCTURES.map((s) => s.id)]);
+    // On his own land, he clears the ground: otherwise a story could wall somebody up at home.
+    ctx.guard('structure.remove', (p, e) => (kept.has(e.def) || (left.has(e.def) && e.comps.build?.owner === undefined && ctx.ask('claim', e.pos)?.owner !== p.id) ? 'story.notYours' : undefined));
+    ctx.guard('attack', (_who, target) => (target.kind === 'structure' && kept.has(target.def) ? 'story.notYours' : undefined));
 
     // ---- Relays, where somebody can see them ---------------------------------------------------------------------------
     const plant = (zone: Zone): void => {
@@ -50,9 +58,10 @@ export const module: ServerModule = {
     ctx.replica('storyRelay').onChange((_key, relay) => {
       if (relay) for (const z of ctx.zones.list()) if (z.id === relay.zone) plant(z);
     });
-    engine.onAnswer((p, { key }, choice) => {
-      if (key === 'silent-relay') story.cast('tend', { zone: zoneIdAt(p.pos.x, p.pos.y), dry: choice.key !== 'tend' });
-      else ctx.service('director').call('report', { zone: zoneIdAt(p.pos.x, p.pos.y), counts: { [`story:${key}`]: 1 } }).catch(() => ctx.log('info', 'nobody counts what was done'));
+    engine.onAnswer(({ key }, choice, at) => {
+      // By mail: the piles leave his bag and reach the box in one transaction each, or the box waits for them.
+      if (key === 'silent-relay') ctx.mail({ service: 'story' }, 'story.tend', { at: { x: at.x, y: at.y }, dry: choice.key !== 'tend' });
+      else ctx.service('director').call('report', { zone: zoneIdAt(at.x, at.y), counts: { [`story:${key}`]: 1 } }).catch(() => ctx.log('info', 'nobody counts what was done'));
     });
 
     // ---- What is heard on the air ------------------------------------------------------------------------------------------
@@ -92,6 +101,7 @@ export const module: ServerModule = {
     for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => {
       listened.delete(player);
       asked.delete(player);
+      voices.delete(player);
     });
     ctx.onReset(() => {
       listened.clear();
@@ -104,11 +114,13 @@ export const module: ServerModule = {
     ctx.events.on('player.connected', ({ player }) => {
       const p = ctx.players.get(player);
       if (!p) return;
-      engine.tellChoices(p);
+      engine.tellChoices(p, true);
       engine.tellStanding(p);
       engine.tellFragments(p);
-      void tellChapters(player);
+      tellChapters(player);
+      void recall(player).then(() => voices.has(player) && tellChapters(player)).catch((e: Error) => ctx.log('warn', 'votes not read', { error: e.message }));
     });
+    ctx.events.on('player.arrived', ({ player }) => void recall(player).catch((e: Error) => ctx.log('warn', 'votes not read', { error: e.message })));
 
     // ---- The Register -----------------------------------------------------------------------------------------------------------------
     const asked = new Map<number, { from: number; mine: string; theirs: string; until: number }>();
@@ -165,9 +177,16 @@ export const module: ServerModule = {
     // ---- The chapters, for everybody ---------------------------------------------------------------------------------------------------
     const chapters = content.chapters.list.toSorted((a, b) => a.order - b.order);
     const openedHere = new Map<string, string>();
-    async function tellChapters(player: number): Promise<void> {
+    /** What each player here has voted: read once, when he arrives, and never at each vote of somebody else. */
+    const voices = new Map<number, { chapter: string; option: string }>();
+    async function recall(player: number): Promise<void> {
+      const { rows } = await ctx.db.query<{ chapter: string; option: string }>('SELECT chapter, option FROM story_votes WHERE player_id = $1 ORDER BY at DESC LIMIT 1', [player]);
+      if (rows[0] && ctx.players.get(player)) voices.set(player, rows[0]);
+    }
+    function tellChapters(player: number): void {
       const vote = [...ctx.replica('storyVote').values()][0];
-      const mine = vote && (await ctx.db.query<{ option: string }>('SELECT option FROM story_votes WHERE player_id = $1 AND chapter = $2 ORDER BY at DESC LIMIT 1', [player, vote.chapter])).rows[0]?.option;
+      const voice = voices.get(player);
+      const mine = voice?.chapter === vote?.chapter ? voice?.option : undefined;
       ctx.send(player, 'chapter.state', {
         chapters: chapters.map((c) => {
           const now = ctx.replica('chapter').get(c.key);
@@ -178,7 +197,7 @@ export const module: ServerModule = {
       });
     }
     const tellAll = (): void => {
-      for (const p of ctx.players.list()) if (p.online) void tellChapters(p.id).catch(() => undefined);
+      for (const p of ctx.players.list()) if (p.online) tellChapters(p.id);
     };
     ctx.replica('chapter').onChange((key, c) => {
       const before = openedHere.get(key);
@@ -201,16 +220,25 @@ export const module: ServerModule = {
       if (next !== shown) tellAll();
       shown = next;
     });
+    const votedAt = new Map<number, number>();
     ctx.intent('chapter.vote', async (p, { chapter, option, node }) => {
       const c = content.chapters.byId(chapter);
       const e = ctx.entities.get(node);
       const role = e?.kind === 'structure' ? content.structures.byId(e.def)?.radio?.role : undefined;
       if (!c?.choice || !e || !role || e.comps.build?.owner !== p.id || !reaches(p.pos, e.pos, HAND) || !ctx.canPerceive(p, e)) return ctx.toast(p.id, 'info', 'story.noStation');
+      if (!c.choice.options.some((o) => o.key === option)) return ctx.toast(p.id, 'info', 'story.voteRefused');
+      // A station that changes its mind is heard at the next count: until then, it has spoken.
+      if (Date.now() - (votedAt.get(node) ?? 0) < COUNT_MS) return ctx.toast(p.id, 'info', 'story.voteSoon');
+      for (const [n, at] of votedAt) if (Date.now() - at >= COUNT_MS) votedAt.delete(n);
+      votedAt.set(node, Date.now());
       // The service reads the station in the database.
       await ctx.flush();
       const done = await story.call('vote', { chapter: c.key, option, node, player: p.id });
       ctx.toast(p.id, done ? 'success' : 'info', done ? 'story.voted' : 'story.voteRefused');
-      await tellChapters(p.id);
+      if (done) {
+        voices.set(p.id, { chapter: c.key, option });
+        tellChapters(p.id);
+      }
     });
 
     // ---- Test mode --------------------------------------------------------------------------------------------------------------------------
@@ -221,8 +249,10 @@ export const module: ServerModule = {
     ctx.onEffect('story.test', (e, { args: [what = '', key = '', ...more] }) => {
       const p = ctx.players.get(e.id);
       if (!p || !ctx.config.testMode) return;
-      if (what === 'dry') story.cast('tend', { zone: zoneIdAt(p.pos.x, p.pos.y), dry: true });
-      if (what === 'start') engine.begin(p, content.stories.need(key));
+      if (what === 'dry') ctx.mail({ service: 'story' }, 'story.tend', { at: { x: p.pos.x, y: p.pos.y }, dry: true });
+      if (what === 'start') engine.start(p, content.stories.need(key));
+      // The ground of a test is not always the one a story would have chosen: `dx dy` puts its place there.
+      if (what === 'at') engine.move(p, content.stories.need(key), { x: p.pos.x + Number(more[0]), y: p.pos.y + Number(more[1]), level: p.pos.level });
       if (what === 'done') engine.life(p).done[key] = more;
       const at = what === 'go' ? engine.life(p).run[key]?.at : undefined;
       if (at) void ctx.players.teleport(p, at);

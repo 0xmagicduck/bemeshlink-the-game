@@ -13,6 +13,8 @@ const SPEAK_MS = 30_000;
 /** Zones from which a relay is listened to, and after which a new one is found. */
 export const EARSHOT = 12;
 const LISTENED_MS = 90_000;
+/** Between two counts of the votes, for everybody. */
+export const COUNT_MS = 10_000;
 /** Zones around his town where a character starts to exist. */
 const NEAR_HOME = 4;
 /** Lowest that a first set can be tuned to without a beacon of lot D on it, and the line of the relays. */
@@ -22,7 +24,7 @@ const station = (band: RadioDef['band'], more: Partial<RadioDef>): RadioDef => (
 /** What each one of the three sets of a relay is: for a first receiver, for who answers, and for the messages of everybody. */
 const SETS = { crystal: station('crystal', { txPower: 60 }), vhf: station('vhf', { txPower: 44 }), lora: station('lora', { role: 'repeater', txPower: 22, sensitivity: -130 }) };
 
-type Chapter = { key: string; state: ChapterState; openedAt?: number; voteUntil?: number; outcome?: string };
+type Chapter = { key: string; state: ChapterState; openedAt?: number; voteUntil?: number; outcome?: string; /** The last one, while the ten cities hold: since when, and whether it has been through a storm */ held?: { since: number; storm: boolean } };
 type Relay = { zone: number; at: Vec; tendedAt: number; vhf: number; crystal: number; lora: number };
 /** Where a character lives while lot J has not put his city on the map. */
 const TOWNS: Record<string, [lon: number, lat: number]> = {
@@ -68,8 +70,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   const ears = new Map<number, { zone: number; until: number; wanted: Wanted[] }>();
   const spoke = new Map<number, { at: number; turn: number }>();
   let dirty = new Set<string>();
-  /** `shortcut: a change of process starts the night again`, keep it in the table if nights are lost. */
-  let holds: { since: number; storm: boolean } | undefined;
+  let tended = new Set<number>();
   let homed = new Set<string>();
   let looked = 0;
   let countedAt = 0;
@@ -93,14 +94,17 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
   function lookAtChapters(): void {
     const next = chapters.find((c) => (state.get(c.key)?.state ?? 'closed') === 'closed');
     const enough = next && cities.now() >= next.opens.citiesLinked;
-    if (!enough) holds = undefined;
-    else if (!next.choice) open(next);
-    else {
-      // The last one is earned: the links hold for a whole day and night, through a storm when there are any.
-      holds ??= { since: now(), storm: !storms.size };
-      holds.storm ||= [...ctx.replica('worldEvent').values()].some((e) => storms.has(e.event) && e.startsAt <= now() && e.endsAt > now());
-      if (holds.storm && now() - holds.since >= DAY_MS) open(next);
-    }
+    if (enough && !next.choice) return open(next);
+    const last = next?.choice && (state.get(next.key) ?? { key: next.key, state: 'closed' as const });
+    if (!last) return;
+    // The last one is earned: the links hold for a whole day and night, through a storm when there are any.
+    const before = last.held;
+    const held = enough ? { since: before?.since ?? now(), storm: before?.storm || !storms.size || [...ctx.replica('worldEvent').values()].some((e) => storms.has(e.event) && e.startsAt <= now() && e.endsAt > now()) } : undefined;
+    if (held?.storm && now() - held.since >= DAY_MS) return open(next);
+    if (held?.since === before?.since && held?.storm === before?.storm) return;
+    // Written down: the service may change process during the night.
+    state.set(last.key, { key: last.key, state: 'closed', ...(held && { held }) });
+    dirty.add(last.key);
   }
   /** Read each time from the tables: a station that is no more has no voice. */
   async function ballots(chapter: string): Promise<Ballot[]> {
@@ -132,7 +136,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
     radio.cast('node.set', node(r.vhf, r, SETS.vhf, LINE_KHZ, true, speaker));
     radio.cast('node.set', node(r.crystal, r, SETS.crystal, FIRST_KHZ, !dry(r), speaker));
     // What they chose to keep: the boxes open, and pass on the messages of everybody.
-    if (outcome() === 'keep') radio.cast('node.set', { ...node(r.lora, r, SETS.lora, content.structures.need('repeater').radio!.freq[0], !dry(r)), callsign: `Coffret ${r.zone % 1000}`, beacon: 'watch-relay' });
+    if (outcome() === 'keep') radio.cast('node.set', { ...node(r.lora, r, SETS.lora, content.structures.need('repeater').radio!.freq[0], !dry(r)), callsign: `N° ${r.zone % 1000}`, beacon: 'watch-relay' });
     handle?.publish('storyRelay', r.zone, { zone: r.zone, at: r.at, dry: dry(r) });
   }
   const nearest = (zone: number, within: number): Relay | undefined => {
@@ -140,23 +144,29 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
     const here = { x: o.x + ZONE_TILES / 2, y: o.y + ZONE_TILES / 2 };
     return [...relays.values()].filter((r) => distance(r.at, here) <= within * ZONE_TILES).toSorted((a, b) => distance(a.at, here) - distance(b.at, here))[0];
   };
-  const save = (r: Relay): Promise<unknown> => ctx.db.query('INSERT INTO story_relays (zone_id, x, y, tended_at, vhf_node, crystal_node, lora_node) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (zone_id) DO UPDATE SET tended_at = $4', [r.zone, r.at.x, r.at.y, Math.round(r.tendedAt), r.vhf, r.crystal, r.lora]);
+  const save = (db: Pick<typeof ctx.db, 'query'>, r: Relay): Promise<unknown> => db.query('INSERT INTO story_relays (zone_id, x, y, tended_at, vhf_node, crystal_node, lora_node) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (zone_id) DO UPDATE SET tended_at = $4', [r.zone, r.at.x, r.at.y, Math.round(r.tendedAt), r.vhf, r.crystal, r.lora]);
   /** The next one to speak, to whoever is there: what they wait for first, each in turn, then whatever is on somebody's mind. */
-  function speak(r: Relay, t: number): void {
-    const last = spoke.get(r.zone) ?? { at: 0, turn: 0 };
-    if (t - last.at < SPEAK_MS) return;
+  function speak(r: Relay, t: number, first: boolean): boolean {
+    const known = spoke.get(r.zone);
+    if (!known && !first) return false;
+    const last = known ?? { at: 0, turn: 0 };
+    if (t - last.at < SPEAK_MS) return false;
     const around = [...ears.values()].filter((e) => e.until > t && distance(zoneOrigin(e.zone), zoneOrigin(r.zone)) <= EARSHOT * ZONE_TILES);
-    if (!around.length) return;
+    if (!around.length) return false;
     const turn = last.turn + 1;
     spoke.set(r.zone, { at: t, turn });
     // At dusk, everybody: what they chose to relight.
-    if (outcome() === 'relight' && !dry(r) && turn % 3 === 0 && isNight(t, r.at.x)) return say(r, 'odile', `air.everyone.${(Math.floor(turn / 3) % 3) + 1}`);
+    if (outcome() === 'relight' && !dry(r) && turn % 3 === 0 && isNight(t, r.at.x)) {
+      say(r, 'odile', `air.everyone.${(Math.floor(turn / 3) % 3) + 1}`);
+      return true;
+    }
     const asked = around.flatMap((e) => e.wanted.slice(0, 2));
     const next = asked.length && turn % 4 ? asked[turn % asked.length]! : undefined;
     const names = Object.keys(AIR);
     const character = next?.character ?? names[(turn * 7 + r.zone) % names.length]!;
     ctx.bus.send('all', 'story.said', { zone: r.zone, character, ...(next?.story && { story: next.story }) });
     say(r, character, next?.story ? `story.${next.story}.air` : `air.${character}.${(turn % AIR[character]!) + 1}`);
+    return true;
   }
   function say(r: Relay, character: string, key: string): void {
     declare(r, character);
@@ -180,15 +190,24 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
     }
   }
 
+  // By mail, so that a service on the move gets it all the same: erased in the transaction that writes the batteries.
+  ctx.onMail('story.tend', (_to, { at, dry: empty }) => {
+    const r = [...relays.values()].filter((x) => distance(x.at, at) <= EARSHOT * ZONE_TILES).toSorted((a, b) => distance(a.at, at) - distance(b.at, at))[0];
+    if (!r) return;
+    r.tendedAt = empty ? now() - BATTERY_MS - 1 : now();
+    tended.add(r.zone);
+    declare(r);
+  });
+
   ctx.defineService('story', {
     async start(h) {
       const [rows, boxes, homes] = await Promise.all([
-        ctx.db.query<{ key: string; state: ChapterState; opened_at: string | null; vote_until: string | null; outcome: string | null }>('SELECT * FROM story_chapters'),
+        ctx.db.query<{ key: string; state: ChapterState; opened_at: string | null; vote_until: string | null; outcome: string | null; held_since: string | null; held_storm: boolean | null }>('SELECT * FROM story_chapters'),
         ctx.db.query<{ zone_id: string; x: number; y: number; tended_at: string; vhf_node: string; crystal_node: string; lora_node: string }>('SELECT * FROM story_relays'),
         ctx.db.query<{ character: string; x: number; y: number; level: number }>('SELECT * FROM story_homes'),
       ]);
       handle = h;
-      state = new Map(rows.rows.map((r) => [r.key, { key: r.key, state: r.state, ...(r.opened_at !== null && { openedAt: Number(r.opened_at) }), ...(r.vote_until !== null && { voteUntil: Number(r.vote_until) }), ...(r.outcome !== null && { outcome: r.outcome }) }]));
+      state = new Map(rows.rows.map((r) => [r.key, { key: r.key, state: r.state, ...(r.opened_at !== null && { openedAt: Number(r.opened_at) }), ...(r.vote_until !== null && { voteUntil: Number(r.vote_until) }), ...(r.outcome !== null && { outcome: r.outcome }), ...(r.held_since !== null && { held: { since: Number(r.held_since), storm: r.held_storm === true } }) }]));
       h.reset('chapter', [...state.values()].map((c) => [c.key, { key: c.key, state: c.state, ...(c.openedAt !== undefined && { openedAt: c.openedAt }), ...(c.outcome && { outcome: c.outcome }) }] as const));
       h.reset('storyVote', []);
       h.reset('storyHome', homes.rows.map((r) => [r.character, { character: r.character, at: { x: r.x, y: r.y, level: r.level } }] as const));
@@ -201,7 +220,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
       handle = undefined;
       for (const m of [state, relays, ears, spoke]) m.clear();
       dirty = new Set();
-      holds = undefined;
+      tended = new Set();
       countedAt = 0;
     },
     tick() {
@@ -211,9 +230,12 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
       looked = real;
       const t = now();
       lookAtChapters();
-      for (const r of relays.values()) speak(r, t);
+      // The first line of a set makes the radio read the ground for miles around: one relay a second learns to speak. After that
+      // it costs nothing, and all of them speak when they want.
+      let first = true;
+      for (const r of relays.values()) if (speak(r, t, first) && spoke.get(r.zone)!.turn === 1) first = false;
       for (const [id, e] of ears) if (e.until < t) ears.delete(id);
-      if (real - countedAt >= 10_000) {
+      if (real - countedAt >= COUNT_MS) {
         countedAt = real;
         void count().catch((e: Error) => ctx.log('warn', 'votes not counted', { error: e.message }));
       }
@@ -230,7 +252,7 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
         const towns = (await ctx.db.query<{ node_id: string }>('SELECT node_id FROM cities')).rows.map((r) => Number(r.node_id));
         if (towns.length && !(await radio.call('linked', { from: [station_], to: towns }))) return false;
         await ctx.db.query('INSERT INTO story_votes (chapter, node_id, player_id, option, at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (chapter, node_id) DO UPDATE SET option = $4, player_id = $3', [chapter, station_, player, option, Math.round(now())]);
-        await count();
+        // Counted by the clock of the service, with those of everybody: a voice costs one line, whoever listens.
         return true;
       },
       near: ({ zone }) => findHomes(zone),
@@ -243,29 +265,24 @@ export function storyService(ctx: ServerContext, cities: Cities): void {
         if (known) return known.at;
         const r: Relay = { zone: zoneIdAt(at.x, at.y), at: { x: at.x, y: at.y }, tendedAt: now(), vhf: ctx.newId(), crystal: ctx.newId(), lora: ctx.newId() };
         relays.set(r.zone, r);
-        await save(r);
+        await save(ctx.db, r);
         declare(r);
         return r.at;
       },
       listen({ zone, player, wanted }) {
         ears.set(player, { zone, until: now() + LISTENED_MS, wanted });
       },
-      async tend({ zone, dry: empty }) {
-        const r = nearest(zone, EARSHOT);
-        if (!r) return;
-        r.tendedAt = empty ? now() - BATTERY_MS - 1 : now();
-        await save(r);
-        declare(r);
-      },
     },
     persist: {
       copy() {
-        const copy = [...dirty].map((k) => state.get(k)!);
+        const copy = { chapters: [...dirty].map((k) => state.get(k)!), relays: [...tended].flatMap((z) => relays.get(z) ?? []).map((r) => ({ ...r })) };
         dirty = new Set();
-        return copy.length ? copy : undefined;
+        tended = new Set();
+        return copy.chapters.length || copy.relays.length ? copy : undefined;
       },
-      async write(tx, copy: Chapter[]) {
-        for (const c of copy) await tx.query('INSERT INTO story_chapters (key, state, opened_at, vote_until, outcome) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (key) DO UPDATE SET state = $2, opened_at = $3, vote_until = $4, outcome = $5', [c.key, c.state, c.openedAt === undefined ? null : Math.round(c.openedAt), c.voteUntil === undefined ? null : Math.round(c.voteUntil), c.outcome ?? null]);
+      async write(tx, copy: { chapters: Chapter[]; relays: Relay[] }) {
+        for (const r of copy.relays) await save(tx, r);
+        for (const c of copy.chapters) await tx.query('INSERT INTO story_chapters (key, state, opened_at, vote_until, outcome, held_since, held_storm) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (key) DO UPDATE SET state = $2, opened_at = $3, vote_until = $4, outcome = $5, held_since = $6, held_storm = $7', [c.key, c.state, c.openedAt === undefined ? null : Math.round(c.openedAt), c.voteUntil === undefined ? null : Math.round(c.voteUntil), c.outcome ?? null, c.held ? Math.round(c.held.since) : null, c.held?.storm ?? null]);
       },
     },
   });

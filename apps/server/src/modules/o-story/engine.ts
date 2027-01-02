@@ -1,11 +1,13 @@
 import { content } from '@bml/content';
+import { GONE, SCENE_OF, SIGNS } from '@bml/content/o-story/index';
 import { type FragmentDef, type I18nText, type Pos, type Replicas, type ServerEvents, type StoryChoice, type StoryCondition, type StoryDef, type StoryEffect, type StoryStep, type Vec, ZONE_TILES, distance, hash, isNight, reaches, zoneIdAt, zoneOrigin } from '@bml/shared';
-import { type Seen, bearing, factsOf, matches, meets, playersOf, readable, regional } from '@bml/shared/rules/o-story/index';
+import { type Seen, bearing, factsOf, lacking, matches, meets, playersOf, readable, regional, stale } from '@bml/shared/rules/o-story/index';
 import type { Player, ServerContext } from '../../core/api.ts';
 import type { Note, Wanted } from './names.ts';
 import { choosePlace } from './places.ts';
 import { stillTrue } from './requests.ts';
 import type { Cities } from './service.ts';
+import { IN_SIGHT, type signs } from './signs.ts';
 
 type Run = {
   step: string;
@@ -18,6 +20,8 @@ type Run = {
   asks?: true;
   /** What he has answered so far. */
   said?: string[];
+  /** The way to `at` as it was last said, and how far it was then. */
+  way?: { dir: string; far: string; d: number };
 };
 /** Everything a player has lived. It is saved with his inventory, in one transaction. */
 export type Life = { run: Record<string, Run>; /** Answers given, by story */ done: Record<string, string[]>; standing: Record<string, number>; memory: string[]; fragments: string[]; start?: Pos; /** Last story heard, and last end of a request */ heardAt?: number; again: Record<string, number> };
@@ -30,6 +34,10 @@ const AT_ONCE = 4;
 const PAUSE_MS = 8 * 60_000;
 /** Tiles around a place where things can be given, taken or left. */
 const HAND = 12;
+/** Between a door and the thing one came in for. */
+const SCENE = 26;
+/** The answer that asks for the way once more: no step may have one of that name. */
+const WAY = 'way';
 const HOUR_MS = 5 * 60_000;
 const stories = content.stories;
 const factions = content.factions.list;
@@ -37,7 +45,7 @@ const middleOf = (zone: number): Vec => ({ x: zoneOrigin(zone).x + ZONE_TILES / 
 const capped = (v: number): number => Math.min(Math.max(v, -100), 100);
 
 export type Engine = ReturnType<typeof createEngine>;
-export function createEngine(ctx: ServerContext, cities: Cities) {
+export function createEngine(ctx: ServerContext, cities: Cities, sign: ReturnType<typeof signs>) {
   const now = (): number => ctx.clock.now();
   const life = (p: Player): Life => ctx.data<Life>(p, () => ({ run: {}, done: {}, standing: {}, memory: [], fragments: [], again: {} }));
   const searching = new Set<string>();
@@ -52,10 +60,14 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
       await tx.query('INSERT INTO story_notes (id, player_id, at, story, text) SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::bigint[], $4::int[], $5::jsonb[]) ON CONFLICT (id) DO NOTHING', [copy.map((n) => n.id), copy.map((n) => n.player), copy.map((n) => Math.round(n.at)), copy.map((n) => n.story ?? null), copy.map((n) => JSON.stringify(n.text))]);
     },
   });
+  /** What each player was last told he may answer. */
+  const told = new Map<number, string>();
   ctx.onReset(() => {
     notes = [];
     searching.clear();
+    told.clear();
   });
+  for (const gone of ['player.left', 'player.departed'] as const) ctx.events.on(gone, ({ player }) => void told.delete(player));
 
   // ---- What he knows ----------------------------------------------------------------------------------------------------
   const standing = (l: Life, faction: string): number => l.standing[faction] ?? content.factions.get(faction)?.start ?? 0;
@@ -90,18 +102,48 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
     notes.push(n);
     ctx.send(p.id, 'notebook.entry', { id: n.id, at: n.at, ...(story && { story: story.id }), text: n.text });
   }
+  /** By the hour: ids come in blocks, one for each process he has been in. */
   async function readNotes(player: number, before?: number): Promise<void> {
     if (notes.some((n) => n.player === player)) await ctx.flush();
-    const { rows } = await ctx.db.query<{ id: string; at: string; story: number | null; text: I18nText }>('SELECT id, at, story, text FROM story_notes WHERE player_id = $1 AND id < $2 ORDER BY id DESC LIMIT 51', [player, before ?? Number.MAX_SAFE_INTEGER]);
+    const { rows } = await ctx.db.query<{ id: string; at: string; story: number | null; text: I18nText }>('SELECT id, at, story, text FROM story_notes WHERE player_id = $1 AND ($2::bigint IS NULL OR (at, id) < (SELECT at, id FROM story_notes WHERE id = $2 AND player_id = $1)) ORDER BY at DESC, id DESC LIMIT 51', [player, before ?? null]);
     ctx.send(player, 'notebook', { entries: rows.slice(0, 50).map((r) => ({ id: Number(r.id), at: Number(r.at), ...(r.story !== null && { story: r.story }), text: r.text })), more: rows.length > 50 });
   }
-  function tellChoices(p: Player): void {
+  const radiusOf = (story: StoryDef, run: Run): number => Math.max(story.steps.findLast((s) => s.key === run.placed)?.place?.radius ?? 0, run.asks ? HAND : 0);
+  const onSite = (c: StoryChoice): boolean => (c.effects ?? []).some((e) => 'take' in e || 'give' in e || 'spawn' in e);
+  /** Where he was headed, in the same words as the note. They are said again when half the way is done: see `stale`. */
+  function wayOf(p: Player, story: StoryDef, run: Run, step: StoryStep): Run['way'] {
+    const headed = run.asks ? step.choices?.some(onSite) : step.place && run.placed === step.key;
+    if (!headed || !run.at || inPlace(p, run.at, radiusOf(story, run))) {
+      if (run.way) ctx.touch(p);
+      delete run.way;
+      return undefined;
+    }
+    const d = distance(p.pos, run.at);
+    if (!run.way || stale(run.way.d, d)) {
+      run.way = { ...bearing(p.pos, run.at), d };
+      ctx.touch(p);
+    }
+    return run.way;
+  }
+  const wordsOf = ({ dir, far }: { dir: string; far: string }): I18nText['params'] => [{ key: 'dir', value: { t: 'key', v: dir } }, { key: 'far', value: { t: 'key', v: far } }];
+  /** Sent when it is not what he already knows: an answer opens with what comes into his bag, and the way changes as he walks. */
+  function tellChoices(p: Player, again = false): void {
     const list = Object.entries(life(p).run).flatMap(([key, run]) => {
       const story = stories.get(key);
       const step = story?.steps.find((s) => s.key === run.step);
-      return run.asks && story && step?.choices ? [{ story: story.id, step: step.key, choices: step.choices.filter((c) => allowed(p, c.when, run)).map((c) => ({ key: c.key, text: { key: c.text, params: [] } })) }] : [];
-    });
-    ctx.send(p.id, 'story.choices', { list: list.slice(0, 32) });
+      if (!story || !step) return [];
+      const way = wayOf(p, story, run, step);
+      const hint = SIGNS[key]?.[run.placed ?? '']?.hint;
+      const choices: { key: string; text: I18nText }[] = [
+        ...(run.asks ? (step.choices ?? []).filter((c) => allowed(p, c.when, run)).map((c) => ({ key: c.key, text: { key: c.text, params: [] } })) : []),
+        ...(way ? [{ key: WAY, text: { key: hint ? 'story.way' : 'story.way.there', params: [...wordsOf(way), ...(hint ? [{ key: 'sign', value: { t: 'key' as const, v: hint } }] : [])] } }] : []),
+      ];
+      return run.asks || way ? [{ story: story.id, step: step.key, choices }] : [];
+    }).slice(0, 32);
+    const now = JSON.stringify(list);
+    if (!again && told.get(p.id) === now) return;
+    told.set(p.id, now);
+    ctx.send(p.id, 'story.choices', { list });
   }
   const tellStanding = (p: Player): boolean => ctx.send(p.id, 'faction.standing', { list: factions.filter((f) => life(p).standing[f.key] !== undefined).map((f) => ({ faction: f.id, standing: Math.round(standing(life(p), f.key)) })) });
   const tellFragments = (p: Player): boolean => ctx.send(p.id, 'fragment.list', { list: life(p).fragments.flatMap((k) => content.fragments.get(k) ?? []).map((f) => ({ fragment: f.id, readable: readable(f, holds(life(p))) })) });
@@ -176,17 +218,14 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
   };
 
   // ---- Going forward --------------------------------------------------------------------------------------------------------
-  const where = (run: Run, p: Player): I18nText['params'] => {
-    if (!run.at) return [];
-    const { dir, far } = bearing(p.pos, run.at);
-    return [{ key: 'dir', value: { t: 'key', v: dir } }, { key: 'far', value: { t: 'key', v: far } }];
-  };
   function begin(p: Player, story: StoryDef, key = story.steps[0]!.key, at?: Pos, start: number[] = []): void {
     const l = life(p);
     const step = story.steps.find((s) => s.key === key)!;
     const old = l.run[story.key];
-    const run: Run = { step: key, counts: start, ...(old?.at && { at: old.at }), ...(old?.said && { said: old.said }) };
+    const run: Run = { step: key, counts: start, ...(old?.at && { at: old.at }), ...(old?.placed && { placed: old.placed }), ...(old?.said && { said: old.said }) };
     l.run[story.key] = run;
+    // What a place or a beast begins stays where it began.
+    if (at && !step.place) run.at = at;
     ctx.touch(p);
     if (!step.place) {
       // Two ways through a step: whoever has already taken the other one has nothing to write about this one.
@@ -198,9 +237,10 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
   function settle(p: Player, story: StoryDef, step: StoryStep, at: Pos): void {
     const run = life(p).run[story.key];
     if (!run || run.step !== step.key || run.placed === step.key) return;
-    Object.assign(run, { at, placed: step.key });
+    Object.assign(run, { at, placed: step.key, way: { ...bearing(p.pos, at), d: distance(p.pos, at) } });
     ctx.touch(p);
-    if (step.note) note(p, step.note, story, where(run, p));
+    if (step.note) note(p, step.note, story, wordsOf(run.way!));
+    tellChoices(p);
   }
   /** One at a time in a process: each costs a few zones of terrain. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -213,7 +253,7 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
       const run = p && life(p).run[story.key];
       if (!p || run?.step !== step.key || !step.place) return;
       const { from } = step.place;
-      const at = from === 'start' || from === 'giver' ? await relayFor(from === 'start' ? (life(p).start ?? p.pos) : p.pos) : await choosePlace(from === 'previous' ? (run.at ?? p.pos) : p.pos, step.place, ctx.rng, (zone) => ctx.terrain.read(zone, 0));
+      const at = from === 'start' ? await relayFor(life(p).start ?? p.pos) : await choosePlace(from === 'previous' ? (run.at ?? p.pos) : p.pos, step.place, ctx.rng, (zone) => ctx.terrain.read(zone, 0));
       // He may have gone to another process while the map was read: it looks for the place again there.
       const still = ctx.players.get(player);
       if (still && !still.frozen) settle(still, story, step, at);
@@ -230,10 +270,10 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
     const at = await choosePlace({ ...middleOf(zone), level: 0 }, { distance: [120, 240], prefer: [{ height: 'hill' }] }, ctx.rng, (z) => ctx.terrain.read(z, 0));
     return { ...(await ctx.service('story').call('relay', { zone, at })), level: 0 };
   }
-  const nearestRelay = (zone: number, within: number): Relay | undefined => {
-    const here = middleOf(zone);
+  const nearestRelay = (zone: number, within: number): Relay | undefined => relayNear(middleOf(zone), within);
+  const relayNear = (here: Vec, within: number, which: (r: Relay) => boolean = () => true): Relay | undefined => {
     let best: Relay | undefined;
-    for (const r of ctx.replica('storyRelay').values()) if (distance(here, r.at) <= within * ZONE_TILES && (!best || distance(here, r.at) < distance(here, best.at))) best = r;
+    for (const r of ctx.replica('storyRelay').values()) if (which(r) && distance(here, r.at) <= within * ZONE_TILES && (!best || distance(here, r.at) < distance(here, best.at))) best = r;
     return best;
   };
 
@@ -244,6 +284,11 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
     if (story.kind === 'request') l.again[story.key] = now();
     else l.done[story.key] = answers;
     ctx.touch(p);
+  }
+  /** What was picked up, or replaced, no longer marks the place. */
+  function clear(story: StoryDef, by: string, run: Run): void {
+    const s = SIGNS[story.key]?.[run.placed ?? ''];
+    if (s && run.at && GONE.has(`${story.key}.${by}`)) sign((s.structure ?? s.character)!, run.at, true);
   }
   function advance(p: Player, story: StoryDef): void {
     const run = life(p).run[story.key];
@@ -263,6 +308,7 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
       return;
     }
     if (!pay(p, step.effects ?? [])) return;
+    clear(story, step.key, run);
     apply(p, step.effects ?? [], story, run);
     if (step.next) begin(p, story, step.next);
     else finish(p, story);
@@ -271,31 +317,47 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
   function choose(p: Player, story: StoryDef | undefined, stepKey: string, choiceKey: string): void {
     const run = story && life(p).run[story.key];
     const step = story?.steps.find((s) => s.key === stepKey);
+    if (story && run?.step === stepKey && choiceKey === WAY) {
+      delete run.way;
+      return tellChoices(p);
+    }
     const choice: StoryChoice | undefined = step?.choices?.find((c) => c.key === choiceKey);
     if (!story || !run?.asks || run.step !== stepKey || !choice) return;
     const effects = choice.effects ?? [];
-    if (!allowed(p, choice.when, run)) return tellChoices(p);
+    if (!allowed(p, choice.when, run)) {
+      const [lacks] = lacking(choice.when!, seen(p).count);
+      if (lacks) ctx.toast(p.id, 'info', 'story.missing', { item: { t: 'item', v: content.items.need(lacks.item).id } });
+      return tellChoices(p);
+    }
     // Goods do not travel: what is laid down or picked up there is there.
-    if (run.at && effects.some((e) => 'take' in e || 'give' in e || 'spawn' in e) && !inPlace(p, run.at, Math.max(story.steps.findLast((s) => s.key === run.placed)?.place?.radius ?? 0, HAND))) return ctx.toast(p.id, 'info', 'story.notThere', Object.fromEntries(where(run, p).map(({ key, value }) => [key, value])));
+    if (run.at && onSite(choice) && !inPlace(p, run.at, radiusOf(story, run))) return ctx.toast(p.id, 'info', 'story.notThere', Object.fromEntries(wordsOf(bearing(p.pos, run.at)).map(({ key, value }) => [key, value])));
     if (!pay(p, effects)) return tellChoices(p);
     delete run.asks;
     run.said = [...(run.said ?? []), choice.key];
+    clear(story, choice.key, run);
     apply(p, effects, story, run);
-    if (story.kind === 'request') onAnswer(p, story, choice);
+    if (story.kind === 'request') onAnswer(story, choice, run.at ?? p.pos);
     if (choice.next) begin(p, story, choice.next);
     else finish(p, story);
     tellChoices(p);
   }
-  let onAnswer: (p: Player, story: StoryDef, choice: StoryChoice) => void = () => undefined;
+  /** Test mode: his place is there. */
+  function move(p: Player, story: StoryDef, at: Pos): void {
+    const run = life(p).run[story.key];
+    if (run) Object.assign(run, { at, placed: run.step, way: { ...bearing(p.pos, at), d: distance(p.pos, at) } });
+    tellChoices(p);
+  }
+  let onAnswer: (story: StoryDef, choice: StoryChoice, at: Pos) => void = () => undefined;
 
   // ---- Starting --------------------------------------------------------------------------------------------------------------
+  const dryNear = (at: Vec): Relay | undefined => relayNear(at, 8, (r) => r.dry);
   const busy = (l: Life): number => Object.keys(l.run).filter((k) => stories.get(k)?.kind !== 'main').length;
   /** May this story begin for him now? `event`: what has just happened. */
   function open(p: Player, story: StoryDef, event: number[] = []): boolean {
     const l = life(p);
     if (l.run[story.key] || l.done[story.key]) return false;
     if (story.kind !== 'main' && busy(l) >= AT_ONCE) return false;
-    if (story.kind === 'request' && (now() - (l.again[story.key] ?? -Infinity) < (story.againHours ?? 24) * HOUR_MS || !stillTrue(ctx, story.key, p.pos, nearestRelay))) return false;
+    if (story.kind === 'request' && (now() - (l.again[story.key] ?? -Infinity) < (story.againHours ?? 24) * HOUR_MS || !stillTrue(ctx, story.key, p.pos, dryNear(p.pos)))) return false;
     return meets(story.starts.when, { ...seen(p), counts: event });
   }
   const order = (player: number) => (a: StoryDef, b: StoryDef): number => Number(b.kind === 'main') - Number(a.kind === 'main') || hash(player, a.id) - hash(player, b.id);
@@ -315,7 +377,12 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
   function hear(p: Player, story: StoryDef): void {
     if (!open(p, story)) return;
     life(p).heardAt = now();
-    begin(p, story);
+    start(p, story);
+  }
+  /** A request is about one box: the dry one, and not the nearest. */
+  function start(p: Player, story: StoryDef, at?: Pos): void {
+    const box = story.key === 'silent-relay' ? dryNear(p.pos)?.at : undefined;
+    begin(p, story, undefined, box ? { ...box, level: 0 } : at);
   }
 
   // ---- What happens in the world ------------------------------------------------------------------------------------------------
@@ -326,7 +393,12 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
     for (const id of playersOf(name, data as ServerEvents[typeof name])) {
       const p = ctx.players.get(id);
       if (p && !p.frozen) happened(p, name, data);
+      else ctx.effect(id, 'story.fact', { name, data });
     }
+  });
+  ctx.onEffect('story.fact', (e, { name, data }) => {
+    const p = ctx.players.get(e.id);
+    if (p) happened(p, name, data);
   });
   function happened(p: Player, name: string, data: object): void {
     const l = life(p);
@@ -347,15 +419,26 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
       ctx.touch(p);
       advance(p, story);
     }
+    const faction = name === 'mob.killed' && (content.mobs.get((data as { mob: string }).mob) ?? content.bosses.get((data as { mob: string }).mob))?.faction;
+    if (faction && content.factions.get(faction)) changeStanding(p, faction, -3);
     // One thing leads to one story, never to three.
-    const next = (onFact.get(name) ?? []).filter((s) => factsOf(s.starts.when).some((f) => matches(f, name, data)) && open(p, s, [1])).toSorted(order(p.id))[0];
-    if (next) begin(p, next);
+    const next = (onFact.get(name) ?? []).filter((s) => factsOf(s.starts.when).some((f) => matches(f, name, data)) && open(p, s, [1])).toSorted(order(p.id));
+    for (const s of next) {
+      // A place tells its story only where there is something to see.
+      const at = SCENE_OF[s.key] ? sceneNear(p.pos, SCENE_OF[s.key]!) : name === 'mob.killed' ? ((data as { at?: Pos }).at ?? { ...p.pos }) : name === 'place.entered' ? { ...p.pos } : undefined;
+      if (SCENE_OF[s.key] && !at) continue;
+      begin(p, s, undefined, at);
+      break;
+    }
   }
-  ctx.events.on('mob.killed', ({ mob, killer }) => {
-    const p = killer === undefined ? undefined : ctx.players.get(killer);
-    const faction = (content.mobs.get(mob) ?? content.bosses.get(mob))?.faction;
-    if (p && faction && content.factions.get(faction)) changeStanding(p, faction, -3);
-  });
+  function sceneNear({ x, y, level }: Pos, scene: string): Pos | undefined {
+    const object = content.objects.need(scene).id;
+    for (let r = 0; r <= SCENE; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx += Math.abs(dy) < r ? 2 * r : 1) {
+      const at = { x: Math.floor(x) + dx, y: Math.floor(y) + dy };
+      if (ctx.tiles.get(at.x, at.y, level)?.object === object) return { x: at.x + 0.5, y: at.y + 0.5, level };
+    }
+    return undefined;
+  }
   // A station of one's own pleases those who link, up to a point: words do the rest.
   ctx.events.on('structure.built', ({ structure, by }) => {
     const p = by === undefined ? undefined : ctx.players.get(by);
@@ -372,7 +455,7 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
         ctx.touch(p);
         continue;
       }
-      if (story.kind === 'request' && !stillTrue(ctx, key, l.run[key]!.at ?? p.pos, nearestRelay)) {
+      if (story.kind === 'request' && !stillTrue(ctx, key, l.run[key]!.at ?? p.pos, relayNear(l.run[key]!.at ?? p.pos, 1))) {
         finish(p, story);
         note(p, 'story.request.over', story);
         tellChoices(p);
@@ -383,8 +466,12 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
       if (step?.place && run.placed === step.key && !run.asks && (story.players ?? 1) > 1 && JSON.stringify(step.until).includes('"with"') && inPlace(p, run.at, step.place.radius)) {
         for (const e of ctx.entities.near(run.at!, step.place.radius, 'player')) if (e.id !== p.id) ctx.effect(e.id, 'story.join', { story: key, step: step.key, at: run.at! });
       }
+      const marked = step && run.placed && !(step.key !== run.placed && GONE.has(`${key}.${run.placed}`)) ? SIGNS[key]?.[run.placed] : undefined;
+      const what = marked?.structure ?? marked?.character;
+      if (what && run.at && distance(p.pos, run.at) < IN_SIGHT) sign(what, run.at);
       advance(p, story);
     }
+    tellChoices(p);
     for (const s of stories.list) if (s.starts.from !== 'voice' && !factsOf(s.starts.when).length && open(p, s)) {
       l.start ??= { ...p.pos };
       begin(p, s);
@@ -406,7 +493,7 @@ export function createEngine(ctx: ServerContext, cities: Cities) {
   });
 
   return {
-    life, seen, allowed, note, readNotes, tellChoices, tellStanding, tellFragments, standing, changeStanding, gainFragment, apply, pay, choose, begin, offers, wanted, hear, look, place, nearestRelay, relayFor, happened,
+    life, seen, allowed, note, readNotes, tellChoices, tellStanding, tellFragments, standing, changeStanding, gainFragment, apply, pay, choose, begin, offers, wanted, hear, start, move, look, place, nearestRelay, relayFor, happened,
     onAnswer(then: typeof onAnswer): void {
       onAnswer = then;
     },

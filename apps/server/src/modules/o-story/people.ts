@@ -19,11 +19,13 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
     const e = ctx.entities.spawn({
       kind: 'npc', def: c.id, pos: at, persistent: false,
       comps: {
-        dir: 64, name: c.name.fr, mood: 'calm', look: { body, skin, hair, hairTint, top, bottom }, held: held ? content.items.need(held).id : 0,
+        // A first name is the same everywhere; « somebody from here » is not one, and the client says it in its language.
+        dir: 64, ...(c.name.fr === c.name.en && { name: c.name.fr }), mood: 'calm', look: { body, skin, hair, hairTint, top, bottom }, held: held ? content.items.need(held).id : 0,
         gear: gear.split(' ').map((w) => (w === '-' ? { item: 0, tint: 0 } : { item: content.items.need(w.split(':')[0]!).id, tint: Number(w.split(':')[1] ?? 0) })),
       },
     });
-    if (e) here.set(c.key, { id: e.id, home: at, next: 0 });
+    // Whoever stands at the place of a story has nowhere else to go.
+    if (e && c.routine.length) here.set(c.key, { id: e.id, home: at, next: 0 });
     return e;
   }
   const settle = (zone: Zone): void => {
@@ -40,10 +42,11 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
   ctx.onReset(() => here.clear());
 
   // ---- Their day -------------------------------------------------------------------------------------------------------
-  const free = (p: Pos): boolean => !ctx.tiles.blocked(Math.floor(p.x), Math.floor(p.y), p.level);
-  const straight = (a: Pos, b: Vec): boolean => {
+  // Never out of the zone of his home: his walk is not handed from one process to another, and he would be met twice.
+  const free = (p: Pos, home: Pos): boolean => zoneIdAt(p.x, p.y) === zoneIdAt(home.x, home.y) && !ctx.tiles.blocked(Math.floor(p.x), Math.floor(p.y), p.level);
+  const straight = (a: Pos, b: Vec, home: Pos): boolean => {
     const n = Math.ceil(distance(a, b) * 2);
-    for (let i = 1; i <= n; i++) if (!free({ x: a.x + (deltaX(a.x, b.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n, level: a.level })) return false;
+    for (let i = 1; i <= n; i++) if (!free({ x: a.x + (deltaX(a.x, b.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n, level: a.level }, home)) return false;
     return true;
   };
   function walk(c: CharacterDef, e: Entity, his: NonNullable<ReturnType<typeof here.get>>, dt: number): void {
@@ -61,7 +64,7 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
       const goal = { x: his.home.x + Math.cos(turn) * ((min + max) / 2), y: his.home.y + Math.sin(turn) * ((min + max) / 2) };
       if (distance(e.pos, goal) < 2) return;
       // In straight lines from one corner to the next: the point in view that is the nearest to where he goes.
-      const steps = [goal, ...Array.from({ length: 12 }, (_, i) => ({ x: e.pos.x + Math.cos((i * Math.PI) / 6) * 5, y: e.pos.y + Math.sin((i * Math.PI) / 6) * 5 }))].filter((p) => straight(e.pos, p));
+      const steps = [goal, ...Array.from({ length: 12 }, (_, i) => ({ x: e.pos.x + Math.cos((i * Math.PI) / 6) * 5, y: e.pos.y + Math.sin((i * Math.PI) / 6) * 5 }))].filter((p) => straight(e.pos, p, his.home));
       const to = steps.toSorted((a, b) => distance(a, goal) - distance(b, goal))[0];
       if (!to || distance(to, goal) >= distance(e.pos, goal)) return;
       his.to = to;
@@ -72,7 +75,7 @@ export function people(ctx: ServerContext, engine: Engine): { spawn(c: Character
     const k = left <= step ? 1 : step / left;
     const to = { x: e.pos.x + deltaX(e.pos.x, his.to.x) * k, y: e.pos.y + (his.to.y - e.pos.y) * k };
     const dir = Math.round((Math.atan2(to.y - e.pos.y, deltaX(e.pos.x, to.x)) / (2 * Math.PI)) * 256) & 255;
-    if (!free({ ...to, level: e.pos.level }) || !ctx.entities.move(e, to)) {
+    if (!free({ ...to, level: e.pos.level }, his.home) || !ctx.entities.move(e, to)) {
       delete his.to;
       return;
     }

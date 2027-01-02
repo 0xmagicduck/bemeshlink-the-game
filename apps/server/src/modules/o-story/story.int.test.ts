@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
-import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, dayFraction, distance, lonLatToTile } from '@bml/shared';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { type I18nText, type Pos, type ServerMessages, type Vec, ZONE_TILES, dayFraction, distance, lonLatToTile, zoneIdAt } from '@bml/shared';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
 import { type Game, TestClient, startGame } from '../../core/testing.ts';
@@ -23,6 +23,9 @@ const notes = (c: TestClient): I18nText[] => c.log.filter((m) => m.name === 'not
 const noted = (c: TestClient, key: string, ms?: number): Promise<I18nText> => c.until(key, () => notes(c).find((t) => t.key === key), ms);
 const last = <K extends keyof ServerMessages>(c: TestClient, name: K): ServerMessages[K] | undefined => c.log.findLast((m) => m.name === name)?.data as ServerMessages[K] | undefined;
 const asks = (c: TestClient, story: string, step: string): Promise<unknown> => c.until(`${story} asks`, () => last(c, 'story.choices')?.list.some((s) => s.story === id(story) && s.step === step));
+const offered = (c: TestClient, story: string): string[] => last(c, 'story.choices')?.list.find((s) => s.story === id(story))?.choices.map((x) => x.key) ?? [];
+/** What he sees of this structure: the client of the tests does not keep what things are. */
+const sees = (c: TestClient, structure: string): number | undefined => [...c.entities.keys()].find((i) => ctx.some((x) => x.entities.get(i)?.def === content.structures.need(structure).id));
 const choose = (c: TestClient, story: string, step: string, choice: string): void => c.send('story.choose', { story: id(story), step, choice });
 /** Things are given and the notebook is told at once: one turn of the server is enough. */
 const settled = async (c: TestClient): Promise<void> => {
@@ -74,7 +77,7 @@ test('the first hour: a night, a set, the Carrier, a voice, a box, an answer', a
   expect(distance(at, ada.pos)).toBeGreaterThan(50);
   await goTo(ada, at);
   await asks(ada, 'first-night', 'answer');
-  const box = await ada.until('the box', () => [...ada.entities.values()].find((e) => e.kind === 'structure'));
+  const box = await ada.until('the box', () => sees(ada, 'watch-relay'));
   expect(box).toBeTruthy();
   choose(ada, 'first-night', 'answer', 'knock');
   await ada.until('the quartz', () => ada.count(item('quartz-oscillator')) === 1);
@@ -121,7 +124,7 @@ test('nothing is given on the word of the client, nor twice, nor from afar', asy
   choose(bob, 'bus-stop', 's3', 'bench');
   await noted(bob, 'story.bus-stop.bench.end');
   // What one decides, the other sees.
-  await eve.until('the bench', () => [...eve.entities.values()].filter((e) => e.kind === 'structure').length === 1);
+  await eve.until('the bench', () => sees(eve, 'road-bench') !== undefined && sees(eve, 'sign-route') === undefined);
   await settled(bob);
   expect(bob.count(item('plank'))).toBe(0);
   expect(life(bob).standing.gleaners).toBe(6);
@@ -251,6 +254,97 @@ test('a region leaves one half of a page, and its neighbour the other', async ()
 }, 120_000);
 
 // Before anybody calls Marthe elsewhere by hand: she is in one place only.
+test('the way is said again as he walks, something marks the place, and an answer opens with what it asks for', async () => {
+  const zoe = await TestClient.guest(game.ports[0]!, middle(8600), 'Zoé');
+  await zoe.command('story', 'done', 'first-night', 'name');
+  await zoe.command('story', 'start', 'goat');
+  await zoe.command('give', item('hay'), 5);
+  await placed(zoe, 'goat');
+  const from = { ...zoe.pos };
+  await zoe.command('story', 'at', 'goat', 150, 0);
+  const way = (): string[] => last(zoe, 'story.choices')?.list.flatMap((s) => s.choices.filter((c) => c.key === 'way').flatMap((c) => c.text.params.map((p) => String(p.value.v)))) ?? [];
+  await zoe.until('the way', () => way().join() === 'story.dir.e,story.far.2,sign.goat');
+  // A little further, the words still hold; half-way, they no longer do.
+  await goTo(zoe, { x: from.x + 110, y: from.y + 10 });
+  await zoe.until('nearer', () => way()[1] === 'story.far.1');
+  const seen = (): number | undefined => sees(zoe, 'sign-goat');
+  await zoe.until('the goat', () => seen() !== undefined);
+  // Gone past it: he asks, and it is behind him.
+  await goTo(zoe, { x: from.x + 185, y: from.y });
+  choose(zoe, 'goat', 's2', 'way');
+  await zoe.until('behind', () => way()[0] === 'story.dir.w');
+  await goTo(zoe, { x: from.x + 150, y: from.y + 4 });
+  await asks(zoe, 'goat', 's3');
+  expect(offered(zoe, 'goat')).toEqual(['free', 'tell']);
+  choose(zoe, 'goat', 's3', 'lead');
+  expect((await zoe.next('toast', (t) => t.text.key === 'story.missing')).text.params).toEqual([{ key: 'item', value: { t: 'item', v: item('rope') } }]);
+  await zoe.command('give', item('rope'), 1);
+  await zoe.until('he may lead her', () => offered(zoe, 'goat').includes('lead'));
+  const at = ctx.find((c) => c.entities.get(seen()!) && !c.entities.get(seen()!)!.ghost)!;
+  const me = { id: zoe.id, player: zoe.id };
+  expect(at.allowed('attack', me, at.entities.get(seen()!)!)).toBe('story.notYours');
+  choose(zoe, 'goat', 's3', 'lead');
+  await noted(zoe, 'story.goat.lead.end');
+  await zoe.until('she is gone', () => seen() === undefined);
+  await zoe.close();
+}, 90_000);
+
+test('what is done across a border counts, and begins a story where it was done', async () => {
+  const kai = await TestClient.guest(game.ports[0]!, middle(8620), 'Kaï');
+  await kai.command('story', 'done', 'first-night', 'name');
+  await settled(kai);
+  const away = ctx.find((c) => !c.players.get(kai.id))!;
+  const at = { ...middle(8621), level: 0 };
+  away.events.emit('mob.killed', { mob: 'old-tusker', boss: true, killer: kai.id, at });
+  await asks(kai, 'tusker', 's1');
+  expect(life(kai).run.tusker!.at).toEqual(at);
+  // What he lays down there is there, and not at home.
+  choose(kai, 'tusker', 's1', 'bury');
+  await kai.next('toast', (t) => t.text.key === 'story.notThere');
+  const foe = content.mobs.list.find((m) => m.faction && content.factions.get(m.faction));
+  if (foe) {
+    const before = life(kai).standing[foe.faction!] ?? content.factions.need(foe.faction!).start;
+    away.events.emit('mob.killed', { mob: foe.key, boss: false, killer: kai.id, at });
+    await kai.until('they have heard', () => life(kai).standing[foe.faction!] === before - 3);
+  }
+  await kai.close();
+}, 60_000);
+
+test('the notebook is read in the order of the days, whatever the process that wrote it', async () => {
+  const noa = await TestClient.guest(game.ports[0]!, middle(8640), 'Noa');
+  await settled(noa);
+  // The later the note, the lower its number.
+  for (let i = 0; i < 70; i++) await game.cores[0]!.db.query('INSERT INTO story_notes (id, player_id, at, text) VALUES ($1, $2, $3, $4)', [9_000_000_000 - i, noa.id, 1_000_000 + Math.floor(i / 2), { key: `n${i}`, params: [] }]);
+  await game.cores[0]!.db.query("DELETE FROM story_notes WHERE player_id = $1 AND text->>'key' LIKE 'story%'", [noa.id]);
+  noa.send('notebook.read', {});
+  const first = await noa.next('notebook');
+  noa.send('notebook.read', { before: first.entries.at(-1)!.id });
+  const second = await noa.next('notebook');
+  const all = [...first.entries, ...second.entries].filter((e) => e.text.key.startsWith('n'));
+  expect(all.map((e) => e.at)).toEqual(all.map((e) => e.at).toSorted((a, b) => b - a));
+  expect(new Set(all.map((e) => e.id)).size).toBe(70);
+  expect([first.more, second.more]).toEqual([true, false]);
+  await noa.close();
+}, 60_000);
+
+test('on his own land, one clears what a story left; a passer-by does not', async () => {
+  const uma = await TestClient.guest(game.ports[0]!, middle(8660), 'Uma');
+  await settled(uma);
+  const at = ctx.find((c) => c.players.get(uma.id))!;
+  const p = at.players.get(uma.id)!;
+  const spot = { ...p.pos, x: p.pos.x + 3 };
+  const cairn = at.entities.spawn({ kind: 'structure', def: content.structures.need('cairn').id, pos: spot, comps: { hp: { now: 200, max: 200 }, build: { rot: 0, tier: 1, decay: 0, access: 'everyone' } } })!;
+  const box = at.entities.spawn({ kind: 'structure', def: content.structures.need('watch-relay').id, pos: { ...spot, y: spot.y + 2 }, comps: { hp: { now: 200, max: 200 } } })!;
+  expect(at.allowed('structure.remove', p, cairn)).toBe('story.notYours');
+  let owner = uma.id;
+  at.answer('claim', () => ({ entity: 1, owner }));
+  expect(at.allowed('structure.remove', p, cairn)).toBeUndefined();
+  expect(at.allowed('structure.remove', p, box)).toBe('story.notYours');
+  owner = 1;
+  expect(at.allowed('structure.remove', p, cairn)).toBe('story.notYours');
+  await uma.close();
+}, 60_000);
+
 test('a character lives in his town from the day somebody comes near it', async () => {
   const pia = await TestClient.guest(game.ports[0]!, lonLatToTile({ lon: 4.87, lat: 50.46 }), 'Pia');
   const home = await pia.until('the home of Marthe', () => ctx[0].replica('storyHome').get('marthe'), 30_000);
@@ -311,15 +405,66 @@ test('requests say what is true, and stop when it is not', async () => {
   await asks(ivy, 'silent-relay', 's3');
   choose(ivy, 'silent-relay', 's3', 'tend');
   await ivy.until('alive again', () => ctx[0].replica('storyRelay').get(relay.zone)?.dry === false);
+  // Another one, five cells away, while this one is well: he is sent there, and no new box is planted under his feet.
+  const before = [...ctx[0].replica('storyRelay').values()].length;
+  const far = middle(8525);
+  await ctx[0].service('story').call('relay', { zone: zoneIdAt(far.x, far.y), at: far });
+  const other = zoneIdAt(far.x, far.y);
+  ctx[1].mail({ service: 'story' }, 'story.tend', { at: far, dry: true });
+  await ivy.until('the other is dry', () => ctx[0].replica('storyRelay').get(other)?.dry);
+  await ivy.command('give', item('voltaic-pile'), 2);
+  await ivy.command('story', 'forget', 'silent-relay');
+  await ivy.command('story', 'start', 'silent-relay');
+  const there = await placed(ivy, 'silent-relay');
+  expect(distance(there, far)).toBeLessThan(5);
+  await goTo(ivy, there);
+  await asks(ivy, 'silent-relay', 's3');
+  choose(ivy, 'silent-relay', 's3', 'tend');
+  await ivy.until('both alive', () => ctx[0].replica('storyRelay').get(other)?.dry === false);
+  expect([...ctx[0].replica('storyRelay').values()]).toHaveLength(before + 1);
+  // What was done to the box is in the database with everything else.
+  await Promise.all(game.cores.map((c) => c.persistence.flush()));
+  const { rows } = await game.cores[0]!.db.query<{ tended_at: string }>('SELECT tended_at FROM story_relays WHERE zone_id = $1', [other]);
+  expect(Number(rows[0]!.tended_at)).toBeGreaterThan(ctx[0].clock.now() - 60 * 60_000);
   expect(life(ivy).done['silent-relay']).toBeUndefined();
   await ivy.close();
 }, 90_000);
+
+test('thirty boxes that wake up together learn to speak one after the other', async () => {
+  const said: { zone: number; at: number }[] = [];
+  const spies = game.cores.map((c) => {
+    const real = c.bus.broadcast.bind(c.bus);
+    return vi.spyOn(c.bus, 'broadcast').mockImplementation((kind, data) => {
+      if (kind === 'lot:story.said') said.push({ zone: (data as { zone: number }).zone, at: performance.now() });
+      real(kind, data);
+    });
+  });
+  const spots = Array.from({ length: 30 }, (_, i) => middle(8690 + (i % 6) * 3, 5490 + Math.floor(i / 6) * 3));
+  const boxes = new Set<number>();
+  for (const at of spots) {
+    await ctx[0].service('story').call('relay', { zone: zoneIdAt(at.x, at.y), at });
+    boxes.add(zoneIdAt(at.x, at.y));
+  }
+  const ear = middle(8697, 5496);
+  const began = performance.now();
+  for (let i = 0; i < 8; i++) {
+    ctx[0].service('story').cast('listen', { zone: zoneIdAt(ear.x, ear.y), player: 1, wanted: [] });
+    await wait(1000);
+  }
+  for (const s of spies) s.mockRestore();
+  const heard = said.filter((x) => boxes.has(x.zone) && x.at > began);
+  expect(new Set(heard.map((x) => x.zone)).size).toBeGreaterThanOrEqual(5);
+  for (const { at } of heard) expect(heard.filter((x) => x.at >= at && x.at < at + 900).length).toBeLessThanOrEqual(1);
+}, 60_000);
 
 test('chapters open for everybody when cities are linked, and the last one is a vote of stations, not of accounts', async () => {
   const heard: string[][] = [[], []];
   ctx.forEach((c, i) => c.events.on('chapter.opened', ({ chapter }) => heard[i]!.push(chapter)));
   const home = middle(8540);
-  const jon = await TestClient.guest(game.ports[0]!, home, 'Jon');
+  const keeps = (): number => game.cores.findIndex((c) => c.services.running().some((s) => s.name === 'story'));
+  await expect.poll(keeps, { timeout: 20_000 }).toBeGreaterThanOrEqual(0);
+  const host = keeps();
+  const jon = await TestClient.guest(game.ports[1 - host]!, home, 'Jon');
   await jon.until('the first chapter', () => last(jon, 'chapter.state')?.chapters[0]?.state === 'open');
   await jon.command('story', 'cities', 1);
   await noted(jon, 'story.chapter.opened');
@@ -330,7 +475,21 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   // The last one waits for a whole day and night.
   await wait(2500);
   expect(last(jon, 'chapter.state')!.chapters[5]!.state).toBe('closed');
-  await jon.command('clock', 1, 24 * 60 + 5);
+  await jon.command('clock', 1, 60);
+  await wait(1500);
+  // Half-way through, whoever keeps the chapters changes: the night is not begun again.
+  await Promise.all(game.cores.map((c) => c.persistence.flush()));
+  const since = async (): Promise<unknown> => (await game.cores[0]!.db.query("SELECT held_since FROM story_chapters WHERE key = 'choice'")).rows[0]?.held_since;
+  const held = await since();
+  expect(Number(held)).toBeGreaterThan(0);
+  await game.cores[host]!.stop();
+  await game.start(host);
+  ctx[host] = createContext(game.cores[host]!, 'o-story');
+  await jon.command('story', 'cities', 15);
+  await wait(3000);
+  await Promise.all(game.cores.map((c) => c.persistence.flush()));
+  expect(await since()).toBe(held);
+  await jon.command('clock', 1, 65);
   await jon.until('the choice', () => last(jon, 'chapter.state')?.chapters[5]?.state === 'open', 30_000);
 
   const chapter = content.chapters.need('choice');
@@ -346,12 +505,17 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   await kim.next('toast', (t) => t.text.key === 'story.noStation');
   jon.send('chapter.vote', { chapter: chapter.id, option: 'burn', node: one });
   await jon.next('toast', (t) => t.text.key === 'story.voteRefused');
+  const read = ctx.map((c) => vi.spyOn(c.db, 'query'));
   for (const node of [one, two]) {
     jon.send('chapter.vote', { chapter: chapter.id, option: 'keep', node });
     await jon.next('toast', (t) => t.text.key === 'story.voted');
   }
+  // The same station ten times over: it has spoken, and nobody else pays for it.
+  for (let i = 0; i < 10; i++) jon.send('chapter.vote', { chapter: chapter.id, option: i % 2 ? 'keep' : 'relight', node: one });
+  await jon.next('toast', (t) => t.text.key === 'story.voteSoon');
   // Two stations in one cell are one place.
   await jon.until('one voice', () => last(jon, 'chapter.state')?.chapters[5]?.vote?.stations === 1);
+  expect(read.flatMap((q) => q.mock.calls).filter(([sql]) => String(sql).includes('FROM story_votes WHERE player_id'))).toEqual([]);
   expect(last(jon, 'chapter.state')!.chapters[5]!.vote).toMatchObject({ mine: 'keep', shares: [{ option: 'relight', percent: 0 }, { option: 'keep', percent: 100 }] });
   // Too few stations: the days go by and nothing is decided.
   await jon.command('clock', 1, 85 * 24 * 60);
@@ -360,7 +524,7 @@ test('chapters open for everybody when cities are linked, and the last one is a 
   const { rows } = await game.cores[0]!.db.query<{ zone_id: string }>('SELECT zone_id FROM entities WHERE id = $1', [one]);
   const zone = Number(rows[0]!.zone_id);
   for (let i = 1; i <= 12; i++) {
-    await game.cores[0]!.db.query('INSERT INTO zones SELECT (jsonb_populate_record(z, $2)).* FROM zones z WHERE id = $1', [zone, { id: zone + i * 40 }]);
+    await game.cores[0]!.db.query('INSERT INTO zones SELECT (jsonb_populate_record(z, $2)).* FROM zones z WHERE id = $1 ON CONFLICT DO NOTHING', [zone, { id: zone + i * 40 }]);
     await game.cores[0]!.db.query("INSERT INTO entities (id, zone_id, kind, def, x, y) VALUES ($1, $2, 'structure', $3, 0, 0)", [-i, zone + i * 40, content.structures.need('repeater').id]);
     await game.cores[0]!.db.query("INSERT INTO story_votes (chapter, node_id, player_id, option, at) VALUES ('choice', $1, $2, 'keep', 1)", [-i, -i]);
   }

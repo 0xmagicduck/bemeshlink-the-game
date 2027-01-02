@@ -8,8 +8,6 @@ declare module '@bml/shared/registry' {
     listen: [{ zone: number; player: number; wanted: Wanted[] }, void];
     /** This zone is lived in: whoever has his town around needs a home. */
     near: [{ zone: number }, void];
-    /** Somebody has changed the batteries of the relay near this zone, or taken them. */
-    tend: [{ zone: number; dry: boolean }, void];
   }
   interface Replicas {
     /** Key: zone. `dry`: nobody has changed its batteries. */
@@ -26,15 +24,21 @@ declare module '@bml/shared/registry' {
     'story.fragment': { fragment: string; from: string };
     /** Test mode: see the command `story`. */
     'story.test': { args: string[] };
+    /** What he did in a zone that is not his: a kill across a border, the other side of a trade. */
+    'story.fact': { name: string; data: object };
     'story.ask': { player: number; name: string; mine: string; theirs: string };
   }
   interface Mail {
     /** To the zone of `at`, by lot O: what a choice leaves there. */
     'story.spawn': { at: Pos; structure?: string; mob?: string; qty: number };
+    /** To the service, by lot O: somebody has changed the batteries of the relay at `at`, or taken them. */
+    'story.tend': { at: Vec; dry: boolean };
   }
   interface BusMessages {
     /** A character has just spoken on a relay. `story`: the one he was asking about. */
     'story.said': { zone: number; character: string; story?: string };
+    /** Somebody looks for the place of his story: what marks it stands there for a few seconds more, or is gone. */
+    'story.sign': { what: string; at: Pos; gone: boolean };
     /** Test mode: so many cities linked. */
     'story.cities': { total: number };
   }
