@@ -1,8 +1,9 @@
 import { type Browser, type Page, expect, test } from '@playwright/test';
-import { content } from '../../packages/content/src/index.ts';
+import { content, tileSolid } from '../../packages/content/src/index.ts';
 import { TEXTS } from '../../packages/content/src/o-story/index.ts';
-import type { Vec } from '../../packages/shared/src/index.ts';
-import { BRUSSELS, openNear } from '../a-world/ground.ts';
+import { type Vec, ZONE_TILES, distance, indexInZone, zoneIdAt, zoneOrigin } from '../../packages/shared/src/index.ts';
+import { WINDS, bearing, stale } from '../../packages/shared/src/rules/o-story/index.ts';
+import { BRUSSELS, groundAt, openNear } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
@@ -137,6 +138,9 @@ test('two halves of a page, held by two people, make a page', async ({ browser }
   await bea.page.getByRole('button', { name: /^Rapprocher avec/ }).click();
   await expect(cyr.page.getByText(/tient l’autre moitié/).last()).toBeVisible();
   await shot(cyr, '1440-asked');
+  // Nothing has to be pressed twice: whoever asked sees that he has asked.
+  await expect(bea.page.getByRole('button', { name: /regarde votre moitié$/ })).toBeDisabled();
+  await shot(bea, '390-waiting');
   await cyr.page.getByRole('button', { name: 'Rapprocher les pages' }).click();
   for (const p of [bea, cyr]) {
     await expect(p.page.getByText('Chaque ligne s’arrête au milieu.')).toHaveCount(0);
@@ -167,6 +171,83 @@ test('what one decides, another finds on his way', async ({ browser }) => {
   await expect(eve.page.getByText(content.structures.need('road-bench').desc!.fr)).toBeVisible();
   await shot(eve, '390-bench');
   for (const p of [dan, eve]) await p.page.context().close();
+});
+
+/** Keys of each side of the sky, as the notebook says it. */
+const KEYS = { e: ['ArrowRight'], se: ['ArrowRight', 'ArrowDown'], s: ['ArrowDown'], sw: ['ArrowLeft', 'ArrowDown'], w: ['ArrowLeft'], nw: ['ArrowLeft', 'ArrowUp'], n: ['ArrowUp'], ne: ['ArrowRight', 'ArrowUp'] };
+/** Nearest place from which the words alone lead `far` away with nothing in the way: the same walk, on the ground of the map. */
+async function wayNear(at: Vec, far: Vec): Promise<Vec> {
+  const surface = await groundAt(at.x, at.y);
+  const origin = zoneOrigin(zoneIdAt(at.x, at.y));
+  const free = (p: Vec): boolean =>
+    [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => {
+      const i = indexInZone(Math.floor(p.x - origin.x) + dx, Math.floor(p.y - origin.y) + dy);
+      const ground = content.grounds.byId(surface.ground[i]!)!;
+      return !tileSolid(surface.ground[i]!, surface.objects[i]!) && !ground.water && !ground.cover;
+    }));
+  const leads = (from: Vec): boolean => {
+    const to = { x: from.x + far.x, y: from.y + far.y };
+    let me = from;
+    let way = { ...bearing(me, to), d: distance(me, to) };
+    while (distance(me, to) > 8) {
+      const a = (WINDS.indexOf(way.dir.slice('story.dir.'.length) as (typeof WINDS)[number]) * Math.PI) / 4;
+      me = { x: me.x + Math.cos(a), y: me.y + Math.sin(a) };
+      if (!free(me)) return false;
+      if (stale(way.d, distance(me, to))) way = { ...bearing(me, to), d: distance(me, to) };
+    }
+    return true;
+  };
+  const starts: Vec[] = [];
+  for (let y = 40; y < ZONE_TILES - 40; y += 2) for (let x = 40; x < ZONE_TILES - 40; x += 2) starts.push({ x: origin.x + x + 0.5, y: origin.y + y + 0.5 });
+  const found = starts.toSorted((a, b) => distance(a, at) - distance(b, at)).find((p) => free(p) && leads(p));
+  if (!found) throw new Error('no free way');
+  return found;
+}
+test('with the words of the notebook and his own legs, he finds the place', async ({ browser }) => {
+  const ida = await someone(browser, DESK);
+  const { page } = ida;
+  const far = { x: 30, y: -14 };
+  const from = await wayNear(BRUSSELS, far);
+  await ida.teleport(from);
+  await ida.command('weather', 'clear', 0);
+  await ida.command('story', 'done', 'first-night', 'name');
+  await ida.command('story', 'start', 'goat');
+  await ida.command('give', item('hay'), 5);
+  await expect(page.getByText(start('story.goat.s2'))).toBeVisible({ timeout: 60_000 });
+  // The place the map has chosen may be behind a river: this one is at the end of a meadow.
+  await ida.command('story', 'at', 'goat', far.x, far.y);
+  const line = page.locator('.story-line');
+  await expect(line).toContainText('D’ici, c’est');
+  await shot(ida, '1440-way');
+  const answer = page.locator('.story-line', { hasText: start('story.goat.s3') });
+  let held: string[] = [];
+  const hold = async (next: string[]): Promise<void> => {
+    for (const k of held.filter((x) => !next.includes(x))) await page.keyboard.up(k);
+    for (const k of next.filter((x) => !held.includes(x))) await page.keyboard.down(k);
+    held = next;
+  };
+  for (const end = Date.now() + 90_000; !(await answer.isVisible()); ) {
+    expect(Date.now(), `lost at ${JSON.stringify(await ida.position())}`).toBeLessThan(end);
+    const said = (await line.textContent()) ?? '';
+    const wind = Object.keys(KEYS).find((w) => said.includes(`${words(`story.dir.${w}`)},`)) as keyof typeof KEYS | undefined;
+    if (wind && said.startsWith('D’ici')) await hold(KEYS[wind]);
+    await page.waitForTimeout(100);
+  }
+  await hold([]);
+  await shot(ida, '1440-goat');
+  await notebook(page);
+  // What he may not do yet says what it lacks, and opens as soon as he has it.
+  const lead = page.getByRole('button', { name: words('story.goat.lead.say') });
+  await expect(lead).toBeDisabled();
+  await expect(lead).toContainText('1 × Cordage');
+  await shot(ida, '1440-missing');
+  await page.setViewportSize(PHONE);
+  await shot(ida, '390-missing');
+  await ida.command('give', item('rope'), 1);
+  await expect(lead).toBeEnabled();
+  await lead.click();
+  await expect(page.getByText(words('story.goat.lead.end'))).toBeVisible();
+  await page.context().close();
 });
 
 test('somebody in the flesh: his words, a question, a task', async ({ browser }) => {
