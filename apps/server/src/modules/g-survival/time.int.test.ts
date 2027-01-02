@@ -96,6 +96,7 @@ test('an installation across two zones spends each hour once', async () => {
   await c.until('off', () => c.entities.get(other)?.comps.power?.on === false);
   expect(world.built(bank).links).toContain(lamp);
   world.built(bank).chargeWh = 1800;
+  world.touch(bank);
   await leave(c, edge);
   await c.command('clock', 1, 30 * 60);
   await c.command('tp', edge.x - 75, edge.y);
@@ -133,6 +134,7 @@ test('a workshop drinks as long as it works, not until somebody comes back', asy
   const bench = await place(c, 'electronics-bench', 2);
   world.built(bank).chargeWh = 1800;
   world.built(bench).jobs = [{ recipe: 'small-parts', times: 1, unitMs: 34_000, startedAt: ctx.clock.now(), by: c.id }];
+  world.touch(bench);
   // The radio is told when it stops too.
   const { load } = ctx.ask('power', { entity: bench })!;
   expect([load.drawW, load.fuel]).toEqual([0, [{ w: -40, until: expect.any(Number) as number }]]);
