@@ -8,6 +8,7 @@ import type { Action, ClientContext, ClientEntity } from '../../core/api.ts';
 import { Button, Crease, Empty, Field, List, Progress, Tabs } from '../../core/kit.tsx';
 import type { edit } from './edit.tsx';
 import { type Model, defOf } from './model.ts';
+import { contours } from './relief.ts';
 import { fr } from './texts.ts';
 
 const HOUSE = 'M4 11l8-7 8 7v9h-5v-6H9v6H4z';
@@ -19,17 +20,28 @@ const WORDS = [15, 35, 60, 85];
 const WRITES = new Set(['write', 'display', 'radio']);
 type Shown = NonNullable<ClientEntity['comps']['display']>;
 type ContactCard = ServerMessages['radio.cards']['cards'][number];
+type Place = { fr: string; en: string; kind: string; x: number; y: number };
+/** One picture of the atlas names the sheets around: four by four of them. */
+const SHEETS = 4;
+const NAMES_ZOOM = ZONE_ZOOM - 2;
+const TOWNS = new Set(['city', 'town', 'village']);
+/** Letters one may still copy on a wall. */
+const LETTERS = 12;
 type Guest = ServerMessages['home.rights']['list'][number];
 
-/** The room, the guests, and what hangs on the walls. */
 /** One does not play a clock. */
 const VERB: Record<string, string> = { 'longcase-clock': 'home.wind', 'horn-gramophone': 'home.wind', 'tea-set': 'home.pour', 'wind-chime': 'home.ring', 'morse-trainer': 'home.tap' };
+
+/** The room, the guests, and what hangs on the walls. */
 export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof edit>): void {
   const { t } = ctx;
   const room = signal<ServerMessages['home.room']['room']>(undefined);
   const home = signal<ServerMessages['home.rights'] | undefined>(undefined);
   const tab = signal('room');
-  ctx.on('home.room', (e) => void (room.value = e.room));
+  ctx.on('home.room', (e) => {
+    room.value = e.room;
+    m.rights.value = e.rights;
+  });
   ctx.on('home.rights', (e) => void (home.value = e));
 
   // ---- The room --------------------------------------------------------------------------------------------------------
@@ -119,6 +131,13 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   ctx.on('home.memories', (e) => void (memories.value = e));
   ctx.on('fragment.list', ({ list }) => void (fragments.value = list.flatMap((f) => (f.readable ? [f.fragment] : []))));
   ctx.on('home.notes', (e) => void (book.value = e));
+  /** What was heard since the game was opened: enough for the letter one has just read. */
+  const letters = signal<{ id: number; text: string; from: string }[]>([]);
+  ctx.on('radio.message', ({ id, from, text }) => {
+    // With holes, or in the code of a machine, it is not a letter.
+    if (!text.length || text.some((part) => part.t !== 'said')) return;
+    letters.value = [{ id, from, text: text.map((part) => (part.t === 'said' ? part.v : '')).join(' ') }, ...letters.peek()].slice(0, LETTERS);
+  });
   ctx.on('radio.cards', (e) => {
     const known = new Map([...cards.peek(), ...e.cards].map((c) => [c.id, c]));
     cards.value = [...known.values()].toSorted((a, b) => b.at - a.at);
@@ -126,15 +145,45 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
   const look = (e: ClientEntity): void => {
     thing.value = e.id;
     book.value = undefined;
-    if (shows(e) && mine(e)) ctx.send('radio.cards', {});
+    if (shows(e) && m.mine(e)) ctx.send('radio.cards', {});
     ctx.send('home.notes', { entity: e.id });
     ctx.ui.open('q-homes.wall');
   };
   const shows = (e: ClientEntity): boolean => defOf(e)?.furniture?.use === 'display';
-  /** One can only know of oneself: the server has the last word for those who were given the right. */
-  const mine = (e: ClientEntity): boolean => e.comps.build?.owner === ctx.state.me.peek()?.id || !!post();
   const creature = (id: number) => content.bosses.byId(id) ?? content.mobs.byId(id);
-  const cellName = (cell: number): string => t('home.sheet', { x: cell % WORLD_ZONES, y: Math.floor(cell / WORLD_ZONES) });
+  // ---- What a walked sheet is called: the nearest place the atlas names, and on which side of it
+  const places = signal<ReadonlyMap<string, readonly Place[]>>(new Map());
+  const asked = new Set<string>();
+  const sheetOf = (cell: number): { key: string; x: number; y: number } => {
+    const [x, y] = [cell % WORLD_ZONES, Math.floor(cell / WORLD_ZONES)];
+    return { key: `${NAMES_ZOOM}/${Math.floor(x / SHEETS)}/${Math.floor(y / SHEETS)}`, x: ((x % SHEETS) + 0.5) / SHEETS, y: ((y % SHEETS) + 0.5) / SHEETS };
+  };
+  async function learn(key: string): Promise<void> {
+    if (asked.has(key)) return;
+    asked.add(key);
+    try {
+      const answer = await fetch(`/api/a-world/map/${key}.json`);
+      if (!answer.ok) throw new Error(String(answer.status));
+      const list = (await answer.json()) as Place[];
+      places.value = new Map([...places.peek(), [key, list]]);
+    } catch {
+      // The sheet keeps its number; asked again the next time one looks.
+      setTimeout(() => asked.delete(key), 5000);
+    }
+  }
+  const cellName = (cell: number): string => {
+    const s = sheetOf(cell);
+    const found = places.value.get(s.key);
+    if (!found) setTimeout(() => void learn(s.key));
+    const far = (p: Place): number => Math.hypot(p.x - s.x, p.y - s.y);
+    const [near] = (found ?? []).filter((p) => TOWNS.has(p.kind)).toSorted((a, b) => far(a) - far(b));
+    if (!near) return t('home.sheet', { x: cell % WORLD_ZONES, y: Math.floor(cell / WORLD_ZONES) });
+    const name = near[ctx.lang.value];
+    if (far(near) < 1 / SHEETS) return name;
+    const way = Math.round((Math.atan2(s.y - near.y, s.x - near.x) / Math.PI) * 4 + 8) % 8;
+    return t('home.sheetBy', { name, way: t(`home.way.${way}`) });
+  };
+  const Relief = ({ cell }: { cell: number }) => <canvas key={cell} class="hung-sheet" aria-hidden="true" width={96} height={72} ref={(c) => void c?.getContext('2d')!.drawImage(contours(cell, 96, 72), 0, 0)} />;
   const day = (at: number): string => new Date(at).toLocaleDateString(ctx.lang.value, { day: 'numeric', month: 'long' });
   const cardLine = (c: ContactCard): string => t('home.cardLine', { band: t(`home.band.${c.distance}`), date: day(c.at) });
   const spriteOf = (id: number): string => (content.items.byId(id) ? `items.${content.items.byId(id)!.key}` : `structures.${content.structures.byId(id)?.key}`);
@@ -143,7 +192,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     if (d.t === 'text') return <p class="hung-words">{d.v}</p>;
     if (d.t === 'card') return <><Picture sprite={spriteOf(d.card.equipment)} /><p class="hung-name" style={{ color: 'var(--text)' }}>{d.card.callsign}</p><p>{cardLine(d.card)}</p></>;
     if (d.t === 'trophy') return <><Picture sprite={`${content.bosses.byId(d.boss) ? 'bosses' : 'mobs'}.${creature(d.boss)?.key}`} /><p class="hung-name" style={{ color: 'var(--text)' }}>{ctx.name(creature(d.boss))}</p></>;
-    if (d.t === 'sheet') return <p class="hung-words">{cellName(d.cell)}</p>;
+    if (d.t === 'sheet') return <><Relief cell={d.cell} /><p class="hung-name" style={{ color: 'var(--text)' }}>{cellName(d.cell)}</p></>;
     return <p class="hung-words">{content.fragments.byId(d.fragment) ? t(content.fragments.byId(d.fragment)!.text) : t('home.fragment', { n: d.fragment })}</p>;
   };
   const Hang = ({ e }: { e: ClientEntity }) => {
@@ -165,6 +214,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
             <div><Button tone="primary" type="submit" disabled={!words.value.trim()}>{t('home.hang')}</Button></div>
           </form>
         </Crease>
+        {letters.value.length > 0 && <section><h3>{t('home.letters')}</h3><List label={t('home.letters')} rows={letters.value.map(({ id, text, from }) => ({ id, title: text, detail: from, onSelect: () => hang({ t: 'text', v: `${text.slice(0, 138 - from.length)}, ${from}` }) }))} /></section>}
         {cards.value.length > 0 && <section><h3>{t('home.cards')}</h3><List label={t('home.cards')} rows={cards.value.map((card) => ({ id: card.id, title: card.callsign, detail: cardLine(card), onSelect: () => hang({ t: 'card', card }) }))} /></section>}
         {memories.value.bosses.length > 0 && <section><h3>{t('home.trophies')}</h3><List label={t('home.trophies')} rows={memories.value.bosses.map((boss) => ({ id: boss, title: ctx.name(creature(boss)), onSelect: () => hang({ t: 'trophy', boss }) }))} /></section>}
         {fragments.value.length > 0 && <section><h3>{t('home.fragments')}</h3><List label={t('home.fragments')} rows={fragments.value.map((fragment) => ({ id: fragment, title: ctx.name(content.fragments.byId(fragment)), onSelect: () => hang({ t: 'fragment', fragment }) }))} /></section>}
@@ -176,7 +226,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     const text = useSignal('');
     const list = book.value?.entity === e.id ? book.value.notes : [];
     const me = ctx.state.me.value;
-    const host = mine(e);
+    const host = m.mine(e);
     const his = list.some((n) => n.from === me?.comps.name);
     const clear = async (): Promise<void> => {
       if (await ctx.ui.confirm({ title: t('home.clearAsk'), text: t('home.clearText'), confirm: t(host ? 'home.clearNotes' : 'home.takeNotes'), cancel: t('home.leave'), danger: true })) ctx.send('home.note', { entity: e.id, text: '' });
@@ -199,7 +249,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     void ctx.state.revision.value;
     const e = ctx.state.entities.get(thing.value);
     if (!e) return null;
-    const host = mine(e);
+    const host = m.mine(e);
     return (
       <>
         {shows(e) && (e.comps.display ? <div class="hung"><Hung d={e.comps.display} /></div> : <Empty title={t('home.bare')} text={t(host ? 'home.bareText' : 'home.bareGuest')} />)}
@@ -247,7 +297,7 @@ export function sheets(ctx: ClientContext, m: Model, crate: ReturnType<typeof ed
     if (use === 'radio' && ctx.state.readouts.peek().has('dial')) list.push({ label: 'home.desk', run: () => ctx.ui.open('radio') });
     if (use && WRITES.has(use) && def.category !== 'floor') list.push({ label: use === 'display' ? 'home.look' : 'home.book', run: () => look(e) });
     // One stands on a rug: it would be proposed at every step. The crate takes it.
-    if (def.furniture && def.category !== 'floor' && e.comps.build.owner === ctx.state.me.peek()?.id) list.push({ label: 'home.edit', run: () => crate.take(e) });
+    if (def.furniture && def.category !== 'floor' && m.mine(e)) list.push({ label: 'home.edit', run: () => crate.take(e) });
     return list;
   });
 }

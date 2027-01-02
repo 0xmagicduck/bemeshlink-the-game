@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { BRUSSELS, openNear } from '../a-world/ground.ts';
+import { BRUSSELS } from '../a-world/ground.ts';
 import { Player } from '../game.ts';
-import { Builder, give } from './house.ts';
+import { Builder, give, lawnNear } from './house.ts';
 
 test.skip(!!process.env.BML_E2E_URL, 'needs the test mode of the server');
 declare const bml: { world: { predicted: { level: number }; entities: Map<number, { comps: { name?: string; open?: boolean; paint?: { tint: number } }; shown: { x: number; y: number } }> } };
@@ -15,7 +15,7 @@ test('a house of two floors, furnished with the thumb; a friend gets a key and l
   await host!.enter();
   const { page } = host!;
   const shot = (what: string): Promise<Buffer> => page.screenshot({ path: info.outputPath(`home-${what}.png`) });
-  const at = await openNear(BRUSSELS, 6);
+  const at = await lawnNear(BRUSSELS, 6);
   await host!.teleport(at);
   const hands = new Builder(host!);
   const [x, y] = [Math.floor(at.x) - 3, Math.floor(at.y) - 3];

@@ -1,6 +1,6 @@
 import { content } from '@bml/content';
-import { type GroundDef, type ObjectDef, type Pos, ROOM_TILES, type StructureDef, footprint, roomAround, wrapX } from '@bml/shared';
-import { type Piece, type Want, parts } from '@bml/shared/rules/q-homes/comfort';
+import { type GroundDef, HOME_RIGHT, type ObjectDef, type Pos, ROOM_TILES, type StructureDef, footprint, roomAround, wrapX } from '@bml/shared';
+import { type Want, parts, pieceOf } from '@bml/shared/rules/q-homes/comfort';
 import { type Site, layerOf } from '@bml/shared/rules/q-homes/placing';
 import { TABLES } from '@bml/content/q-homes/index';
 import { signal } from '@preact/signals';
@@ -21,6 +21,10 @@ export function model(ctx: ClientContext) {
   const here = (): Pos | undefined => state.entities.get(state.me.peek()?.id ?? -1)?.shown;
   /** The part of the crate that is open, while one arranges. */
   const arranging = signal<string | undefined>(undefined);
+  /** What one may do on the land one stands on, bits of HOME_RIGHT: the server says it with the room. */
+  const rights = signal(0);
+  /** Mine to arrange: I made it, or this land lets me. */
+  const mine = (e: ClientEntity): boolean => e.comps.build?.owner !== undefined && (e.comps.build.owner === state.me.peek()?.id || (rights.value & HOME_RIGHT.decorate) !== 0);
   /** Where a roof hides what is under it. */
   const shut = { tiles: new Set<string>() };
   let covers = { revision: -1, by: new Map<string, ClientEntity[]>() };
@@ -67,14 +71,7 @@ export function model(ctx: ClientContext) {
       for (const e of at(t.x, t.y)) met.add(e);
       for (const e of at(t.x, t.y - 1)) if (!inside.has(spot(t.x, t.y - 1)) && defOf(e)?.furniture) met.add(e);
     }
-    const pieces = [...met].flatMap((e): Piece[] => {
-      const def = defOf(e)!;
-      if (def.roof || def.encloses) return [];
-      const { power } = e.comps;
-      const { furniture, light, slots, warmth, category } = def;
-      const plain = furniture ?? (category === 'bed' ? { style: '', use: 'sleep' as const, comfort: 6 } : warmth ? { style: '', use: 'heat' as const, comfort: 6, celsius: warmth } : category === 'storage' ? { style: '', use: 'store' as const, comfort: 2 } : undefined);
-      return [{ ...(plain && { furniture: plain }), ...(light && { light }), ...(slots && { slots }), table: TABLES.has(def.key), on: !power || (power.on && power.supplied) }];
-    });
+    const pieces = [...met].flatMap((e) => pieceOf(defOf(e)!, e.comps, TABLES.has(defOf(e)!.key)) ?? []);
     const people = [...state.entities.values()].filter((e) => e.kind === 'player' && inside.has(spot(Math.floor(e.shown.x), Math.floor(e.shown.y)))).length;
     return parts({ tiles: tiles.length, pieces, people, outside: 0, open: false });
   }
@@ -103,6 +100,6 @@ export function model(ctx: ClientContext) {
     const cost = costOf(def);
     return cost.length ? Math.min(...cost.map((c) => Math.floor(count(c.item) / c.qty))) : 0;
   };
-  return { here, arranging, shut, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
+  return { here, rights, mine, arranging, shut, times, at, tile, probe, site, wants, doorOpen, touched, count, costOf };
 }
 const PIECE = new Map(content.items.list.flatMap((i) => (i.places ? [[i.places, i.key] as const] : [])));

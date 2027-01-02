@@ -1,8 +1,9 @@
 import { content } from '@bml/content';
 import { distance } from '@bml/shared';
-import { Container, Sprite, Text } from 'pixi.js';
+import { Container, Sprite, Text, Texture } from 'pixi.js';
 import type { ClientContext, ClientEntity } from '../../core/api.ts';
 import { defOf } from './model.ts';
+import { contours } from './relief.ts';
 
 const ART = 32;
 /** From there one reads what is written on a wall. */
@@ -19,6 +20,16 @@ export function pieces(ctx: ClientContext): void {
     // A line is read on the map itself.
     return d.t === 'text' ? undefined : 'items.paper';
   };
+  const reliefs = new Map<number, Texture>();
+  function reliefOf(cell: number): Texture {
+    let found = reliefs.get(cell);
+    if (!found) {
+      found = Texture.from(contours(cell, 15, 12));
+      found.source.scaleMode = 'nearest';
+      reliefs.set(cell, found);
+    }
+    return found;
+  }
   // Same place as the other structures; the picture is pinned in the middle.
   scene.draw('structure', {
     create: () => {
@@ -33,10 +44,11 @@ export function pieces(ctx: ClientContext): void {
       const { paint } = e.comps;
       const texture = sprites.get(`structures.${defOf(e)!.key}${paint?.tint ? `.paint.${paint.tint}.0` : ''}`);
       if (body.texture !== texture) body.texture = texture;
+      const d = e.comps.display;
       const key = pictureOf(e);
       pinned.visible = !!key;
       if (!key) return;
-      const picture = sprites.get(key);
+      const picture = d?.t === 'sheet' ? reliefOf(d.cell) : sprites.get(key);
       if (pinned.texture === picture) return;
       pinned.texture = picture;
       pinned.scale.set(Math.min(1, 15 / Math.max(picture.width, picture.height)));
