@@ -84,8 +84,8 @@ export function claimTable(s: Survival, rights: () => Rights): Claims & { of(pla
     },
     /** His, those of his clan and of its allies, those shared with him: his own first. */
     async of(player) {
-      // A post planted a moment ago counts.
-      if (dirty.size) await ctx.flush();
+      // A post planted a moment ago counts, also while it is being written.
+      await ctx.flush();
       const { rows } = await ctx.db.query<Base & { clan: number | null; mine: boolean }>(
         `SELECT c.id, c.label, c.owner_id AS owner, p.name, c.x, c.y, c.radius, m.clan_id AS clan FROM claims c JOIN players p ON p.id = c.owner_id LEFT JOIN clan_members m ON m.player_id = c.owner_id
          WHERE c.owner_id = $1 OR $1 = ANY(c.shared_with) OR ($2::bigint IS NOT NULL AND m.clan_id IS NOT NULL AND (m.clan_id = $2 OR EXISTS (SELECT 1 FROM clan_relations r WHERE r.kind = 'alliance' AND ((r.a = $2 AND r.b = m.clan_id) OR (r.b = $2 AND r.a = m.clan_id)))))
