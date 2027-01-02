@@ -412,6 +412,12 @@ test('requests say what is true, and stop when it is not', async () => {
   const other = zoneIdAt(far.x, far.y);
   ctx[1].mail({ service: 'story' }, 'story.tend', { at: far, dry: true });
   await ivy.until('the other is dry', () => ctx[0].replica('storyRelay').get(other)?.dry);
+  // What becomes of the box is in the database with everything else.
+  const written = async (): Promise<number> => {
+    await Promise.all(game.cores.map((c) => c.persistence.flush()));
+    return Number((await game.cores[0]!.db.query<{ tended_at: string }>('SELECT tended_at FROM story_relays WHERE zone_id = $1', [other])).rows[0]!.tended_at);
+  };
+  expect(await written()).toBeLessThan(ctx[0].clock.now() - 60 * 60_000);
   await ivy.command('give', item('voltaic-pile'), 2);
   await ivy.command('story', 'forget', 'silent-relay');
   await ivy.command('story', 'start', 'silent-relay');
@@ -422,10 +428,7 @@ test('requests say what is true, and stop when it is not', async () => {
   choose(ivy, 'silent-relay', 's3', 'tend');
   await ivy.until('both alive', () => ctx[0].replica('storyRelay').get(other)?.dry === false);
   expect([...ctx[0].replica('storyRelay').values()]).toHaveLength(before + 1);
-  // What was done to the box is in the database with everything else.
-  await Promise.all(game.cores.map((c) => c.persistence.flush()));
-  const { rows } = await game.cores[0]!.db.query<{ tended_at: string }>('SELECT tended_at FROM story_relays WHERE zone_id = $1', [other]);
-  expect(Number(rows[0]!.tended_at)).toBeGreaterThan(ctx[0].clock.now() - 60 * 60_000);
+  expect(await written()).toBeGreaterThan(ctx[0].clock.now() - 60 * 60_000);
   expect(life(ivy).done['silent-relay']).toBeUndefined();
   await ivy.close();
 }, 90_000);
