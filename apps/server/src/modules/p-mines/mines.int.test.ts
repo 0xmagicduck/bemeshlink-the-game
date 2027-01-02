@@ -1,20 +1,21 @@
 import { content } from '@bml/content';
 import { type Pos, type ServerMessageName, type ServerMessages, type Vec, ZONE_TILES, chunkOf, regionOf, zoneIdAt, zoneOrigin } from '@bml/shared';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { ServerContext, ServiceHandle } from '../../core/api.ts';
+import type { ServerContext } from '../../core/api.ts';
 import { createContext } from '../../core/context.ts';
+import { ILLS } from '@bml/shared/rules/g-survival/index';
 import { PUSH_TILES, TILE_LITRES } from '@bml/shared/rules/p-mines/index';
 import { type Game, TestClient, plainWorld, startGame } from '../../core/testing.ts';
 import { flowOf } from './air.ts';
 
-/** Two processes, side by side; the border between them is the east side of every even column. Lots G, H and I are played by stand-ins. */
+/** Two processes, side by side; the border between them is the east side of every even column. These tests say themselves what current there is, whose land it is and who is at war: see `power.int.test.ts` for the real current. */
 let game: Game;
 let ada: TestClient;
 const contexts: ServerContext[] = [];
 const hurt: { target: number; kind: string; amount: number }[] = [];
 const fed = { load: { drawW: 0, supplyW: 2000, solarW: 0, windW: 0 }, answer: false };
-/** What the service of the clans would publish. */
-let clans: ServiceHandle;
+/** What the service of the clans would publish of a clan nobody founded. */
+const clans = { publish: (topic: 'member' | 'war', key: number, value: unknown) => game.cores[0]!.bus.broadcast('replica', { topic, key: String(key), value }) };
 const law: { owner?: number; /** First column of his land, everywhere otherwise */ from?: number; clan?: number; slot?: { startMinute: number; minutes: number } } = {};
 const item = (key: string): number => content.items.need(key).id;
 const ground = (key: string): number => content.grounds.need(key).id;
@@ -36,12 +37,13 @@ async function at(c: TestClient, pos: Pos): Promise<void> {
 }
 /** What stands there, once it does: a command answers before its effect has crossed to the process of the zone. */
 const built = (x: number, y: number, level: number) => ada.until('it stands', () => core({ x, y }).world.structuresAt(x, y, level)[0]);
-/** One dig, to its end. Answers what refused it, if something did. */
+/** One dig, to its end. Answers what refused it, if something did: a skill that grows says so too. */
 async function dig(c: TestClient, x: number, y: number, way: 'side' | 'down' | 'up' = 'side'): Promise<string | undefined> {
   c.log.length = 0;
   c.send('dig.start', { x, y, way });
-  await c.until('an end to it', () => c.log.some((m) => m.name === 'toast') || all(c, 'gather.state').some((s) => !s.active), 20_000);
-  return last(c, 'toast')?.text.key;
+  const refused = (): string | undefined => all(c, 'toast').findLast((m) => m.level === 'warning')?.text.key;
+  await c.until('an end to it', () => refused() || all(c, 'gather.state').some((s) => !s.active), 20_000);
+  return refused();
 }
 const room = (x: number, y: number, w: number, h: number, level: number, floor: string): void => {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) core({ x, y }).world.setTile({ x: x + i, y: y + j, level, ground: ground(floor), object: 0 });
@@ -61,10 +63,8 @@ beforeAll(async () => {
     const ctx = createContext(c, 'g-survival');
     contexts.push(ctx);
     ctx.onEffect('damage', (e, { kind, amount }) => void hurt.push({ target: e.id, kind, amount }));
-    ctx.answer('power', ({ entity }) => (fed.answer ? { installation: entity, chargeWh: 0, capacityWh: 100, load: fed.load, at: ctx.clock.now() } : undefined));
-    ctx.answer('claim', () => (law.owner === undefined ? undefined : { entity: 1, owner: law.owner, ...(law.clan && { clan: law.clan }) }));
-    const none = (): void => undefined;
-    ctx.defineService('clans', { start: (h) => void (clans = h), stop: none, methods: { 'war.score': none, 'claim.removed': none, forget: none } as never });
+    c.hooks.answers.set('power', (({ entity }: { entity: number }) => (fed.answer ? { installation: entity, chargeWh: 0, capacityWh: 100, load: fed.load, at: ctx.clock.now() } : undefined)) as never);
+    c.hooks.answers.set('claim', () => (law.owner === undefined ? undefined : { entity: 1, owner: law.owner, ...(law.clan && { clan: law.clan }) }));
     ctx.guard('tile.change', (p, { x }) => (law.owner !== undefined && law.owner !== p.id && x >= (law.from ?? 0) ? 'claim.notYours' : undefined));
   });
   ada = await TestClient.guest(game.ports[0]!, { x: origin(0).x + 100, y: origin(0).y + 100 });
@@ -74,6 +74,8 @@ afterAll(async () => {
   await game?.stop();
 });
 beforeEach(() => {
+  // What the test before did to her was real.
+  contexts.find((c) => c.players.get(ada.id))!.effect(ada.id, 'heal', { amount: 1000, cures: Object.keys(ILLS) });
   hurt.length = 0;
   fed.answer = false;
   fed.load = { drawW: 0, supplyW: 2000, solarW: 0, windW: 0 };

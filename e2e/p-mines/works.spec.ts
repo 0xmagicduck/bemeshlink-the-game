@@ -63,12 +63,12 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   await expect.poll(level, { timeout: 20_000 }).toBe(-2);
   // Without a step aside, as one stands in a cage: first a way that exists, and none that does not.
   await expect(main).toHaveAttribute('aria-label', 'Monter d’un étage', { timeout: 5000 });
-  expect(await choices()).toEqual(['Monter d’un étage', 'Jusqu’en haut']);
+  expect(await choices()).toEqual(['Monter d’un étage', 'Jusqu’en haut', 'Entretenir']);
   await picture('15-cage-bottom');
   await act('Monter d’un étage');
   await expect.poll(level, { timeout: 20_000 }).toBe(-1);
   await expect(main).toHaveAttribute('aria-label', 'Descendre d’un étage', { timeout: 5000 });
-  expect(await choices()).toEqual(['Descendre d’un étage', 'Monter d’un étage', 'Jusqu’au fond', 'Jusqu’en haut']);
+  expect(await choices()).toEqual(['Descendre d’un étage', 'Monter d’un étage', 'Jusqu’au fond', 'Jusqu’en haut', 'Entretenir']);
   await act('Jusqu’en haut');
   await expect.poll(level, { timeout: 20_000 }).toBe(0);
   await expect(main).toHaveAttribute('aria-label', 'Descendre d’un étage', { timeout: 5000 });
@@ -110,6 +110,12 @@ for (const [size, context] of sizes) test(`a cage, a track, a drill and a floode
   // Its plate says so at once.
   await ada.page.waitForTimeout(800);
   await picture('14-stopped');
+  // What it has dug is taken out of its bin, like from any chest.
+  await act('Ouvrir');
+  await expect(ada.page.getByRole('heading', { name: 'Foreuse' })).toBeVisible();
+  await expect(ada.page.getByRole('tab', { name: 'Contenu' })).toHaveAttribute('aria-selected', 'true');
+  await picture('17-bin');
+  await ada.page.keyboard.press('Escape');
 
   // Shut in, with bare hands: the way out is on a button.
   await at(o.x + 30.5, o.y + 0.5, -2);
