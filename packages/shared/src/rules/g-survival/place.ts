@@ -47,7 +47,7 @@ export function placement(def: What, x: number, y: number, rot: number, site: Si
     if (ground.cover && (def.roof || sky || def.claim)) return { key: def.roof ? 'build.no.roofed' : 'build.no.sky' };
     if (def.roof ? here.some((s) => s.roof) : here.some((s) => !s.roof)) return { key: 'build.no.taken' };
     if (sky && here.some((s) => s.roof)) return { key: 'build.no.sky' };
-    if (def.crop && !SOIL.has(ground.step ?? '')) return { key: 'build.no.soil' };
+    if (def.crop && (ground.covering || !SOIL.has(ground.step ?? ''))) return { key: 'build.no.soil' };
     if (def.solid && site.occupied(t.x, t.y)) return { key: 'build.no.somebody' };
   }
   const beside = (ok: (x: number, y: number) => boolean | undefined): boolean => tiles.some((t) => ok(t.x, t.y) || AROUND.some(([dx, dy]) => ok(t.x + dx, t.y + dy)));
