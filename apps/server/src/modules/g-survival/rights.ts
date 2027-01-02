@@ -82,13 +82,15 @@ export function rights(s: Survival) {
     if (data.owner === undefined || data.owner === p.id || s.now() - data.at! > CORPSE_MS) return undefined;
     return clanOf(p.id) !== undefined && clanOf(p.id) === clanOf(data.owner) ? undefined : 'death.notYours';
   };
-  ctx.guard('container.open', (p, e) => (e.kind === 'corpse' ? fallen(p, e) : e.kind === 'structure' || e.kind === 'vehicle' ? no(mayUse(p.id, e, HOME_RIGHT.store)) : undefined));
+  /** A stall has its own rules, and its own guard (lot N): the clan of the place takes its share there. */
+  const stall = (e: Entity): boolean => e.kind === 'structure' && !!s.defOf(e)?.stall;
+  ctx.guard('container.open', (p, e) => (e.kind === 'corpse' ? fallen(p, e) : stall(e) ? undefined : e.kind === 'structure' || e.kind === 'vehicle' ? no(mayUse(p.id, e, HOME_RIGHT.store)) : undefined));
   ctx.guard('item.move', (p, from, to) => {
     for (const [c, taking] of [[from, true], [to, false]] as const) {
       const e = c && c.owner !== p.id ? ctx.entities.get(c.owner) : undefined;
       if (!e) continue;
       if (e.kind === 'corpse') return taking ? fallen(p, e) : undefined;
-      if (e.kind !== 'structure' && e.kind !== 'vehicle') continue;
+      if ((e.kind !== 'structure' && e.kind !== 'vehicle') || stall(e)) continue;
       if (!mayUse(p.id, e, HOME_RIGHT.store)) return 'build.notYours';
       // One may look and put in without taking: only when the right comes from the clan alone.
       const { owner, access } = e.comps.build ?? {};
