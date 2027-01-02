@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { content as own } from '@bml/content/o-story/index';
+import { LEFT, content as own } from '@bml/content/o-story/index';
 import { type ServerMessages, DAY_MS, distance } from '@bml/shared';
 import { lacking } from '@bml/shared/rules/o-story/index';
 import { computed, effect, signal, untracked } from '@preact/signals';
@@ -376,12 +376,22 @@ export const feature: ClientFeature = {
 
     // ---- What one looks at --------------------------------------------------------------------------------------------------------------
     const left = new Map(own.structures!.map((s) => [s.id, s]));
+    /** What a story left on his own land is his to take down: the server has the last word. */
+    const clears = (e: ClientEntity): boolean => {
+      if (e.kind !== 'structure' || !e.comps.build || e.comps.build.owner !== undefined || !LEFT.has(content.structures.byId(e.def)?.key ?? '')) return false;
+      return [...state.entities.values()].some((p) => p.kind === 'structure' && p.comps.build?.owner === state.me.peek()?.id && distance(p.shown, e.shown) <= (content.structures.byId(p.def)?.claim?.radius ?? -1));
+    };
+    const takeDown = async (e: ClientEntity): Promise<void> => {
+      const name = ctx.name(content.structures.byId(e.def)!);
+      if (await ui.confirm({ title: t('look.clear.sure', { name }), text: t('look.clear.text'), confirm: t('look.clear'), danger: true })) ctx.send('build.remove', { entity: e.id });
+    };
     ctx.actions((e) => {
       if (e.kind === 'npc' && content.characters.byId(e.def)) return [{ label: 'talk.start', run: () => ctx.send('dialogue.open', { npc: e.id }) }];
+      const clear = clears(e) ? [{ label: 'look.clear', run: () => void takeDown(e) }] : [];
       const def = e.kind === 'structure' ? left.get(e.def) : undefined;
-      if (!def) return [];
+      if (!def) return clear;
       const look = { label: 'look.start', run: () => write(def.desc?.[ctx.lang.value] ?? '', false) };
-      if (def.key !== 'watch-relay') return [look];
+      if (def.key !== 'watch-relay') return [look, ...clear];
       return [{ label: 'look.handset', run: () => (choices.value.some((a) => BOX.has(a.story) && asks(a)) ? open('notes') : write(t('look.handset.none'), false)) }, look];
     });
     ctx.tileActions((_at, { object }) => {
