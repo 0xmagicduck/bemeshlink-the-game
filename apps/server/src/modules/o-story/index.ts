@@ -1,4 +1,5 @@
 import { content } from '@bml/content';
+import { LEFT } from '@bml/content/o-story/index';
 import { SIGN_STRUCTURES } from '@bml/content/o-story/signs';
 import { type Pos, ZONE_TILES, distance, reaches, zoneIdAt, zoneOrigin } from '@bml/shared';
 import type { Player, ServerModule, Zone } from '../../core/api.ts';
@@ -36,7 +37,7 @@ export const module: ServerModule = {
       return p ? engine.standing(engine.life(p), faction) : (content.factions.get(faction)?.start ?? 0);
     });
     // What a story leaves is for everybody: a passer-by does not take it down.
-    const left = new Set(content.stories.list.flatMap((s) => s.steps.flatMap((x) => (x.choices ?? []).flatMap((c) => (c.effects ?? []).flatMap((e) => ('spawn' in e && e.spawn.structure ? [e.spawn.structure] : []))))).map((k) => content.structures.need(k).id));
+    const left = new Set([...LEFT].map((k) => content.structures.need(k).id));
     const relayDef = content.structures.need('watch-relay');
     /** The boxes, and what marks a place while somebody looks for it. */
     const kept = new Set([relayDef.id, ...SIGN_STRUCTURES.map((s) => s.id)]);
