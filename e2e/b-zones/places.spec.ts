@@ -12,7 +12,8 @@ test('a door opens on a house, and a ramp leads under the ground', async ({ brow
   const door = await doorNear(BRUSSELS);
   await p.teleport({ x: door.x + 0.5, y: door.y + 2 });
   const main = (name: string) => p.page.getByRole('button', { name, exact: true });
-  await expect(main('Ouvrir')).toBeVisible();
+  // Rubble may lie beside the step.
+  await p.offered('Ouvrir');
   await shot('house-closed');
   await main('Ouvrir').tap();
   await expect(main('Fermer')).toBeVisible();
