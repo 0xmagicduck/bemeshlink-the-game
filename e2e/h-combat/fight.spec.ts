@@ -188,7 +188,6 @@ test('bent down, or on his guard: he knows it on any screen and after a reload, 
   await low.tap();
   await expect.poll(async () => (await flagsOf(b, me)) & FLAG.sneaking).toBe(FLAG.sneaking);
   await a.page.reload();
-  await a.page.getByRole('button', { name: 'Jouer' }).click();
   await a.ready();
   await expect(low).toHaveAttribute('aria-pressed', 'true');
   await low.tap();
