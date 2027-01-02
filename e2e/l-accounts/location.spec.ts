@@ -85,6 +85,7 @@ test('the map chooses a cell, by finger or by key, and only a random point of it
 
 test('a suspended guest reads until when and why, and keeps the key of his character', async ({ page }) => {
   const asked: string[] = [];
+  const UNTIL = Date.now() + 9 * 24 * 3_600_000;
   await page.addInitScript(() => localStorage.setItem('bml.token', 'the-only-key'));
   await page.routeWebSocket('**/ws', (ws) =>
     ws.onMessage((payload) => {
@@ -92,15 +93,19 @@ test('a suspended guest reads until when and why, and keeps the key of his chara
       if (m.name !== 'ping') asked.push(m.name);
       if (m.name === 'hello') ws.send(Buffer.from(serverProtocol.encode('hello', { version: PROTOCOL_VERSION, test: false })));
       if (m.name !== 'session.resume') return;
-      ws.send(Buffer.from(serverProtocol.encode('session.suspended', { name: 'Nomad-12345', guest: true, until: Date.UTC(2030, 0, 9, 12), why: 'Insultes répétées' })));
+      ws.send(Buffer.from(serverProtocol.encode('session.suspended', { name: 'Nomad-12345', guest: true, until: UNTIL, why: 'Insultes répétées' })));
       ws.send(Buffer.from(serverProtocol.encode('error', { code: 'error.banned', reload: false })));
     }),
   );
   await page.goto('/');
   await page.waitForTimeout(5000);
   // Still there once a toast would have gone.
-  await expect(page.getByRole('alert')).toContainText('Nomad-12345 est suspendu jusqu’au 9 janvier 2030');
+  await expect(page.getByRole('alert')).toContainText(`Nomad-12345 est suspendu jusqu’au ${new Date(UNTIL).toLocaleDateString('fr', { dateStyle: 'long' })}`);
   await expect(page.getByRole('alert')).toContainText('Insultes répétées');
+  if (process.env.BML_CAPTURES) for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: `${process.env.BML_CAPTURES}/suspended-${width}.png` });
+  }
   // Nothing to press that would do nothing.
   await expect(page.getByRole('button', { name: 'Jouer' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Prendre un autre compte' }).click();

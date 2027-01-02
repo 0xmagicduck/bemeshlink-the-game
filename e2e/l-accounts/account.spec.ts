@@ -282,7 +282,7 @@ test('a report that is refused keeps what was written, and who has gone without 
   await mute.teleport({ x: at.x + 400, y: at.y });
   await expect.poll(() => ada.sees(id)).toBe(false);
   await account(ada, 'Les autres');
-  await expect(sheet(ada).getByText('Croisé il y a 1 min')).toBeVisible();
+  await expect(sheet(ada).getByRole('button', { name })).toContainText('Croisé il y a 1 min');
   await shot(ada.page, 'people-gone');
   await sheet(ada).getByRole('button', { name }).click();
   const words = 'Il me suit depuis la gare sans dire un mot, et coupe tous les arbres autour de ma maison.';

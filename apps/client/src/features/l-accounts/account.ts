@@ -126,8 +126,9 @@ export function makeAccount(ctx: ClientContext) {
   };
   /** From a guest to the account he had. A guest without his token is nobody's: he is erased rather than left behind. */
   const signIn = async (): Promise<void> => {
-    const { name, spawned } = ctx.state.session.peek()!;
-    if (spawned && !(await ctx.ui.confirm({ title: ctx.t('switch.title'), text: ctx.t('switch.text'), confirm: ctx.t('switch.go'), danger: true }))) return;
+    const { name } = ctx.state.session.peek()!;
+    // Not `spawned`: it says what was true when he came in.
+    if (ctx.state.playing.peek() && !(await ctx.ui.confirm({ title: ctx.t('switch.title'), text: ctx.t('switch.text'), confirm: ctx.t('switch.go'), danger: true }))) return;
     sessionStorage.setItem(SIGN_IN, '1');
     ask('account.delete', { confirm: name });
   };
