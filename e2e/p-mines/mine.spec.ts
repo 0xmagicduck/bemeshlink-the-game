@@ -35,7 +35,8 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   const tile = (p: Player, x: number, y: number): Promise<number | undefined> => p.page.evaluate(([x, y]) => (globalThis as unknown as { bml: Bml }).bml.world.tile(x!, y!)?.ground, [x, y]);
   const at = async (p: Player, x: number, y: number, z: number): Promise<void> => {
     await p.command('tp', x, y, z);
-    await expect.poll(() => level(p)).toBe(z);
+    // The order travels to the process that holds him: a dig sent behind it would be judged from where he was.
+    await expect.poll(async () => { const pos = await p.position(); return pos.level === z && Math.hypot(pos.x - x, pos.y - y) < 0.1; }).toBe(true);
     await p.page.waitForTimeout(300);
   };
   const holds = (p: Player, key: string): Promise<number> => p.inventory().then((s) => (JSON.parse(s) as ({ item: number; qty: number } | null)[][]).flat().reduce((n, i) => n + (i?.item === item(key) ? i.qty : 0), 0));
@@ -75,7 +76,8 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   await expect.poll(() => level(ada)).toBe(-1);
   // At the foot of it, one climbs.
   await expect(ada.page.locator('.main-action')).toHaveAttribute('aria-label', 'Monter');
-  await at(bob, open.x, open.y, 0);
+  await bob.teleport(open);
+  await expect(bob.page.locator('.main-action')).toHaveAttribute('aria-label', 'Descendre');
   await act(bob, 'Descendre');
   await expect.poll(() => level(bob)).toBe(-1);
   await expect.poll(async () => ada.sees(await bob.id())).toBe(true);
@@ -91,18 +93,18 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   await expect.poll(() => tile(ada, o.x + 2, o.y), { timeout: 30_000 }).toBe(ground('weathered-floor'));
 
   // One level more, then a wide place in the shale with a prop in the middle of it, and one row too many.
-  await ada.command('tp', o.x + 1.5, open.y, -1);
+  await at(ada, o.x + 1.5, open.y, -1);
   await ada.send('dig.start', { x: o.x + 1, y: o.y, way: 'down' });
   await expect(ada.page.locator('.main-action')).toHaveAttribute('aria-label', 'Descendre', { timeout: 20_000 });
   await act(ada, 'Descendre');
   await expect.poll(() => level(ada)).toBe(-2);
   const r = { x: o.x + 2, y: o.y - 2 };
-  await ada.command('tp', r.x + 0.5, r.y + 0.5, -2);
+  await at(ada, r.x + 0.5, r.y + 0.5, -2);
   await ada.command('mine.test', 'room', 'shale-floor', 5, 4);
   await ada.command('mine.test', 'place', 'wooden-prop', 2, 2);
   await at(bob, r.x + 1.5, r.y + 1.5, -2);
   for (const x of [0, 1, 2, 3, 4]) {
-    await ada.command('tp', r.x + x + 0.5, r.y + 3.5, -2);
+    await at(ada, r.x + x + 0.5, r.y + 3.5, -2);
     await ada.send('dig.start', { x: r.x + x, y: r.y + 4, way: 'side' });
     await expect.poll(() => tile(ada, r.x + x, r.y + 4), { timeout: 20_000 }).toBe(ground('shale-floor'));
   }
@@ -119,7 +121,7 @@ test('two people sink a shaft, hold the roof with a prop, lose it, dig it out ag
   await picture(ada, '7-collapse');
   // And out again, with the same pick.
   await ada.page.waitForTimeout(1500);
-  await ada.command('tp', r.x + 0.5, r.y + 2.5, -2);
+  await at(ada, r.x + 0.5, r.y + 2.5, -2);
   await ada.page.keyboard.press('ArrowRight', { delay: 300 });
   await picture(ada, '8-after');
   await act(ada, 'Déblayer');
