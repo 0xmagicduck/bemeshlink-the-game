@@ -1,5 +1,6 @@
 import { content } from '@bml/content';
 import { FILLS } from '@bml/content/e-content/sources';
+import { ORES } from '@bml/content/p-mines/rocks';
 import type { ObjectDef, RecipeDef, SkillDef } from '@bml/shared';
 
 type Source = { objects: ObjectDef[]; beasts: { id: number }[]; grown: boolean };
@@ -9,6 +10,8 @@ function index(): Map<string, Source> {
   const at = (key: string): Source => out.get(key) ?? out.set(key, { objects: [], beasts: [], grown: false }).get(key)!;
   const inside = (loot: string | undefined): string[] => (content.loot.get(loot ?? '')?.entries ?? []).flatMap((e) => e.item ?? []);
   for (const o of content.objects.list) for (const key of inside(o.gather?.loot)) at(key).objects.push(o);
+  // A seam is not gathered but dug, with a pick of its tier.
+  for (const o of ORES) at(o.item).objects.push({ ...content.objects.need(o.seam), gather: { tool: 'pickaxe', tier: o.tier, seconds: 0, hits: 1, loot: '', skill: 'mining' } });
   for (const m of [...content.mobs.list, ...content.animals.list]) for (const key of inside((m as { loot?: string }).loot)) at(key).beasts.push(m);
   for (const s of content.structures.list) for (const key of inside(s.crop?.loot)) at(key).grown = true;
   return out;

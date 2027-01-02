@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { TICK_MS } from './clock.ts';
 import { createContext } from './context.ts';
 import type { ServiceHandle } from './api.ts';
@@ -224,10 +224,10 @@ test('health says no as soon as the process stops, and the figures name nobody',
   for (const name of ['tick_ms_p50', 'tick_ms_p95', 'tick_ms_p99', 'loop_delay_ms_p95', 'rss_bytes', 'sent_bytes_total', 'flush_pending']) expect(text).toMatch(new RegExp(`^bml_${name} [0-9.e+-]+$`, 'm'));
   expect(text.trim().split('\n').every((line) => /^bml_[a-z0-9_]+ -?[0-9.e+-]+$/.test(line))).toBe(true);
   const { rows } = await core.db.query<{ name: string }>('SELECT name FROM players WHERE id = $1', [c.id]);
-  // A stall counts wherever it falls: between two ticks, where none of them is late, or just before one, which then runs first.
-  for (const wait of [10, TICK_MS - 1.5, TICK_MS - 1]) {
+  // A stall counts wherever it falls: right after a tick, between two, where none of them is late, or just before one, which then runs first.
+  for (const wait of [0, 10, TICK_MS - 1.5, TICK_MS - 1]) {
     const { length } = core.ticks.ms;
-    while (core.ticks.ms.length === length) await pause(1);
+    while (core.ticks.ms.length === length) await new Promise(setImmediate);
     const start = performance.now() + wait;
     while (performance.now() < start) await new Promise(setImmediate);
     core.ticks.blocked.length = 0;
@@ -424,6 +424,8 @@ test('a process says with its exit code whether all was saved', async () => {
   const env = { ...process.env, DATABASE_URL: await freshDatabase('test_exit_early'), VALKEY_URL: valkeyUrl, BML_PREFIX: `test:exit:${crypto.randomUUID().slice(0, 8)}`, BML_PORT: '0', BML_FLUSH_MS: '600000' };
   for (const word of ['migrations applied', 'listening']) {
     const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    // A process left behind by a failure would keep the whole run waiting, until its time is up.
+    onTestFinished(() => void child.kill('SIGKILL'));
     const code = new Promise((done) => child.once('exit', (exit, signal) => done(exit ?? signal)));
     const line = await new Promise<string>((found) => createInterface({ input: child.stdout }).on('line', (l) => l.includes(word) && found(l)));
     let c: TestClient | undefined;

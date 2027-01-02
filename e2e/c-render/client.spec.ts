@@ -224,10 +224,15 @@ test('the roof stays open over the player while a door is used', async ({ page }
     }, images);
   const act = page.getByRole('button', { name: /^(Ouvrir|Fermer)/ });
   await expect(act).toBeVisible();
-  const other = (await act.textContent())!.startsWith('Ouvrir') ? 'Fermer' : 'Ouvrir';
+  // The tile and not the button, which may still name the door of the place just left.
+  const leaf = (): Promise<number | undefined> => page.evaluate(({ x, y }) => bml.world.tile(x, y)?.object, door);
+  await expect.poll(leaf).toBeTruthy();
+  const before = await leaf();
+  // Nothing over him may also mean that the house is not drawn yet: only a roof that went away is hidden.
+  await page.waitForFunction(() => bml.scene.layer(250).children[0]!.children!.some((roof) => !roof.visible));
   await expect.poll(() => over(1)).toBe(0);
   const watched = over(40);
   await page.keyboard.press('e');
   expect(await watched).toBe(0);
-  await expect(act).toContainText(other);
+  await expect.poll(leaf).not.toBe(before);
 });

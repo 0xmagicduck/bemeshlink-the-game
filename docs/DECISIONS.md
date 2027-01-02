@@ -450,3 +450,37 @@ Les chiffres sont dans `packages/content/src/e-content/balance.ts`, avec les fon
 - **Un indicatif de personnage voyage en français et se traduit à l'affichage** (`callsign.*`) : « Petite Ourse » et « Little Bear » sont la même station sur les ondes.
 - **Un personnage ne se promène que dans la zone de sa maison** : de l'autre côté, un autre processus ne saurait pas qui marche.
 - **Une réponse fermée dit ce qui lui manque, et s'ouvre dès qu'on l'a.** Une condition qui n'est pas un objet (souvenir, réputation) n'est pas affichée du tout : la montrer raconterait l'histoire d'avance.
+
+## Lot P : mines
+
+- **Chaque étage a sa roche** : roche altérée, schiste, grès, calcaire, granite, puis basalte jusqu'à -15. Plus profond, c'est plus dur et le minerai vaut plus : spodumène (lithium) dès -4, ilménite (titane) dès -5. Les ferrailles de la surface en donnent toujours un peu : on peut se passer de la mine, pas longtemps.
+- **La masse est sombre et ce qui est creusé est clair**, comme sur un relevé de grotte. Sous -1, la lumière de la surface se perd en quatre étages ; sans lampe, on voit ses mains et la paroi la plus proche.
+- **Les mains creusent, cinq fois moins vite**, et jamais un filon : personne n'est bloqué faute de pioche, et personne n'exploite une mine à la main.
+- **Un puits se creuse avec ses encoches** : on remonte toujours par où l'on est descendu. L'échelle évite l'effort, elle n'est pas obligatoire. Qui est enfermé peut toujours déblayer un éboulement ou percer au-dessus de sa tête, même sur la terre d'un autre.
+- **Un filon ne se voit que dans la paroi de ce qu'on vient de creuser.** Ce qui est caché (filons, grisou, sources) est tiré par le serveur à la première visite et gardé en base ; le client ne le reçoit jamais, et la graine du monde ne le révèle pas.
+- **Le toit tient selon le plus grand carré vide**, pas selon la surface : une galerie peut être longue, un carrefour n'est pas plus large que ses bras. Un étai ajoute sa portée à celle de la roche. Trois signes de huit secondes (poussière, craquement, fissures), puis la chute.
+- **Seul ce que les joueurs creusent peut tomber** : grottes et vieilles mines ont trouvé leur équilibre.
+- **Un éboulement tombe autour des corps, des coffres et des échelles, jamais dessus.** Il blesse et abîme les étais, il ne détruit aucun objet rangé. Il ne redonne pas de minerai : rien ne se gagne à faire tomber un toit.
+- **L'air se compte en pas** depuis un puits ou un ventilateur alimenté ; une poche fermée garde 15 % : mauvais, le temps de creuser une sortie. Une grotte naturelle, un tunnel de la carte et toute galerie de trois mille tuiles gardent 60 % : leurs fissures respirent, on ne s'y étouffe pas. **Le corps parle en mots** (« le souffle manque ») ; les chiffres demandent une lampe de sûreté.
+- **Le grisou sort des veines de charbon surtout.** Il fait tourner la tête, et une flamme nue l'allume. Lampe de sûreté et lampe frontale ne l'allument pas. L'air qui circule l'emporte en trois minutes, sinon quarante.
+- **L'eau monte par galerie entière**, calculée d'un coup d'après le temps passé. Un trou vers le bas la vide. Une pompe (120 L/min) suffit pour une source (20 à 90 L/min).
+- **Une lampe s'use en brûlant** (usure de l'objet, pas de compteur à part), sous terre seulement, et se recharge seule avec son combustible s'il est dans le sac.
+- **Les instruments donnent un angle et une richesse, jamais une distance ni une carte.** La réponse est donnée depuis le milieu d'un carré de quatre tuiles, marqué d'une croix, et reste la même dans tout le carré : sonder deux fois du même endroit n'apprend rien, il faut marcher. Depuis la surface, ils entendent la première roche. De part et d'autre d'une frontière de processus, les deux répondent.
+- **Une cage est accrochée à un treuil** et pend dans les étages déjà creusés dessous. On la démonte d'en haut. « Jusqu'au fond » va aussi loin que le trou.
+- **Les wagonnets roulent par poussée**, huit tuiles par épaule, trente-deux au plus ; un wagonnet qui arrive sur un trieur alimenté se vide dans les coffres voisins du même propriétaire.
+- **Foreuse, pompe et ventilateur demandent au lot G s'ils ont du courant** ; sans réponse (lot absent), ils tournent. Une foreuse calcule d'un coup tout ce qu'elle a fait pendant une absence, courant compris, et s'arrête quand la caisse est pleine, le foret usé ou le filon vide.
+- **Une concession vaut à toute profondeur**, mais on peut creuser sous une terre à personne, chez un voisin aussi. Pendant le créneau d'une guerre, les tunnels de l'ennemi passent : mêmes règles que les murs.
+- **Un filon épuisé en ouvre un autre ailleurs dans la région**, selon la richesse que le directeur y règle. Jamais dans une roche déjà creusée.
+- **Une vieille mine pour sept zones**, trois étages, des étais pourris, des caisses, et au fond le Haveur, une abatteuse que personne n'a éteinte. Ses mouvements sont au lot H.
+- **L'avancement d'un coup de pioche passe par `gather.state`**, comme une récolte : un message de moins. Il se lit sur la roche, par des fissures, sans barre. Un appui continue tout droit aussi loin que le bras porte.
+- **Au pied d'une échelle, on grimpe ; appuyé contre la paroi, on la creuse.** Le même bouton fait les deux.
+- **Au plus quatre tuiles finies par tick** dans un processus : au-delà, elles attendent le suivant. Personne ne le sent, et la boucle garde son temps.
+- **Enfermé par un éboulement ou par un mur qu'on a bâti autour de lui, on perce au-dessus de sa propre tête**, même sur la terre d'un autre, et nulle part ailleurs : c'est une sortie, pas une entrée dans la base du voisin. Si rien ne peut s'ouvrir au-dessus (un coffre, un mur, une rue), on avance de côté dans la roche pleine, jamais dans une salle, jusqu'à retrouver le ciel. Le bouton existe aussi les mains vides.
+- **Un sondage ne rend que les quatre filons les plus proches**, plus pâles quand ils sont à un autre étage : au-delà, ce serait une carte, et illisible.
+- **Une nappe a un seul niveau**, avec la somme de ses sources et de ses pompes : trop de sources débordent une pompe. Deux galeries qui se rejoignent partagent leur eau ; une galerie qu'on agrandit la voit baisser.
+- **Ce qui attend de l'autre côté d'un puits ne se dit qu'à la fin du travail**, toujours avec les mêmes mots, et jamais là où l'on n'a pas le droit de creuser : le refus d'un coup de pioche ne dessine pas la cave du voisin. Un puits ne prend jamais la place d'un passage qui continue.
+- **Un toit à cheval sur deux processus** tombe de chaque côté pour son compte ; celui qui creuse prévient l'autre, et chacun ne blesse que les siens.
+- **Dans une cage, on voyage ; appuyé contre la paroi, on la creuse.** Le premier bouton va toujours quelque part : au fond, il remonte.
+- **Un filon de renouvellement attend que son étage s'éveille** pour s'ouvrir : avant, personne ne sait ce qui y est déjà creusé.
+- **Un pilier d'une tuile se dessine avec sa face**, sinon il se lit comme un trou.
+- **Un foret s'annonce émoussé à la moitié de sa vie** ; la trousse n'est proposée qu'à partir de là, sinon on la gaspille.

@@ -92,6 +92,8 @@ export class Core {
   /** Of the last ticks: what each took, and the longest time anything else (messages, a save, a zone being made) held the event loop since the one before. */
   readonly ticks = { ms: [] as number[], blocked: [] as number[] };
   #loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
+  /** What a stall that began right after the last tick cost. */
+  #afterTick = 0;
   #forcedWeather: Weather | null = null;
   #frames = new Map<string, [number, Uint8Array, boolean][]>();
   #framesScheduled = false;
@@ -247,8 +249,12 @@ export class Core {
       this.ticks.ms.push(performance.now() - started);
       // Without the tick itself, which Node has not counted yet and forgets here: it is measured above, and would hide the rest.
       // Nor does it know of a stall that began just before a tick was due: what that one cost is how late the tick starts.
-      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, started - next, 0));
+      this.ticks.blocked.push(Math.max(this.#loopDelay.max / 1e6 - LOOP_SAMPLE_MS, started - next, this.#afterTick, 0));
       this.#loopDelay.reset();
+      // Once reset, Node measures from its next sample on: what stalls before it is seen by this timer alone.
+      this.#afterTick = 0;
+      const ended = performance.now();
+      setTimeout(() => void (this.#afterTick = performance.now() - ended - 2 * LOOP_SAMPLE_MS), 2 * LOOP_SAMPLE_MS);
       if (this.ticks.ms.length > TICKS_KEPT) for (const list of Object.values(this.ticks)) list.shift();
       // After a long stall the missed ticks are dropped: catching up would only prolong it.
       if (!this.stopping) this.#schedule(Math.max(next + TICK_MS, performance.now() - TICK_MS));
