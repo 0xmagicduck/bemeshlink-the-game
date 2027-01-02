@@ -1,5 +1,5 @@
 import { content } from '@bml/content';
-import { DAY_MS, FLAG, HOME_RIGHT, type ItemStack, type Pos, type Vec, distance, reaches, wrapX, zoneIdAt, zoneOrigin, ZONE_TILES } from '@bml/shared';
+import { DAY_MS, FLAG, HOME_RIGHT, type ItemStack, type Pos, distance, reaches, wrapX, zoneIdAt, zoneOrigin, ZONE_TILES } from '@bml/shared';
 import { type Entity, PHASE, type Player } from '../../core/api.ts';
 import { REACH } from '../../core/inventory.ts';
 import { openTile } from '../a-world/index.ts';

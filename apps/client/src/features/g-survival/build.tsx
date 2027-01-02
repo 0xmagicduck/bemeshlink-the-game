@@ -19,6 +19,8 @@ const FAMILIES: [key: string, of: readonly string[]][] = [
   ['work', ['workshop']], ['shelter', ['wall', 'door', 'window', 'roof']], ['ground', ['claim']], ['home', ['storage', 'bed', 'light', 'decor', 'furniture']],
   ['radio', ['radio']], ['energy', ['power']], ['farm', ['farm']], ['defence', ['trap']],
 ];
+/** To one of the four sides: slantwise, the shape would be out of reach of the hand that just put it down. */
+const straight = ({ x, y }: Vec): Vec => (Math.abs(x) > Math.abs(y) ? { x: Math.sign(x), y: 0 } : { x: 0, y: Math.sign(y) || 1 });
 const BREATHES = new Set(['player', 'mob', 'npc', 'animal', 'vehicle']);
 /** Like the server: a vehicle is put down on one free tile. */
 const CART = { category: 'decor', size: { w: 1, h: 1 }, solid: true } as StructureDef;
@@ -78,7 +80,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
       ctx.ui.close();
       aimed = 'walk';
       const dir = ((ctx.state.me.peek()?.comps.dir ?? 64) / 128) * Math.PI;
-      heading = { x: Math.cos(dir), y: Math.sin(dir) };
+      heading = straight({ x: Math.cos(dir), y: Math.sin(dir) });
       ghost.value = { id, rot: 0 };
     };
     if (!('category' in def) || !def.claim) return go();
@@ -91,8 +93,16 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   const stop = (): void => void (ghost.value = undefined);
   const turn = (): void => {
     const g = ghost.peek();
-    if (g) ghost.value = { ...g, rot: (g.rot + 1) % 4 };
+    if (g && turns(g.id)) ghost.value = { ...g, rot: (g.rot + 1) % 4 };
   };
+  /** A square thing is the same whichever way it looks. */
+  const turns = (id: number): boolean => {
+    const { w, h } = shapeOf(defOf(id)!).size;
+    return w !== h;
+  };
+  /** Where the last one was put: one has done there, until one aims elsewhere. */
+  let last: { x: number; y: number; at: number } | undefined;
+  const placed = signal(false);
   /** What already stands there, when it is in the way. */
   const inTheWay = (): ClientEntity | undefined => (refused.peek()?.key !== 'build.no.taken' ? undefined : [...ctx.state.entities.values()].find((e) => {
     const def = e.kind === 'structure' && e.comps.build?.owner !== undefined ? content.structures.byId(e.def) : undefined;
@@ -100,12 +110,13 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   }));
   function put(): void {
     const g = ghost.peek();
-    if (!g) return;
+    if (!g || placed.peek()) return;
     const there = inTheWay();
     if (there) return m.open(there, 'care');
     if (refused.peek()) return ctx.sound.cue('ui.refuse');
     ctx.send('build.place', { structure: g.id, x: wrapX(at.x), y: at.y, rot: g.rot });
     ctx.sound.cue('build.place', { at });
+    [last, placed.value] = [{ ...at, at: performance.now() }, true];
     const def = defOf(g.id)!;
     // Enough for one: the hands are free again.
     if (left.peek() <= 1 || ('claim' in def && def.claim)) stop();
@@ -163,7 +174,12 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
   };
   function judge(def: StructureDef, rot: number, me: Pos): Refusal | undefined {
     const { level } = me;
+    const middle = { x: at.x + 0.5, y: at.y + 0.5 };
     if (distance({ x: at.x + size.w / 2, y: at.y + size.h / 2 }, me) > BUILD_REACH) return { key: 'build.tooFar' };
+    const land = m.claimOver(middle);
+    if (land?.info && !land.info.builds) return { key: 'build.no.claim', params: { name: land.info.owner } };
+    const { claim } = def;
+    if (claim && claimsIn().some((c) => distance(c.at, middle) < c.radius + claim.radius)) return { key: 'claim.tooClose' };
     return placement(def, at.x, at.y, rot, {
       tile: (x, y) => {
         const tile = ctx.state.tile(wrapX(x), y);
@@ -178,19 +194,25 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     const radius = e.kind === 'structure' ? content.structures.byId(e.def)?.claim?.radius : undefined;
     return radius ? [{ at: e.shown, radius }] : [];
   });
-  /** The limit of a territory, as maps draw borders: a dash, a dot. */
+  // Over the night: a limit that fades with the light is none.
+  const limit = new Graphics();
+  ctx.scene.layer(340).addChild(limit);
+  /** The limit of a territory, as maps draw borders: a dash, a dot, on a dark edge. */
   const border = (centre: Vec, radius: number, scale: number): void => {
     const on = ctx.scene.toScreen(centre);
-    const n = Math.round(radius * 4);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const long = i % 2 ? 0.02 : 0.36 / radius;
-      frame.moveTo(on.x + Math.cos(a) * radius * scale, on.y + Math.sin(a) * radius * scale).lineTo(on.x + Math.cos(a + long) * radius * scale, on.y + Math.sin(a + long) * radius * scale);
+    const n = Math.round(radius * 2 * Math.PI);
+    const width = Math.max(scale / 12, 3);
+    for (const [wide, color] of [[width + 2, 0x04121a], [width, LIMIT]] as const) {
+      for (let i = 0; i < n; i++) for (const [from, to] of [[0, 0.56], [0.74, 0.82]] as const) {
+        const [a, b] = [((i + from) / n) * Math.PI * 2, ((i + to) / n) * Math.PI * 2];
+        limit.moveTo(on.x + Math.cos(a) * radius * scale, on.y + Math.sin(a) * radius * scale).lineTo(on.x + Math.cos(b) * radius * scale, on.y + Math.sin(b) * radius * scale);
+      }
+      limit.stroke({ width: wide, color });
     }
-    frame.stroke({ width: Math.max(scale / 16, 1.5), color: LIMIT, alpha: 0.8 });
   };
   ctx.scene.onFrame((_ms, view) => {
     frame.clear();
+    limit.clear();
     const g = ghost.peek();
     const me = ctx.state.me.peek();
     const def = g && defOf(g.id);
@@ -205,7 +227,7 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     const here = { x: view.centre.x, y: view.centre.y };
     if (before && distance(before, here) > 0.02) {
       const far = distance(before, here);
-      if (far < 2) heading = { x: (here.x - before.x) / far, y: (here.y - before.y) / far };
+      if (far < 2) heading = straight({ x: here.x - before.x, y: here.y - before.y });
       if (aimed === 'finger' ? distance(at, here) > BUILD_REACH : performance.now() - moved > STILL_MS) aimed = 'walk';
     }
     before = here;
@@ -216,9 +238,14 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
       at = { x: Math.floor(here.x + heading.x * far - (size.w - 1) / 2), y: Math.floor(here.y + heading.y * far - (size.h - 1) / 2) };
     }
     const why = judge(what, g.rot, view.centre);
+    // Until the server has answered, then as long as it stands there.
+    const done = !!last && last.x === at.x && last.y === at.y && (performance.now() - last.at < 1000 || why?.key === 'build.no.taken');
+    if (!done) last = undefined;
+    if (placed.peek() !== done) placed.value = done;
     if (why?.key !== refused.peek()?.key) refused.value = why;
     const more = m.times(costOf(def));
     if (left.peek() !== more) left.value = more;
+    if (done) return void (shape.visible = false);
     const color = why ? BAD : GOOD;
     for (const tile of footprint(at.x, at.y, what.size, g.rot)) {
       const c = ctx.scene.toScreen(tile);
@@ -300,19 +327,19 @@ export function build(ctx: ClientContext, m: Model, { Legend, Title, Cost, lacki
     const g = ghost.value;
     const def = g && defOf(g.id);
     if (!g || !def) return null;
-    const why = refused.value;
-    const there = inTheWay();
+    const why = placed.value ? undefined : refused.value;
+    const there = why && inTheWay();
     const touch = matchMedia('(pointer: coarse)').matches;
     return (
       <div class="builder" role="group" aria-label={t('build.title')}>
         <p class={why ? 'builder-why short' : 'builder-why'} role="status">
           <b>{ctx.name(def)}</b>
-          {why ? t(why.key, why.params) : left.value > 1 ? t('build.left', { n: left.value }) : t(touch ? 'build.here' : 'build.hereKeys')}
+          {why ? t(why.key, why.params) : placed.value ? t('build.next', { n: left.value }) : left.value > 1 ? t('build.left', { n: left.value }) : t(touch ? 'build.here' : 'build.hereKeys')}
         </p>
         <div class="builder-hand">
           <button type="button" class="more" onClick={stop}>{t('build.stop')}</button>
-          <button type="button" class="more builder-turn" onClick={turn}>{t('build.turn')}{!touch && <kbd>F</kbd>}</button>
-          <button type="button" class="main-action builder-put" aria-disabled={!!why && !there} onClick={put}><span>{t(there ? 'thing.care' : 'build.place')}</span>{!touch && <kbd>E</kbd>}</button>
+          {turns(g.id) && <button type="button" class="more builder-turn" onClick={turn}>{t('build.turn')}{!touch && <kbd>F</kbd>}</button>}
+          <button type="button" class="main-action builder-put" aria-disabled={placed.value || (!!why && !there)} onClick={put}><span>{t(there ? 'thing.care' : 'build.place')}</span>{!touch && <kbd>E</kbd>}</button>
         </div>
       </div>
     );

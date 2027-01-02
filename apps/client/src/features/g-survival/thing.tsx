@@ -11,6 +11,8 @@ import type { Catalogue } from './catalogue.tsx';
 import type { Model } from './model.ts';
 
 const ACCESS = ['owner', 'clan', 'allies', 'everyone'] as const;
+/** As the server judges it: one hitches what is at hand. */
+const HITCH_TILES = 3;
 const QUIET = new Set(['wall', 'window', 'roof']);
 const electric = (def: StructureDef | undefined): boolean => !!def?.power || !!def?.workshop?.drawW;
 const isFire = (def: StructureDef | undefined): boolean => !!def?.warmth && !electric(def);
@@ -72,19 +74,26 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
   };
   const Fire = ({ e }: { e: ClientEntity }) => (
     <>
-      <p>{t(e.comps.power?.supplied ? 'power.fireOn' : 'power.fireOut')}</p>
+      <FireLeft e={e} />
       <Feed e={e} fits={(d) => d.fuelWh} title={t('power.feed')} none={t('power.feedNone')} />
     </>
   );
-  const Current = ({ e, def }: { e: ClientEntity; def: StructureDef }) => {
-    const info = m.power.value?.entity === e.id ? m.power.value : undefined;
-    void ctx.state.revision.value;
+  const FireLeft = ({ e }: { e: ClientEntity }) => {
+    useAsked(e);
+    const left = (m.power.value?.entity === e.id && m.power.value.autonomy) || 0;
+    return <p>{t(!e.comps.power?.supplied ? 'power.fireOut' : left ? 'power.fireFor' : 'power.fireOn', { time: m.span(left * 1000) })}</p>;
+  };
+  const useAsked = (e: ClientEntity): void =>
     useEffect(() => {
       const ask = (): void => ctx.send('power.info', { entity: e.id });
       ask();
       const timer = setInterval(ask, 2000);
       return () => clearInterval(timer);
     }, [e.id]);
+  const Current = ({ e, def }: { e: ClientEntity; def: StructureDef }) => {
+    const info = m.power.value?.entity === e.id ? m.power.value : undefined;
+    void ctx.state.revision.value;
+    useAsked(e);
     const watts = (n: number): string => t('power.watts', { n: n.toLocaleString(ctx.lang.value, { maximumFractionDigits: 1 }) });
     const near = [...ctx.state.entities.values()].filter((o) => o !== e && electric(defOf(o)) && Math.hypot(o.shown.x - e.shown.x, o.shown.y - e.shown.y) <= WIRE_TILES && o.shown.level === e.shown.level);
     const { source, capacityWh } = def.power ?? {};
@@ -129,20 +138,23 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
 
   // ---- Land ------------------------------------------------------------------------------------------------------------
   const Land = ({ e, def }: { e: ClientEntity; def: StructureDef }) => {
-    const info = m.claim.value?.entity === e.id ? m.claim.value : undefined;
+    const info = m.claims.value.get(e.id);
     useEffect(() => {
       ctx.send('claim.info', { entity: e.id });
       ctx.send('travel.list', {});
     }, [e.id]);
     void ctx.state.revision.value;
     if (!info) return null;
+    // Who only passes by learns whose it is, and no more.
+    if (!info.builds) return <><p class="owner">{t('thing.by', { name: info.owner })}</p><p>{t('claim.theirs', { n: info.radius })}</p></>;
     const left = m.until(info.upkeepUntil);
     const upkeep = def.claim!.upkeep;
     const why = lacking(upkeep);
     const near = [...ctx.state.entities.values()].filter((o) => o.kind === 'player' && o.id !== ctx.state.me.value?.id && m.near(o) < 5 && !info.shared.some((x) => x.id === o.id));
     return (
       <>
-        <p>{t('claim.radius', { n: info.radius })}</p>
+        {!info.mine && <p class="owner">{t('thing.by', { name: info.owner })}</p>}
+        <p>{t(info.mine ? 'claim.radius' : 'claim.yours', { n: info.radius })}</p>
         <section class="upkeep">
           <p class={left > 0 ? '' : 'short'}>{left > 0 ? t('claim.kept', { time: m.span(left) }) : t('claim.unkept')}</p>
           <Cost cost={upkeep} />
@@ -252,15 +264,20 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
       ...(electric(def) ? [{ id: 'power', title: t('power.title'), content: () => <Current e={e} def={def!} /> }] : []),
       ...(isFire(def) ? [{ id: 'fire', title: t('power.fire'), content: () => <Fire e={e} /> }] : []),
       ...(def?.claim ? [{ id: 'land', title: t('claim.title'), content: () => <Land e={e} def={def} /> }] : []),
-      ...(e.comps.build?.owner !== undefined && e.kind !== 'corpse' ? [{ id: 'care', title: t('thing.state'), content: () => <Care e={e} def={def} /> }] : []),
+      ...(m.mayTend(e) ? [{ id: 'care', title: t('thing.state'), content: () => <Care e={e} def={def} /> }] : []),
     ];
     return tabs.length > 1 ? <Tabs label={t('thing.parts')} tabs={tabs} value={m.partOf} /> : tabs[0]?.content();
   };
 
   // ---- What the hand offers --------------------------------------------------------------------------------------------
-  const open = (e: ClientEntity, part: string, box = false): void => {
-    if (box) ctx.send('container.open', { entity: e.id });
-    m.open(e, part);
+  const open = (e: ClientEntity, part: string, box = false): void => (box ? m.openBox(e, part) : m.open(e, part));
+  /** What could pull this cart, standing beside it. */
+  const team = (cart: ClientEntity): ClientEntity | undefined =>
+    [...ctx.state.entities.values()].filter((o) => o !== cart && o.comps.carrier?.tows === undefined && (o.kind === 'vehicle' ? content.vehicles.byId(o.def) : o.kind === 'animal' ? content.animals.byId(o.def)?.carrier : undefined)?.tows && Math.hypot(o.shown.x - cart.shown.x, o.shown.y - cart.shown.y) < HITCH_TILES).toSorted((a, b) => m.near(a) - m.near(b))[0];
+  const hitch = (cart: ClientEntity): Action[] => {
+    const puller = cart.comps.carrier?.towedBy;
+    const by = puller === undefined ? team(cart) : undefined;
+    return puller !== undefined ? [{ label: 'ride.unhitch', run: () => ctx.send('ride.hitch', { carrier: puller }) }] : by ? [{ label: 'ride.hitch', run: () => ctx.send('ride.hitch', { carrier: by.id, cart: cart.id }) }] : [];
   };
   ctx.actions((e): Action[] => {
     if (e.kind === 'item') return [{ label: 'bag.pickup', run: () => ctx.send('inv.pickup', { entity: e.id }) }];
@@ -268,8 +285,8 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
     const def = defOf(e);
     const built = e.comps.build?.owner !== undefined;
     // A wall does not ask for anything as one walks by: one touches it, or aims at it while building.
-    const care: Action[] = built && !(def && QUIET.has(def.category)) ? [{ label: 'thing.care', run: () => open(e, 'care') }] : [];
-    if (e.kind === 'vehicle') return [...(content.vehicles.byId(e.def)?.slots ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []), ...care];
+    const care: Action[] = built && !(def && QUIET.has(def.category)) && m.mayTend(e) ? [{ label: 'thing.care', run: () => open(e, 'care') }] : [];
+    if (e.kind === 'vehicle') return [...(content.vehicles.byId(e.def)?.hands ? hitch(e) : []), ...(content.vehicles.byId(e.def)?.slots ? [{ label: 'bag.open', run: () => open(e, 'chest', true) }] : []), ...care];
     if (!def || def.category === 'mine' || def.category === 'stall' || def.category === 'treasury') return [];
     const toggle = (label: string, to: boolean): Action => ({
       label,
@@ -294,7 +311,8 @@ export function thing(ctx: ClientContext, m: Model, { Recipes, Queue, Cost, lack
   ctx.onTap(10, (_at, e) => {
     const def = e && defOf(e);
     if (!e || !def || !QUIET.has(def.category) || e.comps.build?.owner === undefined || m.near(e) > 4) return false;
-    open(e, 'care');
+    if (!m.mayTend(e)) ctx.ui.toast('info', 'build.notYours');
+    else open(e, 'care');
     return true;
   });
   let called = '';

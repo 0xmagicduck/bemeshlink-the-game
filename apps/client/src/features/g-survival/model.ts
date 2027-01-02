@@ -1,9 +1,12 @@
 import { content } from '@bml/content';
-import { type Count, type ItemDef, type ItemStack, type ServerMessages, type Vec, deltaX } from '@bml/shared';
+import { type Count, type ItemDef, type ItemStack, type RecipeDef, type ServerMessages, type Vec, deltaX, distance } from '@bml/shared';
 import { effect, signal } from '@preact/signals';
 import type { ClientContainer, ClientContext, ClientEntity } from '../../core/api.ts';
+import { wayTo } from './where.ts';
 
 export type Carried = { container: number; slot: number; stack: ItemStack; def: ItemDef };
+/** Real time between two questions about the same land. */
+const ASK_MS = 10_000;
 export type Model = ReturnType<typeof model>;
 /** What the screens of this lot read: what the server said, and what one carries. */
 export function model(ctx: ClientContext) {
@@ -15,7 +18,8 @@ export function model(ctx: ClientContext) {
   /** By workshop, 0 for one's own hands. */
   const craft = signal<ReadonlyMap<number, ServerMessages['craft.state']>>(new Map());
   const work = signal<ServerMessages['gather.state'] | undefined>(undefined);
-  const claim = signal<ServerMessages['claim.info'] | undefined>(undefined);
+  /** By post. */
+  const claims = signal<ReadonlyMap<number, ServerMessages['claim.info']>>(new Map());
   const power = signal<ServerMessages['power.info'] | undefined>(undefined);
   const home = signal<ServerMessages['home.state'] | undefined>(undefined);
   const travel = signal<ServerMessages['travel.list'] | undefined>(undefined);
@@ -33,7 +37,7 @@ export function model(ctx: ClientContext) {
   ctx.on('recipes', (r) => void (known.value = new Set(r.known)));
   ctx.on('craft.state', (s) => void (craft.value = new Map(craft.peek()).set(s.station ?? 0, s)));
   ctx.on('gather.state', (s) => void (work.value = s.active ? s : undefined));
-  ctx.on('claim.info', (i) => void (claim.value = i));
+  ctx.on('claim.info', (i) => void (claims.value = new Map(claims.peek()).set(i.entity, i)));
   ctx.on('power.info', (i) => void (power.value = i));
   ctx.on('home.state', (i) => void (home.value = i));
   ctx.on('travel.list', (i) => void (travel.value = i));
@@ -65,24 +69,16 @@ export function model(ctx: ClientContext) {
   const until = (at: number): number => at - ctx.state.now();
 
   // ---- Where to find what is missing -------------------------------------------------------------------------------
-  let sources: Map<string, { objects: number[]; mobs: number[]; grown: boolean }> | undefined;
-  const recipeOf = (item: string) => content.recipes.list.find((r) => r.output[0]?.item === item && known.value.has(r.id));
+  const knows = (r: RecipeDef): boolean => known.value.has(r.id);
+  const recipeOf = (item: string) => content.recipes.list.find((r) => r.output[0]?.item === item && knows(r));
   function where(item: string): string | undefined {
-    if (!sources) {
-      sources = new Map();
-      const at = (key: string) => sources!.get(key) ?? sources!.set(key, { objects: [], mobs: [], grown: false }).get(key)!;
-      const inside = (loot: string | undefined): string[] => (content.loot.get(loot ?? '')?.entries ?? []).flatMap((e) => e.item ?? []);
-      for (const o of content.objects.list) for (const key of inside(o.gather?.loot)) at(key).objects.push(o.id);
-      for (const m of [...content.mobs.list, ...content.animals.list]) for (const key of inside((m as { loot?: string }).loot)) at(key).mobs.push(m.id);
-      for (const s of content.structures.list) for (const key of inside(s.crop?.loot)) at(key).grown = true;
-    }
-    const recipe = recipeOf(item);
-    if (recipe) return recipe.station ? t('where.craft', { place: ctx.name(content.structures.get(recipe.station)) }) : t('where.hand');
-    const from = sources.get(item);
-    const few = (names: (string | undefined)[]): string => [...new Set(names)].slice(0, 3).join(', ').toLocaleLowerCase(ctx.lang.value);
-    if (from?.objects.length) return t('where.gather', { names: few(from.objects.map((id) => ctx.name(content.objects.byId(id)))) });
-    if (from?.mobs.length) return t('where.hunt', { names: few(from.mobs.map((id) => ctx.name(content.mobs.byId(id) ?? content.animals.byId(id)))) });
-    return from?.grown ? t('where.grow') : undefined;
+    const way = wayTo(item, knows, (tool, tier) => carried((d) => d.tool?.kind === tool && (d.tier ?? 1) >= tier).length > 0);
+    const few = (names: string[]): string => [...new Set(names)].slice(0, 3).join(', ').toLocaleLowerCase(ctx.lang.value);
+    if (way?.by === 'craft') return way.recipe.station ? t('where.craft', { place: ctx.name(content.structures.get(way.recipe.station)) }) : t('where.hand');
+    if (way?.by === 'gather') return t('where.gather', { names: few(way.from.map(({ def, tool }) => ctx.name(def) + (tool ? ` (${t(`tool.${tool}`)})` : ''))) });
+    if (way?.by === 'hunt') return t('where.hunt', { names: few(way.beasts.map(({ id }) => ctx.name(content.mobs.byId(id) ?? content.animals.byId(id)))) });
+    if (way?.by === 'learn') return t('where.learn', { skill: ctx.name(way.skill), n: way.level });
+    return way && t(`where.${way.by}`);
   }
 
   /** Where one is now: `me.shown` is where one was when the last news came. */
@@ -90,6 +86,29 @@ export function model(ctx: ClientContext) {
   const near = (e: ClientEntity): number => {
     const me = here();
     return me ? Math.hypot(deltaX(me.x, e.shown.x), e.shown.y - me.y) : Infinity;
+  };
+  /** Whose land it is, as far as one sees its post. What one is told of it is asked again after a while. */
+  const asked = new Map<number, number>();
+  const claimOver = (at: Vec): { post: ClientEntity; info: ServerMessages['claim.info'] | undefined } | undefined => {
+    let post: ClientEntity | undefined;
+    for (const e of ctx.state.entities.values()) {
+      const radius = e.kind === 'structure' && content.structures.byId(e.def)?.claim?.radius;
+      if (radius && distance(e.shown, at) <= radius && (!post || distance(e.shown, at) < distance(post.shown, at))) post = e;
+    }
+    if (!post) return undefined;
+    if (performance.now() - (asked.get(post.id) ?? -Infinity) > ASK_MS) {
+      asked.set(post.id, performance.now());
+      ctx.send('claim.info', { entity: post.id });
+    }
+    return { post, info: claims.value.get(post.id) };
+  };
+  /** May he change what stands there? The server has the last word: here, one only keeps from offering what is not his. */
+  const mayTend = (e: ClientEntity): boolean => {
+    const owner = e.comps.build?.owner;
+    if (owner === undefined) return false;
+    if (owner === ctx.state.me.peek()?.id) return true;
+    const land = claimOver(e.shown);
+    return !!land?.info?.builds && land.post.comps.build?.owner === owner;
   };
   const way = (from: Vec, to: Vec): string => t(`way.${Math.round(Math.atan2(to.y - from.y, deltaX(from.x, to.x)) / (Math.PI / 4)) & 7}`);
   /** A sheet about something closes with it. */
@@ -99,6 +118,18 @@ export function model(ctx: ClientContext) {
     partOf.value = part;
     ctx.ui.open('thing');
   };
+  /** What he may look into: the sheet waits for the server, which says no by itself. */
+  let waited: { e: ClientEntity; part: string } | undefined;
+  const openBox = (e: ClientEntity, part: string): void => {
+    waited = { e, part };
+    ctx.send('container.open', { entity: e.id });
+  };
+  ctx.on('inv.container', ({ entity }) => {
+    if (!waited || entity !== waited.e.id) return;
+    const { e, part } = waited;
+    waited = undefined;
+    open(e, part);
+  });
   const partOf = signal('');
   effect(() => {
     if (ctx.ui.opened.value !== 'thing') {
@@ -113,5 +144,5 @@ export function model(ctx: ClientContext) {
     const e = ctx.state.entities.get(id);
     if (!e || near(e) > 4.5) ctx.ui.close();
   });
-  return { vitals, buffs, skills, known, craft, work, claim, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, recipeOf, here, near, way, open };
+  return { vitals, buffs, skills, known, craft, work, claims, claimOver, power, home, travel, leaving, death, tab, thing, partOf, beat, own, of, carried, count, times, picture, span, until, where, recipeOf, here, near, mayTend, way, open, openBox };
 }

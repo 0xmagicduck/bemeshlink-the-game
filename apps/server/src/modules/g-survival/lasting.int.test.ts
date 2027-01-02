@@ -3,7 +3,7 @@ import { DAY_MS, type Vec, ZONE_TILES, zoneIdAt, zoneOrigin } from '@bml/shared'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import type { ServerContext } from '../../core/api.ts';
 import type { TestClient } from '../../core/testing.ts';
-import { PLANT, at, costOf, def, give, item, last, meadow, place, recipe, refusal, slotOf, wait } from './meadow.ts';
+import { PLANT, costOf, give, item, meadow, place, recipe, refusal, slotOf, wait } from './meadow.ts';
 
 /** What time, a border between two zones, or somebody who tries everything, does to what players build. */
 let world: Awaited<ReturnType<typeof meadow>>;

@@ -2,6 +2,7 @@ import { content } from '@bml/content';
 import { DAY_MS, FLAG, GEAR_SLOTS, type Pos, distance } from '@bml/shared';
 import { COMFORTABLE, ILLS, LOW, SHOWN } from '@bml/shared/rules/g-survival/index';
 import { computed, signal } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
 import type { ClientContext } from '../../core/api.ts';
 import { Button, Crease, List, Progress } from '../../core/kit.tsx';
 import type { BagParts } from './bag.tsx';
@@ -36,8 +37,8 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
   const warm = (v: number): string => (v <= 10 ? 'cold' : v < COMFORTABLE[0] ? 'cool' : v <= COMFORTABLE[1] ? 'fine' : v < 90 ? 'hot' : 'burning');
 
   // ---- On the map ------------------------------------------------------------------------------------------------------
-  const Sign = ({ mark, value, label, word }: { mark: string; value: number; label: string; word?: string }) => (
-    <div class={value <= LOW ? 'vital vital-low' : 'vital'} role="img" aria-label={`${label}, ${word ?? `${value} %`}`}>
+  const Sign = ({ mark, value, word }: { mark: string; value: number; word?: string }) => (
+    <div class={value <= LOW ? 'vital vital-low' : 'vital'}>
       <svg viewBox="0 0 16 16" width="20" height="20" shape-rendering="crispEdges" aria-hidden="true"><path fill-rule="evenodd" d={MARKS[mark]} /></svg>
       <i><u style={{ width: `${Math.max(value, 2)}%` }} /></i>
       {word && <span aria-hidden="true">{word}</span>}
@@ -53,11 +54,17 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
     const [cold, hot] = [v.warmth < COMFORTABLE[0], v.warmth > COMFORTABLE[1]];
     const ills = m.buffs.value.filter((b) => ILLS[b.key]);
     if (hp.value >= 100 && !short.length && !cold && !hot && !ills.length) return null;
+    const heat = Math.round(cold ? (v.warmth / COMFORTABLE[0]) * 100 : ((100 - v.warmth) / (100 - COMFORTABLE[1])) * 100);
+    const said = [
+      ...(hp.value < 100 ? [`${t('body.hp')} ${hp.value} %`] : []), ...short.map((k) => `${t(`body.${k}`)} ${v[k]} %`),
+      ...(cold || hot ? [`${t('body.warmth')} ${t(`body.warm.${warm(v.warmth)}`)}`] : []), ...ills.map((b) => t(`ill.${b.key}`)),
+    ];
     return (
-      <button type="button" class="vitals" aria-label={t('body.vitals')} onClick={openBody}>
-        {hp.value < 100 && <Sign mark="hp" value={hp.value} label={t('body.hp')} />}
-        {short.map((k) => <Sign key={k} mark={k} value={v[k]} label={t(`body.${k}`)} />)}
-        {(cold || hot) && <Sign mark={cold ? 'cold' : 'hot'} value={Math.round(cold ? (v.warmth / COMFORTABLE[0]) * 100 : ((100 - v.warmth) / (100 - COMFORTABLE[1])) * 100)} label={t('body.warmth')} word={t(`body.warm.${warm(v.warmth)}`)} />}
+      // A button has one name: what is short is in it, or nobody hears it.
+      <button type="button" class="vitals" aria-label={`${t('body.vitals')}${said.length ? `, ${said.join(', ')}` : ''}`} onClick={openBody}>
+        {hp.value < 100 && <Sign mark="hp" value={hp.value} />}
+        {short.map((k) => <Sign key={k} mark={k} value={v[k]} />)}
+        {(cold || hot) && <Sign mark={cold ? 'cold' : 'hot'} value={heat} word={t(`body.warm.${warm(v.warmth)}`)} />}
         {ills.map((b) => <span key={b.key} class="ill">{t(`ill.${b.key}`)}</span>)}
       </button>
     );
@@ -128,25 +135,30 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
   // ---- Death, and the bag that waits ---------------------------------------------------------------------------------
   const stored = localStorage.getItem(KEPT);
   /** Kept on this device: a place of the game, where he fell. */
-  const lost = signal<Lost | undefined>(stored ? (JSON.parse(stored) as Lost) : undefined);
-  const remember = (at: Lost | undefined): void => {
-    lost.value = at;
-    if (at) localStorage.setItem(KEPT, JSON.stringify(at));
-    else localStorage.removeItem(KEPT);
+  const lost = signal<readonly Lost[]>(stored ? [JSON.parse(stored) as Lost | Lost[]].flat() : []);
+  const remember = (list: readonly Lost[]): void => {
+    lost.value = list;
+    localStorage.setItem(KEPT, JSON.stringify(list));
   };
-  ctx.on('death', (d) => remember({ ...d.pos, at: ctx.state.now() }));
+  const nearest = (to: Pos): Lost | undefined => lost.value.toSorted((a, b) => distance(a, to) - distance(b, to))[0];
+  // Told again at each return: the same fall counts once. One that left no bag does not make him forget the other.
+  ctx.on('death', (d) => d.bag && !lost.peek().some((l) => distance(l, d.pos) < 0.5 && l.level === d.pos.level) && remember([...lost.peek(), { ...d.pos, at: ctx.state.now() }].slice(-8)));
   let close = 0;
   ctx.scene.onFrame((ms, { centre }) => {
-    const at = lost.peek();
+    const at = lost.peek().length ? nearest(centre) : undefined;
     if (!at || (ctx.state.me.peek()?.comps.flags ?? 0) & FLAG.dead) return void (close = 0);
-    if (ctx.state.now() - at.at > 3 * DAY_MS) return remember(undefined);
+    const forget = (): void => remember(lost.peek().filter((l) => l !== at));
+    if (ctx.state.now() - at.at > 3 * DAY_MS) return forget();
     // He stands there, and it is gone: taken back, or by somebody else.
     close = distance(centre, at) < 5 && centre.level === at.level && ![...ctx.state.entities.values()].some((e) => e.kind === 'corpse' && distance(e.shown, at) < 2) ? close + ms : 0;
-    if (close > 1500) remember(undefined);
+    if (close < 1500) return;
+    close = 0;
+    forget();
   });
   const LostBag = () => {
     void m.beat.value;
-    const [at, me] = [lost.value, m.here()];
+    const me = m.here();
+    const at = me && nearest(me);
     if (!at || !me || flag(FLAG.dead)) return null;
     const far = distance(me, at);
     return far < 4 ? null : <p class="lost-bag">{t('death.lost', { n: far < 20 ? Math.round(far) : Math.round(far / 10) * 10, way: m.way(me, at) })}</p>;
@@ -165,14 +177,17 @@ export function body(ctx: ClientContext, m: Model, { Box, Held }: BagParts) {
   const Death = () => {
     const d = m.death.value;
     void m.beat.value;
+    const words = useRef<HTMLHeadingElement>(null);
+    // It comes by itself, over whatever he was doing: it takes the focus, and is read at once.
+    useEffect(() => words.current?.focus(), []);
     if (!d) return null;
     const wait = Math.ceil(m.until(d.respawnAt) / 1000);
     const go = (base?: number): void => ctx.send('respawn', { at: base === undefined ? 'here' : 'base', ...(base !== undefined && { base }) });
     return (
-      <div class="death" role="dialog" aria-label={t('death.title')}>
-        <h1>{t('death.title')}</h1>
-        <p class="death-cause">{ctx.text(d.cause)}</p>
-        <p>{t('death.bag')}</p>
+      <div class="death" role="alertdialog" aria-labelledby="death-title" aria-describedby="death-cause">
+        <h1 id="death-title" ref={words} tabIndex={-1}>{t('death.title')}</h1>
+        <p id="death-cause" class="death-cause">{ctx.text(d.cause)}</p>
+        <p>{t(d.bag ? 'death.bag' : 'death.noBag')}</p>
         <p class="quiet">{wait > 0 ? t('death.soon', { n: wait }) : t('death.awake')}</p>
         <div class="death-ways">
           {d.bases.map((b) => <Button key={b.id} tone="primary" disabled={wait > 0} onClick={() => go(b.id)}>{b.label ? t('death.home', { name: b.label }) : t('death.homeUnnamed')}</Button>)}

@@ -58,8 +58,18 @@ export function bag(ctx: ClientContext, m: Model, { Title }: Catalogue, build: B
     if (full && stack.wear !== undefined) return t('bag.wornOut', { n: Math.min(Math.round((stack.wear / full) * 100), 100) });
     return holds && stack.load !== undefined ? t('bag.load', { n: Math.round((stack.load / (holds * 10)) * 100) }) : undefined;
   };
-  /** What is held: its name, what it is for, and what to do with it. */
-  const Held = () => {
+  /** Into the first place that fits, in a copy of the slots: several may go before the server has answered. */
+  function put(from: { container: number; slot: number }, stack: ItemStack, to: ClientContainer, slots = [...to.slots]): boolean {
+    const most = content.items.byId(stack.item)!.stack;
+    const same = slots.findIndex((x) => x?.item === stack.item && x.wear === undefined && x.load === undefined && x.ref === undefined && x.qty + stack.qty <= most);
+    const at = same >= 0 ? same : slots.findIndex((x) => !x);
+    if (at < 0) return false;
+    slots[at] = { ...stack, qty: stack.qty + (slots[at]?.qty ?? 0) };
+    ctx.send('inv.move', { from: { container: from.container, slot: from.slot }, to: { container: to.id, slot: at }, qty: stack.qty });
+    return true;
+  }
+  /** What is held: its name, what it is for, and what to do with it. `box`: the chest that is open beside the pockets, where one only takes and stores. */
+  const Held = ({ box: chest }: { box?: ClientContainer }) => {
     const now = held.value;
     const def = now && content.items.byId(now.stack.item);
     if (!now || !def) return <Crease class="detail"><p class="quiet">{t('bag.hint')}</p></Crease>;
@@ -74,8 +84,19 @@ export function bag(ctx: ClientContext, m: Model, { Title }: Catalogue, build: B
     };
     return (
       <Crease class="detail detail-held">
-        <Title sprite={m.picture(now.stack)} name={ctx.name(def)} text={def.desc?.[ctx.lang.value]} note={percent(now.stack)} />
-        {own && (
+        <Title sprite={m.picture(now.stack)} name={ctx.name(def)} text={chest ? undefined : def.desc?.[ctx.lang.value]} note={percent(now.stack)} />
+        {chest && (
+          <Button
+            tone="primary"
+            onClick={done(() => {
+              const to = own ? chest : m.own('bag');
+              if (to && !put(spot, now.stack, to)) ctx.ui.toast('warning', own ? 'error.chestFull' : 'error.bagFull');
+            })}
+          >
+            {t(own ? 'bag.store' : 'bag.take')}
+          </Button>
+        )}
+        {own && !chest && (
           <div class="held-choices">
             {first && <Button tone="primary" onClick={done(first.run)}>{t(first.label)}</Button>}
             {now.stack.qty > 1 && free >= 0 && <Button onClick={done(() => ctx.send('inv.move', { from: spot, to: { container: now.container, slot: free }, qty: Math.floor(now.stack.qty / 2) }))}>{t('bag.split')}</Button>}
@@ -97,22 +118,14 @@ export function bag(ctx: ClientContext, m: Model, { Title }: Catalogue, build: B
     const to = m.own('bag');
     if (!to) return;
     const slots = [...to.slots];
-    for (const [slot, stack] of box.slots.entries()) {
-      if (!stack) continue;
-      const def = content.items.byId(stack.item)!;
-      const same = slots.findIndex((x) => x?.item === stack.item && x.wear === undefined && x.qty + stack.qty <= def.stack);
-      const at = same >= 0 ? same : slots.findIndex((x) => !x);
-      if (at < 0) return ctx.ui.toast('warning', 'error.bagFull');
-      slots[at] = { ...stack, qty: stack.qty + (slots[at]?.qty ?? 0) };
-      ctx.send('inv.move', { from: { container: box.id, slot }, to: { container: to.id, slot: at }, qty: stack.qty });
-    }
+    for (const [slot, stack] of box.slots.entries()) if (stack && !put({ container: box.id, slot }, stack, to, slots)) return ctx.ui.toast('warning', 'error.bagFull');
   }
   const Chest = ({ box }: { box: ClientContainer }) => (
     <>
       <Box box={box} title={t('thing.chest')} />
       {box.slots.some(Boolean) ? <Button tone={held.value ? 'plain' : 'primary'} onClick={() => takeAll(box)}>{t('bag.takeAll')}</Button> : <p class="quiet">{t('bag.none')}</p>}
       <Crease class="pockets"><Mine /></Crease>
-      {held.value && <Held />}
+      {held.value && <Held box={box} />}
     </>
   );
 
