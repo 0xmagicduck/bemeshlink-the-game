@@ -148,16 +148,17 @@ test('one sells what one has chosen, as many as one wants, and a tap too many se
   await counter.getByRole('tab', { name: 'Reprise' }).tap();
   // Said before it is too late: this is the one he holds.
   await expect(counter.getByRole('button', { name: /^Sabre/ })).toContainText('dans votre main');
-  await counter.getByRole('button', { name: /^Sabre/ }).tap();
+  // Above it in the list: once sold, the sabre takes its row.
+  await counter.getByRole('button', { name: /^Fusil de chasse/ }).tap();
   const sell = counter.getByRole('button', { name: /^Vendre pour/ });
   const box = (await sell.boundingBox())!;
   const spot = [box.x + box.width / 2, box.y + box.height / 2] as const;
   await page.touchscreen.tap(...spot);
   await page.waitForTimeout(300);
   await page.touchscreen.tap(...spot);
-  await expect.poll(() => count(p, 'sabre')).toBe(0);
+  await expect.poll(() => count(p, 'shotgun')).toBe(0);
   await page.waitForTimeout(500);
-  expect(await count(p, 'shotgun')).toBe(1);
+  expect(await count(p, 'sabre')).toBe(1);
 
   await counter.getByRole('button', { name: /^Flèche de silex/ }).tap();
   const some = counter.locator('output');
@@ -182,7 +183,7 @@ test('bent down, or on his guard: he knows it on any screen and after a reload, 
   await b.teleport({ x: at.x + 2, y: at.y });
   const me = await a.id();
   await expect.poll(() => b.sees(me)).toBe(true);
-  const flagsOf = (p: Player, id: number): Promise<number> => p.page.evaluate((i) => (bml.world.entities.get(i)?.comps as { flags?: number }).flags ?? 0, id);
+  const flagsOf = (p: Player, id: number): Promise<number> => p.page.evaluate((i) => (bml.world.entities.get(i)?.comps as { flags?: number } | undefined)?.flags ?? 0, id);
 
   const low = a.page.getByRole('button', { name: 'Se baisser' });
   await low.tap();
