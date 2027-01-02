@@ -46,6 +46,15 @@ export class Player {
   async reaches(level: number): Promise<void> {
     await this.page.waitForFunction((l) => bml.world.predicted.level === l, level);
   }
+  /** The main button takes the nearest thing ahead: one turns round until it offers that. */
+  async offered(name: string): Promise<void> {
+    const button = this.page.getByRole('button', { name });
+    for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']) {
+      if (await button.waitFor({ timeout: 1500 }).then(() => true, () => false)) return;
+      await this.page.keyboard.press(key, { delay: 80 });
+    }
+    await button.waitFor();
+  }
   /** Holds a key until the avatar has passed a column. */
   async walkTo(x: number): Promise<void> {
     const key = (await this.position()).x < x ? 'd' : 'q';
