@@ -219,7 +219,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
   ctx.events.on('structure.destroyed', ({ entity, by }) => {
     const e = ctx.entities.get(entity);
     if (e && !e.ghost) fall(e, { by, destroyed: true });
-  });
+  }, 'last');
   ctx.events.on('vehicle.destroyed', ({ entity }) => {
     const e = ctx.entities.get(entity);
     if (!e || e.ghost) return;
@@ -228,7 +228,7 @@ export function build(s: Survival, deps: { skills: Skills; rights: Rights; craft
       if (rider) ctx.riding.dismount(rider);
     }
     fall(e, { destroyed: true });
-  });
+  }, 'last');
   /** Reached, and his to change. Says why not. */
   function mine(p: Player, id: number, what: 'build' | 'demolish' = 'build'): Entity | undefined {
     const e = s.seen(p, id);
