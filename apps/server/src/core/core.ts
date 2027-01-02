@@ -51,6 +51,7 @@ class Hooks {
   answers = new Map<keyof Questions, (about: never) => unknown>();
   guards = new Map<keyof Guards, AnyHandler<never[]>[]>();
   events = new Map<keyof ServerEvents, AnyHandler<[never]>[]>();
+  lastEvents = new Map<keyof ServerEvents, AnyHandler<[never]>[]>();
   mail = new Map<keyof Mail, AnyHandler<[MailTarget, never]>>();
   text: ((text: string) => string)[] = [];
   weather: ((weather: Weather, pos: Vec, now: number) => Weather)[] = [];
@@ -333,7 +334,7 @@ export class Core {
     return e;
   }
   emit<K extends keyof ServerEvents>(name: K, data: ServerEvents[K]): void {
-    for (const handler of this.hooks.events.get(name) ?? []) this.guarded(`event ${name}`, () => handler(data as never));
+    for (const handler of [...(this.hooks.events.get(name) ?? []), ...(this.hooks.lastEvents.get(name) ?? [])]) this.guarded(`event ${name}`, () => handler(data as never));
   }
   allowed<K extends keyof Guards>(name: K, ...args: Guards[K]): Veto {
     for (const check of this.hooks.guards.get(name) ?? []) {
