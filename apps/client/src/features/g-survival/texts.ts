@@ -43,7 +43,7 @@ export const fr: Dictionary = {
   'where.hunt': 'À la chasse : {names}',
   'where.grow': 'Se cultive',
   'where.learn': 'S’apprend : {skill}, niveau {n}',
-  'where.plan': 'S’apprend dans un cahier : des marchands et des pillards en ont',
+  'where.plan': 'Dans un cahier, chez un marchand ou un pillard',
   'where.fill': 'Se puise : une gourde vide, au bord de l’eau douce',
 
   'craft.title': 'Fabriquer',
@@ -383,7 +383,7 @@ export const en: Dictionary = {
   'where.hunt': 'Hunted: {names}',
   'where.grow': 'Grown in a field',
   'where.learn': 'Learnt with {skill}, level {n}',
-  'where.plan': 'Learnt from a notebook: some traders and raiders have one',
+  'where.plan': 'In a notebook, from a trader or a raider',
   'where.fill': 'Filled from an empty flask, at fresh water',
 
   'craft.title': 'Craft',
