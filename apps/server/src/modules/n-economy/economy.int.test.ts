@@ -11,8 +11,6 @@ let game: Game;
 let ctx: ServerContext;
 let [ada, bob, eve]: TestClient[] = [];
 let stall = 0;
-/** In the place of lot G: chests that only their owner opens. */
-const locked = new Set<number>();
 const item = (key: string): number => content.items.need(key).id;
 const [CELL, WOOD, STONE, APPLE] = [item('charged-cell'), item('wood'), item('stone'), item('apple')];
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -89,7 +87,6 @@ beforeAll(async () => {
   game = await startGame('economy', 2, { BML_LINGER_MS: '300', BML_FLUSH_MS: '150' });
   game.cores.forEach(ruins);
   ctx = createContext(game.cores[0]!, 'l-accounts');
-  ctx.guard('container.open', (p, e) => (locked.has(e.id) && e.comps.build?.owner !== p.id ? 'error.locked' : undefined));
   ada = await person(game.ports[0]!, [WOOD, 60], [CELL, 50], [APPLE, 30]);
   bob = await person(game.ports[1]!, [CELL, 100], [STONE, 60]);
   eve = await person(game.ports[0]!, [STONE, 20]);
@@ -408,6 +405,7 @@ test('goods count once: what he could take back is refused, what does not fit st
   await go(ada!, there);
   const crate = await build(ada!, 'crate', 1, 0);
   const e = ctx.entities.get(crate)!;
+  const open = (access: 'everyone' | 'owner'): void => void ctx.entities.set(e, { build: { ...e.comps.build!, access } });
   ctx.inventory.resize(e, 'chest', 2);
   ctx.touch(e);
   await go(ada!, MARKET);
@@ -416,11 +414,12 @@ test('goods count once: what he could take back is refused, what does not fit st
   const id = await signed(ada!, bob!, { t: 'delivery', goods: g([STONE, 30]), to: PLACE }, g([CELL, 12]), g([CELL, 20]));
   await go(bob!, there);
   const stones = carried(bob!, STONE);
-  // Nothing keeps him from opening it: he would put in and take out the same stone thirty times.
+  // Opened to everyone since: he would put in and take out the same stone thirty times.
+  open('everyone');
   bob!.send('contract.prove', { contract: id, entity: crate });
   await told(bob!, 'economy.contract.openBox');
   expect(carried(bob!, STONE)).toBe(stones);
-  locked.add(crate);
+  open('owner');
   const box = ctx.inventory.of(e, 'chest')!;
   const pile = content.items.need('stone').stack!;
   ctx.inventory.add(box, { item: WOOD, qty: 1 });
@@ -608,12 +607,11 @@ test('a charged cell feeds the set he carries, and leaves its case', async () =>
   await eve!.command('give', item('mesh-companion'), 1);
   await eve!.until('the set', () => eve!.count(item('mesh-companion')) === 1);
   await eve!.command('radio.test', 'charge', 10);
-  // His receiver of the first day is as flat: one cell feeds one of them.
-  const load = (): number => [...eve!.containers.values()].flatMap((b) => b.slots).reduce((n, s) => n + (s?.load ?? 0), 0);
-  await eve!.until('nearly flat', () => load() === 20);
+  const load = (): number => [...eve!.containers.values()].flatMap((b) => b.slots).reduce((n, s) => n + ((s && content.items.byId(s.item)?.radio && s.load) || 0), 0);
+  await eve!.until('nearly flat', () => load() === 10);
   const cells = carried(eve!, CELL);
   eve!.send('inv.use', slotOf(eve!, 'bag', CELL));
-  await eve!.until('two watt-hours more', () => load() === 40 && carried(eve!, CELL) === cells - 1 && eve!.count(item('empty-cell')) === 1);
+  await eve!.until('two watt-hours more', () => load() === 30 && carried(eve!, CELL) === cells - 1 && eve!.count(item('empty-cell')) === 1);
 });
 
 test('a merchant tires, and remembers who came', () => {
